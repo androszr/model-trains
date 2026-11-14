@@ -1,0 +1,128 @@
+/**
+ * Track geometry in board space — the one source of every rail, sleeper and
+ * scenery position. Origin at the board's north-west corner, `x` grows east
+ * with `col`, `z` grows south with `row`; north is −z. No rendering types.
+ */
+import { CELL_SIZE, CURVE_RADIUS, CURVE_SEGMENTS, SLEEPER_SPACING, TRACK_GAUGE } from './constants';
+import { headingStep, portsOf } from './pieces';
+import type { Heading, Layout, Point2, SleeperPlacement, TrackPiece } from './types';
+
+type PieceShape = Pick<TrackPiece, 'kind' | 'col' | 'row' | 'rotation'>;
+
+export function boardSize(layout: Pick<Layout, 'board'>): { width: number; depth: number } {
+  return { width: layout.board.cols * CELL_SIZE, depth: layout.board.rows * CELL_SIZE };
+}
+
+export function cellCenter(col: number, row: number): Point2 {
+  return { x: (col + 0.5) * CELL_SIZE, z: (row + 0.5) * CELL_SIZE };
+}
+
+/** The midpoint of the cell edge on the `heading` side. */
+export function portPoint(col: number, row: number, heading: Heading): Point2 {
+  const centre = cellCenter(col, row);
+  const step = headingStep(heading);
+  return { x: centre.x + (step.dcol * CELL_SIZE) / 2, z: centre.z + (step.drow * CELL_SIZE) / 2 };
+}
+
+interface Arc {
+  centre: Point2;
+  startAngle: number;
+  /** Signed sweep, ±π/2: positive turns from +x towards +z. */
+  sweep: number;
+}
+
+/** A curve's arc: centred on the cell corner shared by its two port edges. */
+function curveArc(piece: PieceShape): Arc {
+  const [from, to] = portsOf(piece);
+  const centre = cellCenter(piece.col, piece.row);
+  const a = headingStep(from);
+  const b = headingStep(to);
+  const corner: Point2 = {
+    x: centre.x + ((a.dcol + b.dcol) * CELL_SIZE) / 2,
+    z: centre.z + ((a.drow + b.drow) * CELL_SIZE) / 2,
+  };
+  const start = portPoint(piece.col, piece.row, from);
+  const end = portPoint(piece.col, piece.row, to);
+  const startAngle = Math.atan2(start.z - corner.z, start.x - corner.x);
+  const endAngle = Math.atan2(end.z - corner.z, end.x - corner.x);
+  let sweep = endAngle - startAngle;
+  while (sweep > Math.PI) sweep -= 2 * Math.PI;
+  while (sweep <= -Math.PI) sweep += 2 * Math.PI;
+  return { centre: corner, startAngle, sweep };
+}
+
+/**
+ * The point at fraction `t` (0…1) of the way along a piece from its first
+ * port to its second, with the unit tangent in the direction of travel.
+ */
+function pointAlong(piece: PieceShape, t: number): { point: Point2; tangent: Point2 } {
+  if (piece.kind === 'straight') {
+    const [from, to] = portsOf(piece);
+    const a = portPoint(piece.col, piece.row, from);
+    const b = portPoint(piece.col, piece.row, to);
+    const len = Math.hypot(b.x - a.x, b.z - a.z);
+    return {
+      point: { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t },
+      tangent: { x: (b.x - a.x) / len, z: (b.z - a.z) / len },
+    };
+  }
+  const arc = curveArc(piece);
+  const angle = arc.startAngle + arc.sweep * t;
+  const turn = Math.sign(arc.sweep);
+  return {
+    point: { x: arc.centre.x + CURVE_RADIUS * Math.cos(angle), z: arc.centre.z + CURVE_RADIUS * Math.sin(angle) },
+    tangent: { x: -Math.sin(angle) * turn, z: Math.cos(angle) * turn },
+  };
+}
+
+/**
+ * A line running alongside the centreline at a signed sideways `offset`:
+ * positive is to the left of the direction of travel (first port to second).
+ * On a curve it is a true arc of radius `CURVE_RADIUS ∓ offset`; it has the
+ * centreline's point count, so index `i` faces centreline index `i`.
+ */
+export function offsetCenterline(piece: PieceShape, offset: number): Point2[] {
+  const segments = piece.kind === 'straight' ? 1 : CURVE_SEGMENTS;
+  const points: Point2[] = [];
+  for (let i = 0; i <= segments; i += 1) {
+    const { point, tangent } = pointAlong(piece, i / segments);
+    // Left of travel, seen from above with x east and z south.
+    const left = { x: tangent.z, z: -tangent.x };
+    points.push({ x: point.x + left.x * offset, z: point.z + left.z * offset });
+  }
+  return points;
+}
+
+/**
+ * The piece's centreline from `portsOf(piece)[0]` to `[1]`: a straight's two
+ * port points, or `CURVE_SEGMENTS + 1` points on a quarter circle.
+ */
+export function pieceCenterline(piece: PieceShape): Point2[] {
+  return offsetCenterline(piece, 0);
+}
+
+export function pieceLength(piece: Pick<TrackPiece, 'kind'>): number {
+  return piece.kind === 'straight' ? CELL_SIZE : (Math.PI / 2) * CURVE_RADIUS;
+}
+
+/** The two rails, each `TRACK_GAUGE / 2` either side of the centreline. */
+export function railLines(piece: PieceShape): [Point2[], Point2[]] {
+  return [offsetCenterline(piece, TRACK_GAUGE / 2), offsetCenterline(piece, -TRACK_GAUGE / 2)];
+}
+
+/**
+ * Sleepers evenly spaced along the centreline, `Math.round(length /
+ * SLEEPER_SPACING)` of them, inset half a spacing from each end so two
+ * neighbouring pieces never stack a sleeper on their joint.
+ */
+export function sleeperPlacements(piece: PieceShape): SleeperPlacement[] {
+  const count = Math.max(1, Math.round(pieceLength(piece) / SLEEPER_SPACING));
+  const placements: SleeperPlacement[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const { point, tangent } = pointAlong(piece, (i + 0.5) / count);
+    // Rotating +x about +y by `angle` gives (cos angle, −sin angle); choose it
+    // to equal the sideways direction (−tangent.z, tangent.x).
+    placements.push({ x: point.x, z: point.z, angle: Math.atan2(-tangent.x, -tangent.z) });
+  }
+  return placements;
+}

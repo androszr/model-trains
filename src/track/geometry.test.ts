@@ -1,0 +1,178 @@
+import { describe, expect, it } from 'vitest';
+import { CELL_SIZE, CURVE_RADIUS, CURVE_SEGMENTS, SLEEPER_SPACING, TRACK_GAUGE } from './constants';
+import { boardSize, cellCenter, pieceCenterline, pieceLength, portPoint, railLines, sleeperPlacements } from './geometry';
+import { portsOf } from './pieces';
+import type { Point2, Rotation, TrackPiece } from './types';
+
+const EPS = 1e-9;
+const ROTATIONS: Rotation[] = [0, 1, 2, 3];
+const dist = (a: Point2, b: Point2): number => Math.hypot(a.x - b.x, a.z - b.z);
+const piece = (kind: TrackPiece['kind'], rotation: Rotation, col = 2, row = 3): TrackPiece => ({ id: 'p', kind, col, row, rotation });
+
+function expectPoint(actual: Point2 | undefined, expected: Point2): void {
+  expect(actual).toBeDefined();
+  expect(actual?.x).toBeCloseTo(expected.x, 9);
+  expect(actual?.z).toBeCloseTo(expected.z, 9);
+}
+
+function polylineLength(points: Point2[]): number {
+  let total = 0;
+  for (let i = 1; i < points.length; i += 1) total += dist(points[i - 1] as Point2, points[i] as Point2);
+  return total;
+}
+
+/** The arc centre of a curve: the corner of its cell shared by both port edges. */
+function arcCentre(p: TrackPiece): Point2 {
+  const [a, b] = portsOf(p).map((h) => portPoint(p.col, p.row, h)) as [Point2, Point2];
+  const c = cellCenter(p.col, p.row);
+  return { x: a.x + b.x - c.x, z: a.z + b.z - c.z };
+}
+
+const angleDiff = (a: number, b: number): number => {
+  let d = b - a;
+  while (d > Math.PI) d -= 2 * Math.PI;
+  while (d <= -Math.PI) d += 2 * Math.PI;
+  return d;
+};
+
+describe('board space', () => {
+  it('sizes the board from its cells', () => {
+    expect(boardSize({ board: { cols: 8, rows: 6 } })).toEqual({ width: 8 * CELL_SIZE, depth: 6 * CELL_SIZE });
+  });
+
+  it('centres a cell half a cell in from its corner', () => {
+    expect(cellCenter(0, 0)).toEqual({ x: 0.5, z: 0.5 });
+    expect(cellCenter(3, 1)).toEqual({ x: 3.5, z: 1.5 });
+  });
+
+  it('puts each port on the midpoint of its edge, north being −z', () => {
+    expect(portPoint(1, 1, 'N')).toEqual({ x: 1.5, z: 1 });
+    expect(portPoint(1, 1, 'E')).toEqual({ x: 2, z: 1.5 });
+    expect(portPoint(1, 1, 'S')).toEqual({ x: 1.5, z: 2 });
+    expect(portPoint(1, 1, 'W')).toEqual({ x: 1, z: 1.5 });
+  });
+});
+
+describe('pieceCenterline', () => {
+  it('runs a straight between its two port points, one cell long', () => {
+    for (const rotation of ROTATIONS) {
+      const p = piece('straight', rotation);
+      const line = pieceCenterline(p);
+      const [from, to] = portsOf(p);
+      expect(line).toHaveLength(2);
+      expectPoint(line[0], portPoint(p.col, p.row, from));
+      expectPoint(line[1], portPoint(p.col, p.row, to));
+      expect(polylineLength(line)).toBeCloseTo(CELL_SIZE, 9);
+      expect(pieceLength(p)).toBe(CELL_SIZE);
+    }
+  });
+
+  it('puts a curve on a quarter circle about the shared corner, port to port, at every rotation', () => {
+    for (const rotation of ROTATIONS) {
+      const p = piece('curve', rotation);
+      const line = pieceCenterline(p);
+      const [from, to] = portsOf(p);
+      const centre = arcCentre(p);
+      expect(line).toHaveLength(CURVE_SEGMENTS + 1);
+      for (const point of line) expect(Math.abs(dist(point, centre) - CURVE_RADIUS)).toBeLessThan(EPS);
+      expectPoint(line[0], portPoint(p.col, p.row, from));
+      expectPoint(line[line.length - 1], portPoint(p.col, p.row, to));
+    }
+  });
+});
+
+describe('pieceLength', () => {
+  it('is π/4 cells for a curve and matches its polyline within 0.5%', () => {
+    const p = piece('curve', 1);
+    expect(pieceLength(p)).toBeCloseTo((Math.PI / 4) * CELL_SIZE, 12);
+    const measured = polylineLength(pieceCenterline(p));
+    expect(Math.abs(measured - pieceLength(p)) / pieceLength(p)).toBeLessThan(0.005);
+  });
+});
+
+describe('railLines', () => {
+  it('keeps every rail point half a gauge from its centreline point and the rails a gauge apart', () => {
+    for (const kind of ['straight', 'curve'] as const) {
+      for (const rotation of ROTATIONS) {
+        const p = piece(kind, rotation);
+        const centre = pieceCenterline(p);
+        const [left, right] = railLines(p);
+        expect(left).toHaveLength(centre.length);
+        expect(right).toHaveLength(centre.length);
+        centre.forEach((c, i) => {
+          expect(Math.abs(dist(left[i] as Point2, c) - TRACK_GAUGE / 2)).toBeLessThan(EPS);
+          expect(Math.abs(dist(right[i] as Point2, c) - TRACK_GAUGE / 2)).toBeLessThan(EPS);
+          expect(Math.abs(dist(left[i] as Point2, right[i] as Point2) - TRACK_GAUGE)).toBeLessThan(EPS);
+        });
+      }
+    }
+  });
+
+  it('makes a curve’s rails true arcs, one inside and one outside the centreline', () => {
+    for (const rotation of ROTATIONS) {
+      const p = piece('curve', rotation);
+      const centre = arcCentre(p);
+      const radii = railLines(p).map((rail) => rail.map((point) => dist(point, centre)));
+      const sorted = radii.map((r) => r[0] ?? 0).sort((a, b) => a - b);
+      expect(sorted[0]).toBeCloseTo(CURVE_RADIUS - TRACK_GAUGE / 2, 9);
+      expect(sorted[1]).toBeCloseTo(CURVE_RADIUS + TRACK_GAUGE / 2, 9);
+      for (const rail of radii) for (const r of rail) expect(r).toBeCloseTo(rail[0] ?? 0, 9);
+    }
+  });
+});
+
+describe('sleeperPlacements', () => {
+  it('places Math.round(length / spacing) sleepers on each kind', () => {
+    for (const kind of ['straight', 'curve'] as const) {
+      const p = piece(kind, 0);
+      expect(sleeperPlacements(p)).toHaveLength(Math.round(pieceLength(p) / SLEEPER_SPACING));
+    }
+  });
+
+  it('keeps every sleeper inside its own cell', () => {
+    for (const kind of ['straight', 'curve'] as const) {
+      for (const rotation of ROTATIONS) {
+        const p = piece(kind, rotation);
+        for (const s of sleeperPlacements(p)) {
+          expect(s.x).toBeGreaterThan(p.col * CELL_SIZE);
+          expect(s.x).toBeLessThan((p.col + 1) * CELL_SIZE);
+          expect(s.z).toBeGreaterThan(p.row * CELL_SIZE);
+          expect(s.z).toBeLessThan((p.row + 1) * CELL_SIZE);
+        }
+      }
+    }
+  });
+
+  it('lays a straight’s sleepers at one angle, across the track', () => {
+    const sleepers = sleeperPlacements(piece('straight', 0));
+    for (const s of sleepers) expect(s.angle).toBeCloseTo(sleepers[0]?.angle ?? NaN, 12);
+    // Rotating +x by the angle about +y gives (cos a, −sin a): north–south, across a W–E track.
+    const a = sleepers[0]?.angle ?? NaN;
+    expect(Math.abs(Math.cos(a))).toBeLessThan(EPS);
+    expect(Math.abs(Math.sin(a))).toBeCloseTo(1, 12);
+  });
+
+  it('sweeps a curve’s sleepers through a quarter turn', () => {
+    for (const rotation of ROTATIONS) {
+      const sleepers = sleeperPlacements(piece('curve', rotation));
+      const n = sleepers.length;
+      const sweep = angleDiff(sleepers[0]?.angle ?? NaN, sleepers[n - 1]?.angle ?? NaN);
+      expect(Math.abs(sweep)).toBeCloseTo(((Math.PI / 2) * (n - 1)) / n, 9);
+    }
+  });
+
+  it('insets the first and last sleepers from the piece ends', () => {
+    for (const kind of ['straight', 'curve'] as const) {
+      const p = piece(kind, 0);
+      const sleepers = sleeperPlacements(p);
+      const spacing = pieceLength(p) / sleepers.length;
+      const [from, to] = portsOf(p);
+      const first = sleepers[0] as Point2;
+      const last = sleepers[sleepers.length - 1] as Point2;
+      // A chord is never longer than its arc: allow the curve its small shortfall.
+      expect(dist(first, portPoint(p.col, p.row, from))).toBeGreaterThan(spacing * 0.49);
+      expect(dist(last, portPoint(p.col, p.row, to))).toBeGreaterThan(spacing * 0.49);
+      expect(dist(first, portPoint(p.col, p.row, from))).toBeLessThan(spacing * 0.51);
+    }
+  });
+});

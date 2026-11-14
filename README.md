@@ -1,0 +1,10 @@
+# Model trains
+
+A model railway game in the browser, built with three.js. The first milestone
+is the map itself: a tabletop baseboard carrying a closed loop of track and a
+little scenery, which you can orbit and zoom around. Trains come later.
+
+- `pnpm install` — install dependencies (Node 24, pnpm 11)
+- `pnpm dev` — run it locally and open the address it prints
+- `pnpm test` — run the unit tests
+- `pnpm build` — build the static site into `dist/`; `pnpm preview` serves it

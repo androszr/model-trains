@@ -10,18 +10,16 @@ shape: the **Identity** table (gates), the **Reviewers** table (which domain
 reviewer fires on which paths) and the **Conventions** list (what the
 preflight, the verifier and the reviewers enforce).
 
-Fill this file in. Dark Army keeps it in step with its agent pack only until
-the project edits it: from the first edit on, a resync leaves the whole file
-alone, whatever the marker line above says. To take a newer template later,
-delete the file and resync.
+This file has been edited for the project, so a Dark Army resync leaves it
+alone. To take a newer template later, delete the file and resync.
 
 ## Identity
 
 | Field | Value |
 |---|---|
 | `src_dir` | `src/` |
-| Framework | <one line: what this is built with and where it runs> |
-| Package manager | <e.g. pnpm 11 (Node 22) / Swift Package Manager / none> |
+| Framework | Vite + TypeScript (strict) + three.js — a static, client-only web app that runs entirely in the browser; no server, no sign-in, no database |
+| Package manager | pnpm 11 (Node 24) |
 | `lint_gate` | `pnpm lint` |
 | `typecheck_gate` | `pnpm typecheck` |
 | `test_gate` | `pnpm test` |
@@ -30,11 +28,12 @@ delete the file and resync.
 | Scout reports | `scout/<YYYY-MM-DD>-<slug>/report.md` |
 | Manual checks | `manual-check/<YYYY-MM-DD>-<slug>/check.md` |
 | Security audits | `security-audit/run-<N>/` (git-ignored) |
-| Reference docs | <the docs a planner should read after this one> |
+| Reference docs | `README.md`, then the newest file in `plans/` |
 
 **Every gate must pass before any handoff.** Run them in the order listed —
 the fast ones fail first. Agents read the commands from this table; none of
-them hardcodes one.
+them hardcodes one. `pnpm test` is `vitest run` (Node environment, files
+`src/**/*.test.ts`); one file runs with `pnpm exec vitest run <file>`.
 
 ## Reviewers
 
@@ -45,15 +44,76 @@ spawned on judgment when the diff touches its domain through other files.
 
 | Agent | Fires when a changed path matches |
 |---|---|
-| `mt-security-reviewer` | `auth|proxy|middleware|/api/|next\.config|\.env|env\.ts|package\.json|drizzle/|schema\.ts` |
-| `mt-integration-reviewer` | `package\.json|pnpm-lock\.yaml|next\.config|vercel\.json|\.github/workflows/|drizzle/|migrations/|schema\.ts|env\.ts|instrumentation` |
+| `mt-security-reviewer` | `package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|index\.html|vite\.config|\.github/workflows/|\.env` |
+| `mt-integration-reviewer` | `package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|vite\.config|tsconfig|eslint\.config|\.nvmrc|index\.html|\.github/workflows/|src/track/types\.ts` |
+
+`src/track/types.ts` is the layout's stored shape, which is what the
+integration reviewer guards across versions.
 
 ## Architecture
 
-<Replace this section with the real thing: the entry chain, the data layer,
-auth, the external services, the background work. Cite real paths and
-symbols. Record decisions with their date and the plan that made them, and
-record what was tried and reverted — that is the expensive half.>
+A browser game: a model railway on a tabletop, drawn with three.js. Milestone 1
+(plan `plans/2026-11-14-threejs-model-train-map.md`) is the map only — a
+baseboard, one closed loop of track and some scenery, viewed with an orbit
+camera. Nothing moves yet.
+
+**Entry chain.** `index.html` (a `<canvas id="scene">` and a hidden
+`<p id="message">`) → `src/main.ts` → `validateLayout(sampleLayout)` from
+`src/track/validate.ts` → on issues, `formatIssues` text into `#message` and
+stop → otherwise `startApp(canvas, layout)` in `src/app.ts` → `buildWorld`
+from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
+`main.ts` shows one plain sentence in `#message` instead. `startApp` returns a
+`dispose` that `main.ts` wires to `import.meta.hot?.dispose`.
+
+**Three layers, one-way dependencies.**
+
+- `src/track/` — pure logic, no rendering types: `types.ts` (the `Layout`
+  shape), `constants.ts`, `pieces.ts` (headings, ports), `validate.ts`,
+  `connectivity.ts` (`traceLoops`, `isSingleClosedLoop`), `geometry.ts`
+  (centrelines, rails, sleepers), `issues.ts`.
+- `src/layouts/` — data: `sample.ts`, the 8 × 6 board with a 16-piece loop.
+- `src/render/` + `src/app.ts` — rendering. `src/render/*` builds the
+  three.js scene graph (board, track, scenery, lights, viewport maths) and
+  constructs in plain Node, which is the seam the tests use; only `src/app.ts`
+  touches `WebGLRenderer` and `OrbitControls`, and no test imports it.
+- `src/render/` and `src/app.ts` may import `src/track/` and `src/layouts/`;
+  never the reverse (lint gate).
+
+**Board space.** Origin at the board's north-west corner; `x` grows east with
+`col`, `z` grows south with `row`; north is −z; `CELL_SIZE` is 1. Cell
+`(col,row)` is centred at `(col+0.5, row+0.5)`. `buildWorld` shifts everything
+so the board's centre sits on the world origin with `y` up; the grass top is
+`y = 0`.
+
+**Pieces.** A port is the midpoint of a cell edge. Rotation is quarter-turns
+clockwise seen from above (N → E → S → W).
+
+| Kind | Rotation 0 | 1 | 2 | 3 |
+|---|---|---|---|---|
+| `straight` | W, E | N, S | E, W | S, N |
+| `curve` | N, E | E, S | S, W | W, N |
+
+A curve is a quarter circle of radius `CELL_SIZE / 2` centred on the cell
+corner between its two port edges. Rails sit `TRACK_GAUGE / 2` either side of
+the centreline; sleepers are spaced along it, inset half a spacing from each
+end.
+
+**Runtime.** No server, no storage, no network at runtime; everything ships in
+the bundle. No deployment target chosen yet — `.github/workflows/deploy.yml`
+is a manual (`workflow_dispatch`) build-and-upload stub; `ci.yml` runs the
+four gates on every push and pull request.
+
+**Decisions** (2026-11-14, plan `2026-11-14-threejs-model-train-map`):
+
+- Grid pieces (straights, quarter curves) over free-form splines: a layout is
+  a plain list a checker and later an editor can reason about.
+- TypeScript held at 6.0.x: `typescript-eslint` 8.72.2 accepts
+  `typescript >=4.8.4 <6.1.0`. Do not upgrade TypeScript to quiet a peer
+  warning.
+- The scene graph is tested in Node without WebGL; the picture itself is a
+  manual check.
+- three.js 0.187 removed `PCFSoftShadowMap` (it falls back with a warning), so
+  the renderer uses `PCFShadowMap`.
 
 ## Conventions
 
@@ -62,45 +122,46 @@ verifier grep or a domain reviewer; a plan that breaks one is a plan that will
 not pass. The planner reads these before writing, the implementer before
 coding.
 
-1. **No float money math.** Database `numeric` → string → a decimal library
-   through one money module. `parseFloat`/`Number()` on a price, quantity, fee
-   or rate is a bug. *(preflight BLOCK, verifier grep)*
-2. **No hardcoded colors.** One tokens file is the only file allowed a color
-   literal; everything else uses the generated utilities. *(preflight WARN,
-   verifier grep)*
-3. **Both shells, same pass.** Any UI change handles mobile and desktop
-   together, branching in code — never CSS-hiding a duplicate tree.
-   *(preflight BLOCK)*
-4. **Third-party data is server-mediated.** A client component never calls a
-   vendor API directly. *(preflight BLOCK, verifier grep)*
-5. **Auth gates stay intact.** Every allowlist or role check in the auth module
-   survives every change; a new sign-in method passes the same gates.
-   *(security reviewer)*
-6. **`server-only` on anything reading `process.env`** or the database.
-   *(verifier grep, security reviewer)*
-7. **Migrations are additive.** They run before the new code deploys, so a
-   destructive change is split across two deploys. *(preflight BLOCK)*
-8. **Never commit or push** unless explicitly asked.
+1. **Track logic is renderer-free.** Nothing under `src/track/` or
+   `src/layouts/` imports `three`. *(lint gate, verifier grep)*
+2. **Geometry has one source.** Every rail, sleeper and scenery position comes
+   from `src/track/geometry.ts`; render code holds no track maths.
+   *(bug auditor)*
+3. **A layout is validated before it is drawn.** `validateLayout` runs first;
+   issues are shown, never thrown past the page. *(verifier)*
+4. **One palette.** `src/render/palette.ts` is the only file with a colour
+   literal, written as a numeric `0x` value; no `#` colour strings anywhere in
+   `src/`. *(verifier grep)*
+5. **One canvas, both shells.** Mobile and desktop share one scene tree and
+   branch in code on input and viewport — never a duplicate tree hidden by
+   CSS. Every UI plan states what each does. *(preflight BLOCK)*
+6. **No network at runtime.** No `fetch`, no CDN, no remote asset; everything
+   ships in the bundle. No `process.env` in `src/`. *(verifier grep, security
+   reviewer)*
+7. **Dependencies are pinned exactly** and the lockfile is kept. A plan that
+   adds one names the security reviewer. *(security reviewer)*
+8. **Persisted shapes are forward-compatible.** `Layout` carries `version`; a
+   reader gives a new key a default, tolerates an unknown or removed key, and
+   any change to a stored shape is additive. *(integration reviewer)*
+9. **Deterministic by default.** No `Math.random()` in world building;
+   variation comes from a hash of an id. *(bug auditor)*
+10. **Never commit or push** unless explicitly asked.
 
+The pack's preflight profile (`.claude/skills/ship/PREFLIGHT-web.md`) and the
+verifier's standing greps are still written for a generic web app with a
+server; conventions 4 and 6 are worded so that those checks come back empty
+here.
 
 ## What the tests cannot see
 
-The suite is hermetic. Green proves nothing about these surfaces, which is why
-the domain reviewers and the audit skill exist:
+The suite is hermetic: it builds the scene graph in Node and never draws a
+frame. Green proves nothing about these surfaces:
 
-- **The deployed environment.** Env-schema validation runs at build time on
-  Vercel with the project's real variables; CI builds with placeholders. A
-  variable missing from Vercel fails the deploy, never the tests.
-- **The client bundle.** Nothing in the suite greps `.next/static/` for a
-  secret that leaked through a missing `server-only`.
-- **Security headers and cookies.** CSP, HSTS, cookie flags are set by config
-  and only observable on a live URL.
-- **The migration order.** Tests run against a schema that already matches
-  the code; production runs the migration first against the still-live old
-  code.
-- **A third-party response that changes shape.** Fixtures are frozen; the
-  vendor is not.
-
+- **Real WebGL rendering.** No test creates a renderer or draws a frame.
+- **Shadows and colours as they actually look** on a real screen.
+- **Pointer and touch input** on the orbit controls — drag, wheel, pinch.
+- **Frame rate on a real phone.**
+- **The built bundle running from a real static host.**
 
 ## Interview branches
 

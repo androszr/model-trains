@@ -1,0 +1,34 @@
+import { DirectionalLight, HemisphereLight, type Object3D } from 'three';
+import { PALETTE } from './palette';
+
+/** Extra room around the board inside the sun's shadow camera. */
+const SHADOW_MARGIN = 1;
+
+/**
+ * Soft sky light plus one shadow-casting sun, its shadow camera fitted to a
+ * board of `size` centred on the world origin.
+ */
+export function createLights(size: { width: number; depth: number }): Object3D[] {
+  const hemisphere = new HemisphereLight(PALETTE.sky, PALETTE.grass, 1.2);
+  hemisphere.name = 'sky-light';
+
+  const reach = Math.hypot(size.width, size.depth) / 2 + SHADOW_MARGIN;
+  const sun = new DirectionalLight(PALETTE.sun, 2.4);
+  sun.name = 'sun';
+  sun.position.set(-0.6 * reach, 1.6 * reach, 0.9 * reach);
+  sun.target.position.set(0, 0, 0);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  const camera = sun.shadow.camera;
+  camera.left = -reach;
+  camera.right = reach;
+  camera.top = reach;
+  camera.bottom = -reach;
+  camera.near = 0.1;
+  camera.far = sun.position.length() + reach * 2;
+  camera.updateProjectionMatrix();
+  sun.shadow.bias = -0.0005;
+  sun.shadow.normalBias = 0.02;
+
+  return [hemisphere, sun];
+}

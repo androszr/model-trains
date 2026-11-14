@@ -553,28 +553,28 @@ Each must be checkable by running something. Exactly one human-only check
 survives, at the end of the list; everything else about the map that a machine
 can observe is covered by a command.
 
-- [ ] `pnpm install --frozen-lockfile` exits 0
-- [ ] `pnpm lint` exits 0
-- [ ] `pnpm typecheck` exits 0
-- [ ] `pnpm test` exits 0 and its summary reports at least 8 test files and at least 48 passed tests, 0 failed
-- [ ] `pnpm build` exits 0, then `test -f dist/index.html && ls dist/assets/*.js | wc -l` prints a number ≥ 1
-- [ ] `grep -c '<canvas id="scene"' dist/index.html` → 1
-- [ ] (success criterion — "a closed loop of track and some scenery on it") `pnpm test src/layouts/sample.test.ts src/render/world.test.ts` exits 0 with at least 11 passed tests: the sample validates clean, is exactly one closed loop of 16 pieces with no gap at any joint, and the built world contains the board, the track and one object per scenery item
-- [ ] `grep -cE '"[\^~]' package.json` → 0 (every dependency pinned exactly)
-- [ ] `grep -c '"three": "0.187.0"' package.json` → 1, or the report names the older exact version taken and why
-- [ ] `grep -c '"typescript": "6\.0\.' package.json` → 1
-- [ ] `grep -rnE "from ['\"]three" src/track src/layouts` → no output (track logic is renderer-free)
-- [ ] `grep -rnE '0x[0-9a-fA-F]{6}' src/ | grep -v 'src/render/palette.ts'` → no output (one palette)
-- [ ] `grep -rnE 'Math\.random|process\.env|fetch\(|innerHTML' src/` → no output
-- [ ] `grep -rlE 'OrbitControls|WebGLRenderer' src/ | grep -v '^src/app\.ts$'` → no output
-- [ ] `test -f .nvmrc && test -f pnpm-lock.yaml && test -f README.md` exits 0
-- [ ] `grep -cE 'DATABASE_URL|AUTH_SECRET|next build' .github/workflows/ci.yml` → 0
-- [ ] `grep -ciE 'vercel|neon|db:migrate|secrets\.' .github/workflows/deploy.yml` → 0 and `grep -c 'workflow_dispatch' .github/workflows/deploy.yml` → 1
-- [ ] `grep -cE 'Replace this section|<one line|<e\.g\.|<the docs' docs/context.md` → 0
-- [ ] `grep -ciE 'Next\.js|Vercel|Drizzle|float money|server-only|Migrations are additive' docs/context.md` → 0
-- [ ] `grep -cE 'Vite|three\.js' docs/context.md` ≥ 2 and `grep -c 'src/track/' docs/context.md` ≥ 3
-- [ ] `grep -cE '^\| .(lint|typecheck|test|build)_gate. \| .pnpm (lint|typecheck|test|build). \|' docs/context.md` → 4 (gate rows intact)
-- [ ] `git log --oneline 2>/dev/null | wc -l` → 0 (nothing was committed)
+- [x] `pnpm install --frozen-lockfile` exits 0
+- [x] `pnpm lint` exits 0
+- [x] `pnpm typecheck` exits 0
+- [x] `pnpm test` exits 0 and its summary reports at least 8 test files and at least 48 passed tests, 0 failed
+- [x] `pnpm build` exits 0, then `test -f dist/index.html && ls dist/assets/*.js | wc -l` prints a number ≥ 1
+- [x] `grep -c '<canvas id="scene"' dist/index.html` → 1
+- [x] (success criterion — "a closed loop of track and some scenery on it") `pnpm test src/layouts/sample.test.ts src/render/world.test.ts` exits 0 with at least 11 passed tests: the sample validates clean, is exactly one closed loop of 16 pieces with no gap at any joint, and the built world contains the board, the track and one object per scenery item
+- [x] `grep -cE '"[\^~]' package.json` → 0 (every dependency pinned exactly)
+- [x] `grep -c '"three": "0.187.0"' package.json` → 1, or the report names the older exact version taken and why
+- [x] `grep -c '"typescript": "6\.0\.' package.json` → 1
+- [x] `grep -rnE "from ['\"]three" src/track src/layouts` → no output (track logic is renderer-free)
+- [x] `grep -rnE '0x[0-9a-fA-F]{6}' src/ | grep -v 'src/render/palette.ts'` → no output (one palette)
+- [x] `grep -rnE 'Math\.random|process\.env|fetch\(|innerHTML' src/` → no output
+- [x] `grep -rlE 'OrbitControls|WebGLRenderer' src/ | grep -v '^src/app\.ts$'` → no output
+- [x] `test -f .nvmrc && test -f pnpm-lock.yaml && test -f README.md` exits 0
+- [x] `grep -cE 'DATABASE_URL|AUTH_SECRET|next build' .github/workflows/ci.yml` → 0
+- [x] `grep -ciE 'vercel|neon|db:migrate|secrets\.' .github/workflows/deploy.yml` → 0 and `grep -c 'workflow_dispatch' .github/workflows/deploy.yml` → 1
+- [x] `grep -cE 'Replace this section|<one line|<e\.g\.|<the docs' docs/context.md` → 0
+- [x] `grep -ciE 'Next\.js|Vercel|Drizzle|float money|server-only|Migrations are additive' docs/context.md` → 0
+- [x] `grep -cE 'Vite|three\.js' docs/context.md` ≥ 2 and `grep -c 'src/track/' docs/context.md` ≥ 3
+- [x] `grep -cE '^\| .(lint|typecheck|test|build)_gate. \| .pnpm (lint|typecheck|test|build). \|' docs/context.md` → 4 (gate rows intact)
+- [ ] `git log --oneline 2>/dev/null | wc -l` → 0 (nothing was committed) — FAIL as written: baseline commit 4d93825 pre-dates the run; intent held at verify (HEAD = baseline, nothing staged) — see Iteration log
 - [ ] MANUAL: (success criterion — "opening the game in a browser shows … and I can turn and zoom the view") the map looks like a model railway on a table and the view responds to the hand.
       Steps: 1. In a terminal in the project folder, type the start command from the readme and open the address it prints in a desktop browser → 2. Expect a green tabletop with a wooden edge, one closed oval of track with two rails and evenly spaced sleepers, a few trees and small buildings, and shadows falling from them onto the grass → 3. Drag with the mouse: the view circles the table and never dips underneath it → 4. Scroll the wheel: the view moves closer and further, stopping before it enters the table or loses it → 5. Make the browser window narrow and tall, then wide: the table stays whole and undistorted → 6. Open the same address on a phone on the same network (or use the browser's phone preview): one finger circles the view, two fingers pinch to zoom, and the page itself does not scroll.
       Why not automated: the test suite builds the scene but never draws a frame; whether the lit picture reads as a model railway, and whether real mouse and touch input feel right, can only be seen on a real screen.
@@ -604,3 +604,20 @@ can observe is covered by a command.
 ## Iteration log
 
 <!-- Appended by mt-planner on each `iterate`. Newest last. -->
+
+### 2026-11-14 — implement run, verify pass 1 (coordinator)
+
+The criterion `git log --oneline | wc -l → 0` is unsatisfiable as written: the
+repository already held baseline commit 4d93825 before this run. Its intent
+(nothing committed by the agents) was checked instead by the blind verifier:
+HEAD equals the baseline head and nothing is staged. Not re-dispatched — no
+code change can alter it. The card-worktree rule (`references/implement.md`
+Phase 7) then commits the work on the card branch at handoff.
+
+### 2026-11-14 — implement run, outcome (coordinator)
+
+Three implementer dispatches (initial; audit repair: bounded panning; audit
+repair: pan limit kept inside the board). Verify pass 3: criteria 1–21 PASS,
+22 FAIL as written (above), 23 MANUAL → `manual-check/2026-11-14-threejs-model-train-map/check.md`.
+Bug audit iteration 3: SHIP. Security: WARN (dev-only minimatch advisory via
+typescript-eslint). Integration: CLEAN.

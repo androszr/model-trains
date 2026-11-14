@@ -1,0 +1,72 @@
+/**
+ * The layout's data shape. This is the shape a later card will store, so it
+ * only ever grows: a new key gets a default on read, a removed key is still
+ * tolerated on load, and `version` says which shape a stored layout has.
+ */
+
+/** A compass direction in board space: north is −z, east is +x. */
+export type Heading = 'N' | 'E' | 'S' | 'W';
+
+/** Quarter-turns clockwise, seen from above. */
+export type Rotation = 0 | 1 | 2 | 3;
+
+export type PieceKind = 'straight' | 'curve';
+
+export interface TrackPiece {
+  id: string;
+  kind: PieceKind;
+  col: number;
+  row: number;
+  rotation: Rotation;
+}
+
+export type SceneryKind = 'tree' | 'building';
+
+export interface SceneryItem {
+  id: string;
+  kind: SceneryKind;
+  col: number;
+  row: number;
+}
+
+export interface Layout {
+  version: 1;
+  name: string;
+  board: { cols: number; rows: number };
+  pieces: TrackPiece[];
+  scenery: SceneryItem[];
+}
+
+/** A point on the board's surface: `x` grows east, `z` grows south. */
+export interface Point2 {
+  x: number;
+  z: number;
+}
+
+/**
+ * Where one sleeper sits. `angle` is the rotation about the vertical (+y)
+ * axis, right-handed as three.js applies it, that turns a sleeper lying along
+ * +x so that it lies across the track.
+ */
+export interface SleeperPlacement {
+  x: number;
+  z: number;
+  angle: number;
+}
+
+export type IssueCode =
+  | 'board-size'
+  | 'duplicate-id'
+  | 'unknown-kind'
+  | 'bad-rotation'
+  | 'out-of-bounds'
+  | 'overlap'
+  | 'dangling-port'
+  | 'scenery-out-of-bounds'
+  | 'scenery-on-track';
+
+export interface LayoutIssue {
+  code: IssueCode;
+  message: string;
+  id?: string;
+}
