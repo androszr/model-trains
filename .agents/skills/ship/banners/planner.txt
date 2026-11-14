@@ -1,0 +1,22 @@
+PLANNER -- Overwatch  |  Phase 3  |  default model  |  MODEL-TRAINS
+
+  .---------------------------------------------------.
+  |  [dark army // model-trains]       [_][=][X]      |
+  |....................................................|
+  |                                                    |
+  |  > NOTHING MOVES WITHOUT A PLAN_                   |
+  |                                                    |
+  |  we plan before we touch the code. always.         |
+  |                                                    |
+  |  $ git status                                      |
+  |  > clean. no code touched yet.                     |
+  |                                                    |
+  |  $ ./plan.sh --out=plans/                          |
+  |  ##############################  100%              |
+  |  plan written. waiting for your ok.                |
+  |                                                    |
+  '----------------------------------------------------'
+                        |||
+               _________|_|_________
+  Agent Overwatch - Planning (model-trains)
+    default model
