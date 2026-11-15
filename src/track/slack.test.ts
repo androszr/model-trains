@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_STEP_SECONDS } from './motion';
-import { createSlack, DEFAULT_SLACK_CONFIG, SLACK_MAX, type SlackState, stepSlack } from './slack';
+import { createSlack, DEFAULT_SLACK_CONFIG, SLACK_MAX, type SlackState, stepSlack, wagonSteps } from './slack';
 import { BOGIE_SPAN, type PathSampler, WAGON_COUNT, WAGON_LENGTH, wagonPoses } from './wagons';
 
 const DT = 1 / 60;
@@ -202,5 +202,42 @@ describe('stepSlack', () => {
     const s: SlackState = { speed: 0.5, pull: 0.01, extraGaps: [0.01, 0, 0] };
     expect(stepSlack(s, 0.3, 5)).toEqual(stepSlack(s, 0.3, MAX_STEP_SECONDS));
     expect(stepSlack(s, 0.3, 5).speed).toBeCloseTo(0.3 / MAX_STEP_SECONDS, 12);
+  });
+});
+
+describe('wagonSteps', () => {
+  it('is the engine step for every wagon when no coupling changes', () => {
+    expect(wagonSteps(0.025, [0.01, 0.02, 0], [0.01, 0.02, 0])).toEqual([0.025, 0.025, 0.025]);
+  });
+
+  it('holds back every wagon behind a coupling that opens, and adds the openings up down the train', () => {
+    const steps = wagonSteps(0.025, [0, 0, 0], [0.01, 0.005, 0.002]);
+    [0.015, 0.01, 0.008].forEach((expected, k) => expect(at(steps, k)).toBeCloseTo(expected, 12));
+  });
+
+  it('lets a wagon gain on the engine while the coupling in front closes', () => {
+    const steps = wagonSteps(0.025, [0.03, 0, 0], [0.02, 0, 0]);
+    steps.forEach((step) => expect(step).toBeCloseTo(0.035, 12));
+  });
+
+  it('matches each wagon’s real movement over a pull-away from rest', () => {
+    const path: PathSampler = { length: 100, poseAt: (d) => ({ point: { x: d, z: 0 }, tangent: { x: 1, z: 0 } }) };
+    let s = createSlack();
+    let distance = 50;
+    for (let i = 0; i < 120; i += 1) {
+      const step = 1.5 * DT;
+      const next = stepSlack(s, step, DT);
+      const before = wagonPoses(path, distance, WAGON_COUNT, s.extraGaps);
+      const after = wagonPoses(path, distance + step, WAGON_COUNT, next.extraGaps);
+      wagonSteps(step, s.extraGaps, next.extraGaps).forEach((moved, k) => {
+        const a = after[k];
+        const b = before[k];
+        if (!a || !b) throw new Error(`no wagon ${k}`);
+        expect(moved).toBeCloseTo(a.position.x - b.position.x, 9);
+        expect(moved).toBeGreaterThanOrEqual(-1e-12);
+      });
+      s = next;
+      distance += step;
+    }
   });
 });

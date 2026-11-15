@@ -96,3 +96,19 @@ export function stepSlack(state: SlackState, stepDistance: number, dt: number, c
   });
   return { speed, pull, extraGaps: next };
 }
+
+/**
+ * How far each wagon really rolled this frame, signed: the engine's
+ * `engineStep` less the growth of every coupling in front of the wagon, from
+ * `before` to `after` (two `extraGaps`). While a coupling opens the wagons
+ * behind it lag the engine, and while it closes they gain on it, so each
+ * wagon's wheels turn by its own entry here rather than by the engine's step.
+ * One entry per wagon in `after`; a missing `before` entry counts as 0.
+ */
+export function wagonSteps(engineStep: number, before: readonly number[], after: readonly number[]): number[] {
+  let opened = 0;
+  return after.map((gap, k) => {
+    opened += gap - (before[k] ?? 0);
+    return engineStep - opened;
+  });
+}

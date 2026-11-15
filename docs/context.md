@@ -79,7 +79,8 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   per-coupling `extraGaps`),
   `wheels.ts` (`advanceWheelAngle`: rolling without slipping, wrapped to a
   turn), `slack.ts` (`stepSlack`: per-coupling extra gap from the signed step
-  and the frame time, capped, rippling down the train).
+  and the frame time, capped, rippling down the train; `wagonSteps`: how far
+  each wagon really rolled, which turns its wheels).
   `types.ts` also carries the optional `road` key (`RoadPiece[]`, the track's
   straight/curve grid pieces drawn as road; read as `[]` when absent),
   `connectivity.ts` has `roadRoute` (the road's ids in driving order), and

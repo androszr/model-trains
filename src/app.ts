@@ -11,7 +11,7 @@ import { buildWorld } from './render/world';
 import { boardSize } from './track/geometry';
 import { advanceDistance, LOCOMOTIVE_SPEED, signedStep } from './track/motion';
 import { buildLoopPath } from './track/path';
-import { createSlack, stepSlack } from './track/slack';
+import { createSlack, stepSlack, wagonSteps } from './track/slack';
 import type { Layout } from './track/types';
 import { WAGON_COUNT, wagonPoses } from './track/wagons';
 import { advanceWheelAngle } from './track/wheels';
@@ -105,7 +105,9 @@ export function startApp(canvas: HTMLCanvasElement, layout: Layout): () => void 
   let lastTime: number | undefined;
   let distance = 0;
   let locoWheelAngle = 0;
-  let wagonWheelAngle = 0;
+  // One angle per wagon: while a coupling stretches, the wagons behind it roll
+  // less than the engine, and their wheels turn only by what they rolled.
+  let wagonWheelAngles = new Array<number>(WAGON_COUNT).fill(0);
   let slack = createSlack();
   renderer.setAnimationLoop((time) => {
     if (path && locomotive) {
@@ -117,16 +119,18 @@ export function startApp(canvas: HTMLCanvasElement, layout: Layout): () => void 
       // The distance wraps once a lap; the signed step is what was really moved.
       const step = signedStep(previous, distance, path.length);
       locoWheelAngle = advanceWheelAngle(locoWheelAngle, step, LOCOMOTIVE_WHEEL_RADIUS);
-      wagonWheelAngle = advanceWheelAngle(wagonWheelAngle, step, WAGON_WHEEL_RADIUS);
       // Uncapped on purpose: `stepSlack` caps it as `advanceDistance` does.
-      slack = stepSlack(slack, step, elapsed);
+      const nextSlack = stepSlack(slack, step, elapsed);
+      const rolled = wagonSteps(step, slack.extraGaps, nextSlack.extraGaps);
+      wagonWheelAngles = rolled.map((moved, k) => advanceWheelAngle(wagonWheelAngles[k] ?? 0, moved, WAGON_WHEEL_RADIUS));
+      slack = nextSlack;
       placeLocomotive(locomotive, path.poseAt(distance));
       spinWheels(locomotive, locoWheelAngle);
       // The engine is placed by its centre; the first coupling hangs off its
       // rear buffer. `wagonPoses` wraps the distance round the loop itself.
       const locoRearDistance = distance - LOCOMOTIVE_LENGTH / 2;
       placeWagons(wagons, wagonPoses(path, locoRearDistance, WAGON_COUNT, slack.extraGaps), RAIL_TOP);
-      spinWheels(wagons, wagonWheelAngle);
+      wagons.children.forEach((wagon, k) => spinWheels(wagon, wagonWheelAngles[k] ?? 0));
     }
     lastTime = time;
     controls.update();
