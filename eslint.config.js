@@ -32,8 +32,8 @@ export default tseslint.config(
     },
   },
   {
-    // Convention 1: track logic and layout data are renderer-free.
-    files: ['src/track/**', 'src/layouts/**'],
+    // Convention 1: track logic, layout data and driving logic are renderer-free.
+    files: ['src/track/**', 'src/layouts/**', 'src/drive/**'],
     rules: {
       'no-restricted-imports': [
         'error',
@@ -41,7 +41,7 @@ export default tseslint.config(
           patterns: [
             {
               group: ['three', 'three/*'],
-              message: 'src/track and src/layouts must not import three — keep them renderer-free.',
+              message: 'src/track, src/layouts and src/drive must not import three — keep them renderer-free.',
             },
           ],
         },
