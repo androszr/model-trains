@@ -1,5 +1,7 @@
-import { Color, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
+import { Color, PCFShadowMap, PerspectiveCamera, Scene, Timer, Vector3, WebGLRenderer } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { attachThrottleControls } from './drive/controls';
+import { applyAction, createThrottle, stepThrottle } from './drive/throttle';
 import { createLights } from './render/lights';
 import { findLocomotive, LOCOMOTIVE_LENGTH, LOCOMOTIVE_WHEEL_RADIUS, placeLocomotive } from './render/locomotive';
 import { PALETTE } from './render/palette';
@@ -9,7 +11,7 @@ import { buildWagons, placeWagons, WAGON_WHEEL_RADIUS } from './render/wagons';
 import { spinWheels } from './render/wheels';
 import { buildWorld } from './render/world';
 import { boardSize } from './track/geometry';
-import { advanceDistance, LOCOMOTIVE_SPEED, signedStep } from './track/motion';
+import { advanceDistance, signedStep } from './track/motion';
 import { buildLoopPath } from './track/path';
 import { createSlack, stepSlack, wagonSteps } from './track/slack';
 import type { Layout } from './track/types';
@@ -27,9 +29,16 @@ const FRAME_PADDING = 1.1;
  * share this one canvas and scene tree; they differ only in input (mouse
  * drag, wheel and right-drag pan, or one-finger orbit and two-finger pinch
  * and pan — the controls' own handling) and in viewport, both handled here.
+ * Both shells also share the throttle panel; they differ only in whether a
+ * tap or a click presses its buttons. The orbit controls never listen to the
+ * keyboard: the keys drive the engine, never the view.
  * Throws when the browser cannot create a WebGL context. Returns `dispose`.
  */
-export function startApp(canvas: HTMLCanvasElement, layout: Layout): () => void {
+export function startApp(
+  canvas: HTMLCanvasElement,
+  layout: Layout,
+  ui: { throttle: HTMLElement | null; readout: HTMLElement | null } = { throttle: null, readout: null },
+): () => void {
   const renderer = new WebGLRenderer({ canvas, antialias: true });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
@@ -96,13 +105,23 @@ export function startApp(canvas: HTMLCanvasElement, layout: Layout): () => void 
 
   resize();
   window.addEventListener('resize', resize);
-  // Each frame moves the engine, turns every wheel by the distance it rolled
-  // and steps the coupling slack, then places the wagons on the stretched
-  // gaps. The browser suspends the animation loop while the tab is hidden; on
-  // the way back `advanceDistance` and `stepSlack` both cap the long gap at
-  // `MAX_STEP_SECONDS`, so the train resumes where it was instead of jumping
-  // round the loop.
-  let lastTime: number | undefined;
+
+  // The throttle starts stopped and facing forward on every visit; nothing is
+  // saved. Its one output is the signed speed, in cells per second.
+  let throttle = createThrottle();
+  const throttleUi = attachThrottleControls(ui.throttle, ui.readout, (action) => {
+    throttle = applyAction(throttle, action);
+    throttleUi.render(throttle);
+  });
+  throttleUi.render(throttle);
+
+  // Each frame steps the throttle, moves the engine by its speed, turns every
+  // wheel by the distance it rolled and steps the coupling slack, then places
+  // the wagons on the stretched gaps. The browser suspends the animation loop
+  // while the tab is hidden; on the way back `stepThrottle`, `advanceDistance`
+  // and `stepSlack` each cap the long gap, so the engine neither lurches to a
+  // new speed nor jumps round the loop.
+  const timer = new Timer();
   let distance = 0;
   let locoWheelAngle = 0;
   // One angle per wagon: while a coupling stretches, the wagons behind it roll
@@ -110,17 +129,18 @@ export function startApp(canvas: HTMLCanvasElement, layout: Layout): () => void 
   let wagonWheelAngles = new Array<number>(WAGON_COUNT).fill(0);
   let slack = createSlack();
   renderer.setAnimationLoop((time) => {
+    // three.js hands the frame time in milliseconds; the timer turns it into
+    // seconds since the previous frame.
+    const dt = timer.update(time).getDelta();
+    throttle = stepThrottle(throttle, dt);
     if (path && locomotive) {
-      // three.js hands the frame time in milliseconds; the first frame has no
-      // previous one, so it counts as no time at all.
-      const elapsed = lastTime === undefined ? 0 : (time - lastTime) / 1000;
       const previous = distance;
-      distance = advanceDistance(distance, LOCOMOTIVE_SPEED, elapsed, path.length);
+      distance = advanceDistance(distance, throttle.speed, dt, path.length);
       // The distance wraps once a lap; the signed step is what was really moved.
       const step = signedStep(previous, distance, path.length);
       locoWheelAngle = advanceWheelAngle(locoWheelAngle, step, LOCOMOTIVE_WHEEL_RADIUS);
       // Uncapped on purpose: `stepSlack` caps it as `advanceDistance` does.
-      const nextSlack = stepSlack(slack, step, elapsed);
+      const nextSlack = stepSlack(slack, step, dt);
       const rolled = wagonSteps(step, slack.extraGaps, nextSlack.extraGaps);
       wagonWheelAngles = rolled.map((moved, k) => advanceWheelAngle(wagonWheelAngles[k] ?? 0, moved, WAGON_WHEEL_RADIUS));
       slack = nextSlack;
@@ -132,7 +152,7 @@ export function startApp(canvas: HTMLCanvasElement, layout: Layout): () => void 
       placeWagons(wagons, wagonPoses(path, locoRearDistance, WAGON_COUNT, slack.extraGaps), RAIL_TOP);
       wagons.children.forEach((wagon, k) => spinWheels(wagon, wagonWheelAngles[k] ?? 0));
     }
-    lastTime = time;
+    throttleUi.render(throttle);
     controls.update();
     renderer.render(scene, camera);
   });
@@ -140,6 +160,8 @@ export function startApp(canvas: HTMLCanvasElement, layout: Layout): () => void 
   return () => {
     renderer.setAnimationLoop(null);
     window.removeEventListener('resize', resize);
+    throttleUi.dispose();
+    timer.dispose();
     controls.dispose();
     renderer.dispose();
   };

@@ -1,9 +1,10 @@
 /**
- * How far the locomotive has travelled, from elapsed time and one fixed
- * speed. Pure; the caller turns frame timestamps into seconds once.
+ * How far the locomotive has travelled, from elapsed time and a signed
+ * speed (the throttle's, in `src/app.ts`). Pure; the caller turns frame
+ * timestamps into seconds once.
  */
 
-/** Board units (cells) per second. */
+/** Board units (cells) per second; a reference speed for the tests (the game's speed comes from the throttle). */
 export const LOCOMOTIVE_SPEED = 1.5;
 
 /**
@@ -32,8 +33,8 @@ export function advanceDistance(distance: number, speed: number, elapsedSeconds:
 /**
  * The shortest signed distance from `previous` to `current` on a loop of
  * `loopLength`, in `(−loopLength/2, loopLength/2]`. The wrapped `distance`
- * from `advanceDistance` moves at most `LOCOMOTIVE_SPEED × MAX_STEP_SECONDS`
- * per frame, far less than half a lap, so the shortest way round is the way
+ * from `advanceDistance` moves at most the throttle's top speed ×
+ * `MAX_STEP_SECONDS` per frame, far less than half a lap, so the shortest way round is the way
  * it went. A loop of no length or a non-finite distance gives 0.
  */
 export function signedStep(previous: number, current: number, loopLength: number): number {

@@ -55,8 +55,9 @@ integration reviewer guards across versions.
 A browser game: a model railway on a tabletop, drawn with three.js. Milestone 1
 (plan `plans/2026-11-14-threejs-model-train-map.md`) built the map — a
 baseboard, one closed loop of track and some scenery, viewed with an orbit
-camera. On it a locomotive now runs round the loop at a fixed speed (plan
-`plans/2026-11-15-locomotive-on-track.md`).
+camera. On it a locomotive runs round the loop (plan
+`plans/2026-11-15-locomotive-on-track.md`), driven by a throttle from the
+keyboard and on-screen buttons (plan `plans/2026-11-15-locomotive-throttle.md`).
 
 **Entry chain.** `index.html` (a `<canvas id="scene">` and a hidden
 `<p id="message">`) → `src/main.ts` → `validateLayout(sampleLayout)` from
@@ -102,8 +103,17 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   share) and
   constructs in plain Node, which is the seam the tests use; only `src/app.ts`
   touches `WebGLRenderer` and `OrbitControls`, and no test imports it.
-- `src/render/` and `src/app.ts` may import `src/track/` and `src/layouts/`;
-  never the reverse (lint gate).
+- `src/drive/` — pure driving logic (`throttle.ts` state + `stepThrottle(dt)`,
+  `keys.ts` key → action, `controls.ts` the one DOM adapter); imports nothing
+  from `src/render/` or `three`; `src/app.ts` joins `throttle.speed` to the
+  locomotive once per frame (plan `plans/2026-11-15-locomotive-throttle.md`).
+  Per frame, `startApp` runs: `Timer` `dt` → `stepThrottle` →
+  `advanceDistance(distance, throttle.speed, dt, …)` → `signedStep` → wheel
+  angles and `stepSlack(slack, step, dt)` → place engine and wagons, spin
+  their wheels → paint the readout → `controls.update()` → render. The orbit controls
+  never get `listenToKeyEvents`: the keys drive the engine, never the view.
+- `src/render/` and `src/app.ts` may import `src/track/` and `src/layouts/`,
+  and `src/app.ts` imports `src/drive/`; never the reverse (lint gate).
 
 **Board space.** Origin at the board's north-west corner; `x` grows east with
 `col`, `z` grows south with `row`; north is −z; `CELL_SIZE` is 1. Cell
@@ -143,6 +153,12 @@ four gates on every push and pull request.
 - three.js 0.187 removed `PCFSoftShadowMap` (it falls back with a warning), so
   the renderer uses `PCFShadowMap`.
 
+**Decisions** (2026-11-15, plan `2026-11-15-locomotive-throttle`):
+
+- The throttle is a pure state machine with a clamped `dt`; the DOM adapter
+  holds no rule. Frame time comes from three's `Timer` (`Clock` is deprecated
+  since r183).
+
 ## Conventions
 
 The project's own non-negotiables. Each is enforced by a preflight check, a
@@ -150,8 +166,8 @@ verifier grep or a domain reviewer; a plan that breaks one is a plan that will
 not pass. The planner reads these before writing, the implementer before
 coding.
 
-1. **Track logic is renderer-free.** Nothing under `src/track/` or
-   `src/layouts/` imports `three`. *(lint gate, verifier grep)*
+1. **Track logic is renderer-free.** Nothing under `src/track/`,
+   `src/layouts/` or `src/drive/` imports `three`. *(lint gate, verifier grep)*
 2. **Geometry has one source.** Every rail, sleeper and scenery position comes
    from `src/track/geometry.ts`; render code holds no track maths.
    *(bug auditor)*
