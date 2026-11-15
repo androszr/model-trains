@@ -1,9 +1,18 @@
 import { LAYOUT_VERSION } from './constants';
-import type { Layout, TrackPiece } from './types';
+import type { Layout, RoadPiece, TrackPiece } from './types';
 
-/** A layout on a `cols` × `rows` board, for tests. */
-export function makeLayout(pieces: TrackPiece[], cols = 4, rows = 4, scenery: Layout['scenery'] = []): Layout {
-  return { version: LAYOUT_VERSION, name: 'test', board: { cols, rows }, pieces, scenery };
+/**
+ * A layout on a `cols` × `rows` board, for tests. The `road` key is set only
+ * when a road is passed, so a layout without one stays testable.
+ */
+export function makeLayout(
+  pieces: TrackPiece[],
+  cols = 4,
+  rows = 4,
+  scenery: Layout['scenery'] = [],
+  road?: RoadPiece[],
+): Layout {
+  return { version: LAYOUT_VERSION, name: 'test', board: { cols, rows }, pieces, scenery, ...(road ? { road } : {}) };
 }
 
 /** The smallest closed loop: four curves in a 2 × 2 block whose top-left is (col, row). */

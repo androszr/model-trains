@@ -1,6 +1,6 @@
-import { BoxGeometry, ConeGeometry, CylinderGeometry, ExtrudeGeometry, Group, Mesh, MeshStandardMaterial, Shape } from 'three';
+import { BoxGeometry, ConeGeometry, CylinderGeometry, ExtrudeGeometry, Group, IcosahedronGeometry, Mesh, MeshStandardMaterial, Shape } from 'three';
 import { CELL_SIZE } from '../track/constants';
-import { cellCenter } from '../track/geometry';
+import { cellCenter, scatterInCell } from '../track/geometry';
 import type { Layout, SceneryItem } from '../track/types';
 import { hashUnit } from './hash';
 import { PALETTE } from './palette';
@@ -18,17 +18,50 @@ function shadowed(mesh: Mesh): Mesh {
   return mesh;
 }
 
+function trunkMesh(scale: number, height: number, materials: Materials): Mesh {
+  const trunk = shadowed(new Mesh(new CylinderGeometry(0.035 * scale, 0.045 * scale, height, 8), materials.trunk));
+  trunk.name = 'trunk';
+  trunk.position.y = height / 2;
+  return trunk;
+}
+
+/**
+ * One of three tree shapes, chosen by the id's hash: a conifer (one cone), a
+ * round broadleaf (an icosahedron on a taller trunk) or a tall pine (two
+ * stacked cones on a tall trunk), each scaled by its own hash.
+ */
 function buildTree(item: SceneryItem, materials: Materials): Mesh[] {
-  const scale = 0.8 + 0.4 * hashUnit(item.id, 1);
+  const scale = 0.7 + 0.6 * hashUnit(item.id, 1);
+  const variant = Math.floor(hashUnit(item.id, 6) * 3);
+
+  if (variant === 1) {
+    const trunkHeight = 0.24 * scale;
+    const radius = 0.22 * scale;
+    const crown = shadowed(new Mesh(new IcosahedronGeometry(radius, 1), materials.foliage));
+    crown.name = 'crown-broadleaf';
+    crown.position.y = trunkHeight + radius * 0.8;
+    return [trunkMesh(scale, trunkHeight, materials), crown];
+  }
+
+  if (variant === 2) {
+    const trunkHeight = 0.25 * scale;
+    const lowerHeight = 0.35 * scale;
+    const upperHeight = 0.3 * scale;
+    const lower = shadowed(new Mesh(new ConeGeometry(0.16 * scale, lowerHeight, 10), materials.foliage));
+    lower.name = 'crown-pine';
+    lower.position.y = trunkHeight + lowerHeight / 2;
+    const upper = shadowed(new Mesh(new ConeGeometry(0.16 * scale * 0.75, upperHeight, 10), materials.foliage));
+    upper.name = 'crown-pine-top';
+    upper.position.y = trunkHeight + lowerHeight * 0.6 + upperHeight / 2;
+    return [trunkMesh(scale, trunkHeight, materials), lower, upper];
+  }
+
   const trunkHeight = 0.18 * scale;
   const crownHeight = 0.55 * scale;
-  const trunk = shadowed(new Mesh(new CylinderGeometry(0.035 * scale, 0.045 * scale, trunkHeight, 8), materials.trunk));
-  trunk.name = 'trunk';
-  trunk.position.y = trunkHeight / 2;
   const crown = shadowed(new Mesh(new ConeGeometry(0.2 * scale, crownHeight, 10), materials.foliage));
-  crown.name = 'crown';
+  crown.name = 'crown-conifer';
   crown.position.y = trunkHeight + crownHeight / 2;
-  return [trunk, crown];
+  return [trunkMesh(scale, trunkHeight, materials), crown];
 }
 
 function buildBuilding(item: SceneryItem, materials: Materials): Mesh[] {
@@ -56,7 +89,7 @@ function buildBuilding(item: SceneryItem, materials: Materials): Mesh[] {
   return [walls, roof];
 }
 
-/** One group per scenery item, named by its id, standing on its cell centre. */
+/** One group per scenery item, named by its id: a building on its cell centre, a tree scattered within its cell. */
 export function buildScenery(layout: Layout): Group {
   const group = new Group();
   group.name = 'scenery';
@@ -70,8 +103,13 @@ export function buildScenery(layout: Layout): Group {
   for (const item of layout.scenery) {
     const holder = new Group();
     holder.name = item.id;
-    const centre = cellCenter(item.col, item.row);
-    holder.position.set(centre.x, 0, centre.z);
+    // A tree stands a little off its cell centre so a group reads as a wood,
+    // not a grid; a building stands square on its centre.
+    const spot =
+      item.kind === 'tree'
+        ? scatterInCell(item.col, item.row, hashUnit(item.id, 7), hashUnit(item.id, 8))
+        : cellCenter(item.col, item.row);
+    holder.position.set(spot.x, 0, spot.z);
     holder.rotation.y = hashUnit(item.id, 5) * Math.PI * 2;
     holder.add(...(item.kind === 'tree' ? buildTree(item, materials) : buildBuilding(item, materials)));
     group.add(holder);

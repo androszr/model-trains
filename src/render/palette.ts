@@ -5,6 +5,8 @@ export const PALETTE = {
   ballast: 0x8c857b,
   railSteel: 0x9aa1a8,
   sleeperWood: 0x5b3a24,
+  asphalt: 0x4a4a4f,
+  roadLine: 0xe8e2cf,
   treeTrunk: 0x6b4423,
   foliage: 0x2f6b2a,
   wall: 0xd9cbb0,

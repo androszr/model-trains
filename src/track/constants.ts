@@ -12,5 +12,11 @@ export const TRACK_GAUGE = 0.2;
 export const SLEEPER_SPACING = 0.1;
 /** Length of one sleeper, measured across the track. */
 export const SLEEPER_LENGTH = 0.34;
+/** Width of the road's surface, measured across it. */
+export const ROAD_WIDTH = 0.5;
+/** Width of the painted line along the road's centre. */
+export const ROAD_LINE_WIDTH = 0.03;
+/** Fraction of a cell, on each axis, within which a tree's trunk may wander from the cell centre. */
+export const TREE_SCATTER = 0.6;
 /** The current version of the stored `Layout` shape. */
 export const LAYOUT_VERSION = 1;

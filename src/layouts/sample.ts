@@ -30,7 +30,9 @@ function cells(cols: number[], rows: number[]): Cell[] {
 /**
  * The map: a 24 × 14 board carrying one 64-piece bent loop — round the edge
  * with a one-cell margin, and a dog-leg in its south side that leaves an open
- * bay of grass in the south-east (cols 13..21, rows 9..13).
+ * bay of grass in the south-east (cols 13..21, rows 9..13). A twelve-piece
+ * road runs from a village street inside the loop, over the track at the
+ * reserved crossing, and off the south edge.
  */
 export const sampleLayout: Layout = {
   version: LAYOUT_VERSION,
@@ -60,6 +62,53 @@ export const sampleLayout: Layout = {
     { id: 'building-1', kind: 'building', col: 5, row: 9 },
     { id: 'building-2', kind: 'building', col: 20, row: 4 },
     { id: 'building-3', kind: 'building', col: 14, row: 11 },
+    // The village street: one house north of it, one south.
+    { id: 'building-4', kind: 'building', col: 18, row: 3 },
+    { id: 'building-5', kind: 'building', col: 19, row: 5 },
+    // New trees are named by their cell; the id also picks each tree's shape,
+    // size and offset (see `src/render/scenery.ts`).
+    // The north-west wood, around tree-3, inside the loop.
+    { id: 'tree-at-3-3', kind: 'tree', col: 3, row: 3 },
+    { id: 'tree-at-4-3', kind: 'tree', col: 4, row: 3 },
+    { id: 'tree-at-5-3', kind: 'tree', col: 5, row: 3 },
+    { id: 'tree-at-3-4', kind: 'tree', col: 3, row: 4 },
+    { id: 'tree-at-5-4', kind: 'tree', col: 5, row: 4 },
+    { id: 'tree-at-3-5', kind: 'tree', col: 3, row: 5 },
+    { id: 'tree-at-4-5', kind: 'tree', col: 4, row: 5 },
+    { id: 'tree-at-5-5', kind: 'tree', col: 5, row: 5 },
+    // The south-east wood, east of the road beside tree-4.
+    { id: 'tree-at-19-11', kind: 'tree', col: 19, row: 11 },
+    { id: 'tree-at-20-11', kind: 'tree', col: 20, row: 11 },
+    { id: 'tree-at-21-11', kind: 'tree', col: 21, row: 11 },
+    { id: 'tree-at-19-12', kind: 'tree', col: 19, row: 12 },
+    { id: 'tree-at-20-12', kind: 'tree', col: 20, row: 12 },
+    { id: 'tree-at-21-12', kind: 'tree', col: 21, row: 12 },
+    { id: 'tree-at-20-13', kind: 'tree', col: 20, row: 13 },
+    { id: 'tree-at-21-13', kind: 'tree', col: 21, row: 13 },
+    // Single trees round the margins and in the open grass.
+    { id: 'tree-at-3-0', kind: 'tree', col: 3, row: 0 },
+    { id: 'tree-at-18-0', kind: 'tree', col: 18, row: 0 },
+    { id: 'tree-at-21-0', kind: 'tree', col: 21, row: 0 },
+    { id: 'tree-at-23-0', kind: 'tree', col: 23, row: 0 },
+    { id: 'tree-at-23-10', kind: 'tree', col: 23, row: 10 },
+    { id: 'tree-at-23-13', kind: 'tree', col: 23, row: 13 },
+    { id: 'tree-at-0-12', kind: 'tree', col: 0, row: 12 },
+    { id: 'tree-at-2-13', kind: 'tree', col: 2, row: 13 },
+    { id: 'tree-at-10-13', kind: 'tree', col: 10, row: 13 },
+    { id: 'tree-at-9-9', kind: 'tree', col: 9, row: 9 },
+    { id: 'tree-at-8-11', kind: 'tree', col: 8, row: 11 },
+    { id: 'tree-at-15-6', kind: 'tree', col: 15, row: 6 },
+    { id: 'tree-at-10-5', kind: 'tree', col: 10, row: 5 },
+    { id: 'tree-at-7-7', kind: 'tree', col: 7, row: 7 },
+  ],
+  // A village street inside the loop, a corner, and a long straight south
+  // through the reserved crossing corridor (col 17), over the track at
+  // (17, 8) and off the south edge. In driving order from the village end.
+  road: [
+    { id: 'r-town-19', kind: 'straight', col: 19, row: 4, rotation: 0 },
+    { id: 'r-town-18', kind: 'straight', col: 18, row: 4, rotation: 0 },
+    { id: 'r-corner', kind: 'curve', col: 17, row: 4, rotation: 1 },
+    ...straightsAlongCol(17, range(5, 13), 'r-south'),
   ],
 };
 

@@ -45,11 +45,13 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
 
   const pieces = asArray(root.pieces).map(asRecord);
   const scenery = asArray(root.scenery).map(asRecord);
+  // Optional: a layout stored before roads existed has no `road` key.
+  const road = asArray(root.road).map(asRecord);
 
   // Ids share one namespace: scenery objects are named by id in the scene.
   const seenIds = new Set<string>();
   const reported = new Set<string>();
-  for (const item of [...pieces, ...scenery]) {
+  for (const item of [...pieces, ...road, ...scenery]) {
     const id = String(item.id);
     if (seenIds.has(id) && !reported.has(id)) {
       reported.add(id);
@@ -144,6 +146,71 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
     }
   }
 
+  // Road pieces: on the board, one per square, and on the track only where a
+  // straight road crosses a straight track at right angles (a level crossing).
+  const roadCells = new Map<string, string>();
+  for (const piece of road) {
+    const id = String(piece.id);
+    const kind = piece.kind;
+    const rotation = piece.rotation;
+    const kindOk = isPieceKind(kind);
+    const rotationOk = isRotation(rotation);
+    if (!kindOk) {
+      issues.push({ code: 'unknown-kind', id, message: `Road piece "${id}" is of an unknown kind ${describe(kind)}.` });
+    }
+    if (!rotationOk) {
+      issues.push({
+        code: 'bad-rotation',
+        id,
+        message: `Road piece "${id}" has rotation ${describe(rotation)}; it must be 0, 1, 2 or 3 quarter-turns.`,
+      });
+    }
+    const { col, row } = piece;
+    if (!isWholeNumber(col) || !isWholeNumber(row)) {
+      issues.push({
+        code: 'road-out-of-bounds',
+        id,
+        message: `Road piece "${id}" is not on a whole square (column ${describe(col)}, row ${describe(row)}).`,
+      });
+      continue;
+    }
+    if (boardOk && !inBoard(col, row)) {
+      issues.push({
+        code: 'road-out-of-bounds',
+        id,
+        message: `Road piece "${id}" at column ${col}, row ${row} is off the board.`,
+      });
+      continue;
+    }
+    const key = cellKey(col, row);
+    const first = roadCells.get(key);
+    if (first !== undefined) {
+      issues.push({
+        code: 'road-overlap',
+        id,
+        message: `Road pieces "${first}" and "${id}" are both on column ${col}, row ${row}.`,
+      });
+    } else {
+      roadCells.set(key, id);
+    }
+    if (occupied.has(key) && kindOk && rotationOk) {
+      const track = cells.get(key) ?? [];
+      // Straight rotations 0/2 run W–E and 1/3 run N–S, so perpendicular is an
+      // odd difference; a negative remainder is still non-zero.
+      const crossing =
+        kind === 'straight' &&
+        track.length > 0 &&
+        track.every((other) => other.kind === 'straight' && (rotation - other.rotation) % 2 !== 0);
+      if (!crossing) {
+        issues.push({
+          code: 'road-on-track',
+          id,
+          message: `Road piece "${id}" at column ${col}, row ${row} lies on the track; a road may only cross a straight piece of track at right angles.`,
+        });
+      }
+    }
+  }
+
   for (const item of scenery) {
     const id = String(item.id);
     if (item.kind !== 'tree' && item.kind !== 'building') {
@@ -171,6 +238,13 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
         code: 'scenery-on-track',
         id,
         message: `Scenery item "${id}" stands on the track at column ${col}, row ${row}.`,
+      });
+    }
+    if (roadCells.has(cellKey(col, row))) {
+      issues.push({
+        code: 'scenery-on-road',
+        id,
+        message: `Scenery item "${id}" stands on the road at column ${col}, row ${row}.`,
       });
     }
   }

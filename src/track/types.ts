@@ -29,12 +29,23 @@ export interface SceneryItem {
   row: number;
 }
 
+/**
+ * A piece of road: the same grid semantics as a `TrackPiece` (a straight or a
+ * quarter curve on one cell, ports on cell-edge midpoints), drawn as road.
+ */
+export type RoadPiece = TrackPiece;
+
 export interface Layout {
   version: 1;
   name: string;
   board: { cols: number; rows: number };
   pieces: TrackPiece[];
   scenery: SceneryItem[];
+  /**
+   * The road, optional: a layout stored before roads existed has no `road`
+   * key, and every reader treats a missing key as `[]`.
+   */
+  road?: RoadPiece[];
 }
 
 /** A point on the board's surface: `x` grows east, `z` grows south. */
@@ -63,7 +74,11 @@ export type IssueCode =
   | 'overlap'
   | 'dangling-port'
   | 'scenery-out-of-bounds'
-  | 'scenery-on-track';
+  | 'scenery-on-track'
+  | 'road-out-of-bounds'
+  | 'road-overlap'
+  | 'road-on-track'
+  | 'scenery-on-road';
 
 export interface LayoutIssue {
   code: IssueCode;

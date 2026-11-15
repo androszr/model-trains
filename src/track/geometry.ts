@@ -3,7 +3,7 @@
  * scenery position. Origin at the board's north-west corner, `x` grows east
  * with `col`, `z` grows south with `row`; north is −z. No rendering types.
  */
-import { CELL_SIZE, CURVE_RADIUS, CURVE_SEGMENTS, SLEEPER_SPACING, TRACK_GAUGE } from './constants';
+import { CELL_SIZE, CURVE_RADIUS, CURVE_SEGMENTS, ROAD_WIDTH, SLEEPER_SPACING, TRACK_GAUGE, TREE_SCATTER } from './constants';
 import { headingStep, portsOf } from './pieces';
 import type { Heading, Layout, Point2, SleeperPlacement, TrackPiece } from './types';
 
@@ -108,6 +108,37 @@ export function pieceLength(piece: Pick<TrackPiece, 'kind'>): number {
 /** The two rails, each `TRACK_GAUGE / 2` either side of the centreline. */
 export function railLines(piece: PieceShape): [Point2[], Point2[]] {
   return [offsetCenterline(piece, TRACK_GAUGE / 2), offsetCenterline(piece, -TRACK_GAUGE / 2)];
+}
+
+/**
+ * A road piece's centreline, first port to second — the line a car follows.
+ * Same points as `pieceCenterline`, since a road piece shares the track's grid
+ * semantics.
+ */
+export function roadCenterline(piece: PieceShape): Point2[] {
+  return offsetCenterline(piece, 0);
+}
+
+/**
+ * The two edges of a road strip `width` wide, left then right of the direction
+ * of travel — what the renderer sweeps for the road surface and its markings.
+ */
+export function roadEdges(piece: PieceShape, width = ROAD_WIDTH): [Point2[], Point2[]] {
+  return [offsetCenterline(piece, width / 2), offsetCenterline(piece, -width / 2)];
+}
+
+/**
+ * A point inside cell (`col`, `row`): the cell centre shifted by up to
+ * `TREE_SCATTER / 2` of a cell on each axis. `u` and `v` in [0, 1) pick the
+ * offset (0.5 is the centre); callers pass hash fractions so the scatter is
+ * deterministic.
+ */
+export function scatterInCell(col: number, row: number, u: number, v: number): Point2 {
+  const centre = cellCenter(col, row);
+  return {
+    x: centre.x + (u - 0.5) * TREE_SCATTER * CELL_SIZE,
+    z: centre.z + (v - 0.5) * TREE_SCATTER * CELL_SIZE,
+  };
 }
 
 /**

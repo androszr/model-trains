@@ -70,13 +70,19 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
 - `src/track/` — pure logic, no rendering types: `types.ts` (the `Layout`
   shape), `constants.ts`, `pieces.ts` (headings, ports), `validate.ts`,
   `connectivity.ts` (`traceLoops`, `isSingleClosedLoop`), `geometry.ts`
-  (centrelines, rails, sleepers), `issues.ts`.
+  (centrelines, rails, sleepers), `issues.ts`. `types.ts` also carries the
+  optional `road` key (`RoadPiece[]`, the track's straight/curve grid pieces
+  drawn as road; read as `[]` when absent), `connectivity.ts` has `roadRoute`
+  (the road's ids in driving order), and `geometry.ts` has
+  `roadCenterline`/`roadEdges`/`scatterInCell`.
 - `src/layouts/` — data: `sample.ts`, the 24 × 14 board with a 64-piece bent
   loop (plan `plans/2026-11-15-expand-map-bent-loop.md`); its `reservedZones`
   export names the station, tunnel and level-crossing cells the follow-up
   cards build on.
 - `src/render/` + `src/app.ts` — rendering. `src/render/*` builds the
-  three.js scene graph (board, track, scenery, lights, viewport maths) and
+  three.js scene graph (board, road, track, scenery, lights, viewport maths;
+  `road.ts` draws the road under the ballast, `sweep.ts` holds the profile
+  sweep the road and track share) and
   constructs in plain Node, which is the seam the tests use; only `src/app.ts`
   touches `WebGLRenderer` and `OrbitControls`, and no test imports it.
 - `src/render/` and `src/app.ts` may import `src/track/` and `src/layouts/`;

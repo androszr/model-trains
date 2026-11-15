@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { CELL_SIZE, CURVE_RADIUS, CURVE_SEGMENTS, SLEEPER_SPACING, TRACK_GAUGE } from './constants';
-import { boardSize, cellCenter, pieceCenterline, pieceLength, portPoint, railLines, sleeperPlacements } from './geometry';
+import { CELL_SIZE, CURVE_RADIUS, CURVE_SEGMENTS, ROAD_WIDTH, SLEEPER_SPACING, TRACK_GAUGE, TREE_SCATTER } from './constants';
+import {
+  boardSize,
+  cellCenter,
+  pieceCenterline,
+  pieceLength,
+  portPoint,
+  railLines,
+  roadCenterline,
+  roadEdges,
+  scatterInCell,
+  sleeperPlacements,
+} from './geometry';
 import { portsOf } from './pieces';
 import type { Point2, Rotation, TrackPiece } from './types';
 
@@ -174,5 +185,41 @@ describe('sleeperPlacements', () => {
       expect(dist(last, portPoint(p.col, p.row, to))).toBeGreaterThan(spacing * 0.49);
       expect(dist(first, portPoint(p.col, p.row, from))).toBeLessThan(spacing * 0.51);
     }
+  });
+});
+
+describe('road geometry', () => {
+  it('runs a north–south road straight from its N port point to its S port point', () => {
+    const line = roadCenterline(piece('straight', 1, 17, 8));
+    expect(line).toHaveLength(2);
+    expectPoint(line[0], portPoint(17, 8, 'N'));
+    expectPoint(line[1], portPoint(17, 8, 'S'));
+  });
+
+  it('gives a straight road two parallel edges the requested width apart', () => {
+    for (const rotation of ROTATIONS) {
+      const p = piece('straight', rotation);
+      for (const width of [ROAD_WIDTH, 0.03]) {
+        const [left, right] = width === ROAD_WIDTH ? roadEdges(p) : roadEdges(p, width);
+        expect(left).toHaveLength(2);
+        expect(right).toHaveLength(2);
+        left.forEach((l, i) => {
+          expect(Math.abs(dist(l, right[i] as Point2) - width)).toBeLessThan(EPS);
+        });
+        // Parallel: both edges run in the same direction.
+        const [l0, l1] = left as [Point2, Point2];
+        const [r0, r1] = right as [Point2, Point2];
+        expect(l1.x - l0.x).toBeCloseTo(r1.x - r0.x, 9);
+        expect(l1.z - l0.z).toBeCloseTo(r1.z - r0.z, 9);
+      }
+    }
+  });
+
+  it('scatters a point within TREE_SCATTER / 2 of the cell centre on each axis', () => {
+    const centre = cellCenter(5, 7);
+    expectPoint(scatterInCell(5, 7, 0.5, 0.5), centre);
+    const half = (TREE_SCATTER / 2) * CELL_SIZE;
+    expectPoint(scatterInCell(5, 7, 0, 0), { x: centre.x - half, z: centre.z - half });
+    expectPoint(scatterInCell(5, 7, 1, 1), { x: centre.x + half, z: centre.z + half });
   });
 });

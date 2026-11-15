@@ -1,9 +1,29 @@
 import { describe, expect, it } from 'vitest';
 import { circle, makeLayout } from './testLayouts';
-import type { IssueCode, Layout, TrackPiece } from './types';
+import type { IssueCode, Layout, RoadPiece, TrackPiece } from './types';
 import { validateLayout } from './validate';
 
 const codes = (layout: Layout): IssueCode[] => validateLayout(layout).map((issue) => issue.code);
+const road = (id: string, kind: RoadPiece['kind'], col: number, row: number, rotation: RoadPiece['rotation']): RoadPiece => ({
+  id,
+  kind,
+  col,
+  row,
+  rotation,
+});
+/** A west–east straight loop on a 4 × 3 board: curves at the corners, straights on (1,0) (2,0) (1,2) (2,2), rotation 0. */
+const oval = (): TrackPiece[] => [
+  { id: 'nw', kind: 'curve', col: 0, row: 0, rotation: 1 },
+  { id: 'n1', kind: 'straight', col: 1, row: 0, rotation: 0 },
+  { id: 'n2', kind: 'straight', col: 2, row: 0, rotation: 0 },
+  { id: 'ne', kind: 'curve', col: 3, row: 0, rotation: 2 },
+  { id: 'e', kind: 'straight', col: 3, row: 1, rotation: 1 },
+  { id: 'se', kind: 'curve', col: 3, row: 2, rotation: 3 },
+  { id: 's2', kind: 'straight', col: 2, row: 2, rotation: 0 },
+  { id: 's1', kind: 'straight', col: 1, row: 2, rotation: 0 },
+  { id: 'sw', kind: 'curve', col: 0, row: 2, rotation: 0 },
+  { id: 'w', kind: 'straight', col: 0, row: 1, rotation: 1 },
+];
 
 describe('validateLayout', () => {
   it('returns nothing for an empty but sound layout', () => {
@@ -94,5 +114,75 @@ describe('validateLayout', () => {
     const broken = { version: 1, name: 'x', board: null, pieces: 'nope', scenery: undefined } as unknown as Layout;
     expect(() => validateLayout(broken)).not.toThrow();
     expect(codes(broken)).toEqual(['board-size']);
+  });
+
+  describe('roads', () => {
+    it('reads a layout without a road key as having no road', () => {
+      const layout = makeLayout(oval(), 4, 3);
+      expect('road' in layout).toBe(false);
+      expect(validateLayout(layout)).toEqual([]);
+    });
+
+    it('accepts a straight road crossing a straight track at right angles', () => {
+      expect(validateLayout(makeLayout(oval(), 4, 3, [], [road('r', 'straight', 1, 2, 1)]))).toEqual([]);
+      expect(validateLayout(makeLayout(oval(), 4, 3, [], [road('r', 'straight', 2, 0, 3)]))).toEqual([]);
+    });
+
+    it('rejects a road running along a straight track', () => {
+      const issues = validateLayout(makeLayout(oval(), 4, 3, [], [road('r', 'straight', 1, 2, 0)]));
+      expect(issues).toEqual([expect.objectContaining({ code: 'road-on-track', id: 'r' })]);
+      expect(issues[0]?.message).toContain('at right angles');
+      expect(codes(makeLayout(oval(), 4, 3, [], [road('r', 'straight', 1, 2, 2)]))).toEqual(['road-on-track']);
+    });
+
+    it('rejects a straight road on a curve of track', () => {
+      expect(codes(makeLayout(oval(), 4, 3, [], [road('r', 'straight', 0, 0, 1)]))).toEqual(['road-on-track']);
+    });
+
+    it('rejects a road curve on a straight track', () => {
+      expect(codes(makeLayout(oval(), 4, 3, [], [road('r', 'curve', 1, 2, 1)]))).toEqual(['road-on-track']);
+    });
+
+    it('reports two road pieces on one square, naming the second', () => {
+      const layout = makeLayout([], 4, 4, [], [road('a', 'straight', 1, 1, 0), road('b', 'curve', 1, 1, 2)]);
+      expect(validateLayout(layout)).toEqual([expect.objectContaining({ code: 'road-overlap', id: 'b' })]);
+    });
+
+    it('reports a road piece off the board or not on a whole square', () => {
+      const layout = makeLayout([], 4, 4, [], [road('off', 'straight', 4, 0, 0), road('half', 'straight', 1.5, 0, 0)]);
+      expect(validateLayout(layout)).toEqual([
+        expect.objectContaining({ code: 'road-out-of-bounds', id: 'off' }),
+        expect.objectContaining({ code: 'road-out-of-bounds', id: 'half' }),
+      ]);
+    });
+
+    it('reports a tree standing on the road', () => {
+      const layout = makeLayout([], 4, 4, [{ id: 't', kind: 'tree', col: 2, row: 2 }], [road('r', 'straight', 2, 2, 1)]);
+      expect(validateLayout(layout)).toEqual([expect.objectContaining({ code: 'scenery-on-road', id: 't' })]);
+    });
+
+    it('shares the id namespace with the track', () => {
+      const layout = makeLayout(oval(), 4, 3, [], [road('n1', 'straight', 1, 1, 0)]);
+      expect(validateLayout(layout)).toEqual([expect.objectContaining({ code: 'duplicate-id', id: 'n1' })]);
+    });
+
+    it('reports a road piece of unknown kind or a bad rotation', () => {
+      const layout = makeLayout([], 4, 4, [], [
+        road('k', 'roundabout' as never, 0, 0, 0),
+        road('t', 'straight', 2, 2, 7 as never),
+      ]);
+      expect(validateLayout(layout)).toEqual([
+        expect.objectContaining({ code: 'unknown-kind', id: 'k' }),
+        expect.objectContaining({ code: 'bad-rotation', id: 't' }),
+      ]);
+      expect(validateLayout(layout)[0]?.message).toContain('Road piece');
+    });
+
+    it('does not throw on a road that is not an array or holds junk', () => {
+      const broken = { ...makeLayout([]), road: 'nope' } as unknown as Layout;
+      expect(validateLayout(broken)).toEqual([]);
+      const junk = { ...makeLayout([]), road: [null, 3] } as unknown as Layout;
+      expect(() => validateLayout(junk)).not.toThrow();
+    });
   });
 });
