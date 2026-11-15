@@ -1,6 +1,8 @@
+import { MAX_HILL_HEIGHT, MIN_HILL_HEIGHT, MIN_HILL_WIDTH_CELLS } from './constants';
+import { orderedTunnelSpan, tunnelAxis } from './hill';
 import { cellKey, headingStep, isPieceKind, isRotation, oppositeHeading, portsOf } from './pieces';
 import { orderRun } from './stations';
-import type { Heading, Layout, LayoutIssue, TrackPiece } from './types';
+import type { CellRect, Heading, Layout, LayoutIssue, TrackPiece } from './types';
 
 function isHeading(value: unknown): value is Heading {
   return value === 'N' || value === 'E' || value === 'S' || value === 'W';
@@ -53,11 +55,13 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
   const structures = asArray(root.structures).map(asRecord);
   // Optional: a layout stored before roads existed has no `road` key.
   const road = asArray(root.road).map(asRecord);
+  // Optional: absent means no hill. Anything else present is read, never trusted.
+  const hill = root.hill === undefined ? undefined : asRecord(root.hill);
 
   // Ids share one namespace: scenery and structures are named by id in the scene.
   const seenIds = new Set<string>();
   const reported = new Set<string>();
-  for (const item of [...pieces, ...road, ...scenery, ...structures]) {
+  for (const item of [...pieces, ...road, ...scenery, ...structures, ...(hill ? [hill] : [])]) {
     const id = String(item.id);
     if (seenIds.has(id) && !reported.has(id)) {
       reported.add(id);
@@ -257,6 +261,8 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
     }
   }
 
+  // Platform squares of every station that could be laid out, for the hill's check.
+  const platformCells = new Map<string, string>();
   for (const structure of structures) {
     const id = String(structure.id);
     if (structure.kind !== 'station') {
@@ -304,6 +310,7 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
       const col = piece.col + step.dcol;
       const row = piece.row + step.drow;
       const key = cellKey(col, row);
+      platformCells.set(key, id);
       const sceneryItem = sceneryCells.get(key);
       if (boardOk && !inBoard(col, row)) {
         issues.push({
@@ -327,5 +334,153 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
     }
   }
 
+  if (hill) {
+    issues.push(...validateHill(hill, { placed, cells, scenery, roadCells, platformCells, boardOk, inBoard }));
+  }
+
+  return issues;
+}
+
+/** What the hill rules read from the rest of the layout, already checked. */
+interface HillContext {
+  placed: readonly TrackPiece[];
+  cells: ReadonlyMap<string, readonly TrackPiece[]>;
+  scenery: readonly Record<string, unknown>[];
+  /** Road squares, each with the id of the road piece on it. */
+  roadCells: ReadonlyMap<string, string>;
+  /** Station platform squares, each with the id of its station. */
+  platformCells: ReadonlyMap<string, string>;
+  boardOk: boolean;
+  inBoard: (col: number, row: number) => boolean;
+}
+
+/** The hill rules. Reads `hill` through `asRecord`/`asArray`; never throws. */
+function validateHill(hill: Record<string, unknown>, context: HillContext): LayoutIssue[] {
+  const { placed, cells, scenery, roadCells, platformCells, boardOk, inBoard } = context;
+  const issues: LayoutIssue[] = [];
+  const id = String(hill.id);
+  const fp = asRecord(hill.footprint);
+
+  // hill-footprint: whole squares, a positive size, and every square on the board.
+  let footprint: CellRect | null = null;
+  if (isWholeNumber(fp.col) && isWholeNumber(fp.row) && isPositiveInteger(fp.cols) && isPositiveInteger(fp.rows)) {
+    const rect: CellRect = { col: fp.col, row: fp.row, cols: fp.cols, rows: fp.rows };
+    const onBoard = inBoard(rect.col, rect.row) && inBoard(rect.col + rect.cols - 1, rect.row + rect.rows - 1);
+    if (boardOk && !onBoard) {
+      issues.push({ code: 'hill-footprint', id, message: `The hill "${id}" sticks out past the edge of the table.` });
+    } else if (boardOk) {
+      footprint = rect;
+    }
+  } else {
+    issues.push({
+      code: 'hill-footprint',
+      id,
+      message: `The hill "${id}" must cover a whole number of squares, at least 1 × 1, starting on a whole square.`,
+    });
+  }
+  const inFootprint = (col: number, row: number): boolean =>
+    footprint !== null &&
+    col >= footprint.col &&
+    row >= footprint.row &&
+    col < footprint.col + footprint.cols &&
+    row < footprint.row + footprint.rows;
+
+  // hill-height: a finite number within the allowed range.
+  const height = hill.height;
+  if (typeof height !== 'number' || !Number.isFinite(height) || height < MIN_HILL_HEIGHT || height > MAX_HILL_HEIGHT) {
+    issues.push({
+      code: 'hill-height',
+      id,
+      message: `The hill "${id}" is ${describe(height)} tall; it must be between ${MIN_HILL_HEIGHT} and ${MAX_HILL_HEIGHT}.`,
+    });
+  }
+
+  // tunnel-span: one unbroken straight run, down the hill's middle, exactly as long as the hill.
+  const rawIds = asArray(asRecord(hill.tunnel).pieceIds);
+  const ids = rawIds.filter((value): value is string => typeof value === 'string');
+  const idsOk = rawIds.length > 0 && ids.length === rawIds.length;
+  const span = idsOk ? orderedTunnelSpan(placed, ids) : null;
+  if (!span) {
+    issues.push({
+      code: 'tunnel-span',
+      id,
+      message: `The tunnel through the hill "${id}" must be one unbroken run of straight track.`,
+    });
+  } else if (footprint) {
+    const axis = tunnelAxis(span);
+    const across = axis === 'ns' ? footprint.cols : footprint.rows;
+    const along = axis === 'ns' ? footprint.rows : footprint.cols;
+    const middle = axis === 'ns' ? footprint.col + (across - 1) / 2 : footprint.row + (across - 1) / 2;
+    if (across < MIN_HILL_WIDTH_CELLS) {
+      issues.push({
+        code: 'hill-footprint',
+        id,
+        message: `The hill "${id}" must be at least ${MIN_HILL_WIDTH_CELLS} squares wide across its tunnel so the tunnel mouths fit; it is ${across}.`,
+      });
+    }
+    const centred =
+      across % 2 === 1 &&
+      span.every((p) => inFootprint(p.col, p.row) && (axis === 'ns' ? p.col : p.row) === middle);
+    if (!centred) {
+      issues.push({
+        code: 'tunnel-span',
+        id,
+        message: `The tunnel through the hill "${id}" must run down the middle of the hill, inside it.`,
+      });
+    }
+    if (span.length !== along) {
+      issues.push({ code: 'tunnel-span', id, message: `The hill "${id}" must start and end where its tunnel does.` });
+    }
+  }
+  if (!footprint) return issues;
+
+  // Buried track: only meaningful once the tunnel's own list could be read.
+  const inSpan = new Set(ids);
+  for (const inCell of idsOk ? cells.values() : []) {
+    for (const piece of inCell) {
+      if (!inFootprint(piece.col, piece.row) || inSpan.has(piece.id)) continue;
+      issues.push({
+        code: 'tunnel-span',
+        id: piece.id,
+        message: `Track piece "${piece.id}" is buried under the hill "${id}" but is not part of its tunnel.`,
+      });
+    }
+  }
+
+  // scenery-under-hill: nothing stands where the hill does.
+  for (const item of scenery) {
+    const { col, row } = item;
+    if (isWholeNumber(col) && isWholeNumber(row) && inFootprint(col, row)) {
+      const itemId = String(item.id);
+      issues.push({
+        code: 'scenery-under-hill',
+        id: itemId,
+        message: `Scenery item "${itemId}" stands under the hill "${id}" at column ${col}, row ${row}.`,
+      });
+    }
+  }
+
+  // Nor does a road or a station platform run under it.
+  for (let col = footprint.col; col < footprint.col + footprint.cols; col += 1) {
+    for (let row = footprint.row; row < footprint.row + footprint.rows; row += 1) {
+      const key = cellKey(col, row);
+      const roadId = roadCells.get(key);
+      if (roadId !== undefined) {
+        issues.push({
+          code: 'road-under-hill',
+          id: roadId,
+          message: `Road piece "${roadId}" runs under the hill "${id}" at column ${col}, row ${row}.`,
+        });
+      }
+      const stationId = platformCells.get(key);
+      if (stationId !== undefined) {
+        issues.push({
+          code: 'station-under-hill',
+          id: stationId,
+          message: `Station "${stationId}" has its platform under the hill "${id}" at column ${col}, row ${row}.`,
+        });
+      }
+    }
+  }
   return issues;
 }

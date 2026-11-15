@@ -5,7 +5,7 @@
  */
 import { CELL_SIZE, CURVE_RADIUS, CURVE_SEGMENTS, ROAD_WIDTH, SLEEPER_SPACING, TRACK_GAUGE, TREE_SCATTER } from './constants';
 import { headingStep, portsOf } from './pieces';
-import type { Heading, Layout, Point2, SleeperPlacement, TrackPiece } from './types';
+import type { Heading, Layout, Point2, PortalPlacement, SleeperPlacement, TrackPiece } from './types';
 
 type PieceShape = Pick<TrackPiece, 'kind' | 'col' | 'row' | 'rotation'>;
 
@@ -208,4 +208,54 @@ export function platformFootprint(
   // Rotating +z about +y by `angle` gives (sin angle, cos angle); make it point away.
   const angle = Math.atan2(away.dcol, away.drow);
   return { centre, length, width: far - near, angle };
+}
+
+/** The port of `piece` that does not lead into `neighbour`'s cell. */
+function outerPort(piece: PieceShape, neighbour: PieceShape): Heading {
+  const [a, b] = portsOf(piece);
+  const step = headingStep(a);
+  const intoNeighbour = piece.col + step.dcol === neighbour.col && piece.row + step.drow === neighbour.row;
+  return intoNeighbour ? b : a;
+}
+
+/**
+ * Where the two tunnel mouths stand for a span in travel order: the outer
+ * port of its first piece and of its last, each facing outward. A one-piece
+ * span gives its two ports in `portsOf` order.
+ */
+export function portalPlacements(span: readonly PieceShape[]): [PortalPlacement, PortalPlacement] {
+  const first = span[0];
+  const last = span[span.length - 1];
+  if (!first || !last) throw new Error('portalPlacements needs at least one piece');
+  let headings: [Heading, Heading];
+  if (span.length === 1) {
+    headings = portsOf(first);
+  } else {
+    const second = span[1] as PieceShape;
+    const beforeLast = span[span.length - 2] as PieceShape;
+    headings = [outerPort(first, second), outerPort(last, beforeLast)];
+  }
+  const place = (piece: PieceShape, heading: Heading): PortalPlacement => ({ ...portPoint(piece.col, piece.row, heading), heading });
+  return [place(first, headings[0]), place(last, headings[1])];
+}
+
+/**
+ * The two side walls of a tunnel lining through a straight `span` in travel
+ * order: lines `halfWidth` left and right of the track from one mouth to the
+ * other, each shortened by `inset` at both ends (so the lining can start
+ * behind a facade rather than share its faces). Left is left of travel, as in
+ * `offsetCenterline`.
+ */
+export function tunnelLiningLines(span: readonly PieceShape[], halfWidth: number, inset: number): [Point2[], Point2[]] {
+  const [a, b] = portalPlacements(span);
+  const length = Math.hypot(b.x - a.x, b.z - a.z);
+  const d = { x: (b.x - a.x) / length, z: (b.z - a.z) / length };
+  const left = { x: d.z, z: -d.x };
+  const start = { x: a.x + d.x * inset, z: a.z + d.z * inset };
+  const end = { x: b.x - d.x * inset, z: b.z - d.z * inset };
+  const side = (offset: number): Point2[] => [
+    { x: start.x + left.x * offset, z: start.z + left.z * offset },
+    { x: end.x + left.x * offset, z: end.z + left.z * offset },
+  ];
+  return [side(halfWidth), side(-halfWidth)];
 }

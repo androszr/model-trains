@@ -1,5 +1,5 @@
 import { LAYOUT_VERSION } from './constants';
-import type { Layout, RoadPiece, TrackPiece } from './types';
+import type { Hill, Layout, RoadPiece, TrackPiece } from './types';
 
 /**
  * A layout on a `cols` × `rows` board, for tests. The `structures` and `road`
@@ -55,4 +55,33 @@ export function oval(col: number, row: number, straights = 1, prefix = 'o'): Tra
     ...run(row + 1, 'bottom'),
     { id: `${prefix}-sw`, kind: 'curve', col, row: row + 1, rotation: 0 },
   ];
+}
+
+/**
+ * A closed loop on a 6 × 11 board whose west side is four north–south
+ * straights `w-5` … `w-8` in column 1, rows 5..8 — the same stretch as the
+ * sample layout's tunnel — with nothing else in columns 0..2 of those rows.
+ */
+export function westLoop(): TrackPiece[] {
+  const rows = [5, 6, 7, 8];
+  return [
+    { id: 'nw', kind: 'curve', col: 1, row: 4, rotation: 1 },
+    { id: 'n-2', kind: 'straight', col: 2, row: 4, rotation: 0 },
+    { id: 'n-3', kind: 'straight', col: 3, row: 4, rotation: 0 },
+    { id: 'ne', kind: 'curve', col: 4, row: 4, rotation: 2 },
+    ...rows.map((row): TrackPiece => ({ id: `e-${row}`, kind: 'straight', col: 4, row, rotation: 1 })),
+    { id: 'se', kind: 'curve', col: 4, row: 9, rotation: 3 },
+    { id: 's-3', kind: 'straight', col: 3, row: 9, rotation: 0 },
+    { id: 's-2', kind: 'straight', col: 2, row: 9, rotation: 0 },
+    { id: 'sw', kind: 'curve', col: 1, row: 9, rotation: 0 },
+    ...rows.map((row): TrackPiece => ({ id: `w-${row}`, kind: 'straight', col: 1, row, rotation: 1 })),
+  ];
+}
+
+/** The ids of `westLoop`'s west side, north to south. */
+export const WEST_RUN = ['w-5', 'w-6', 'w-7', 'w-8'];
+
+/** A sound hill over `westLoop`'s west side: three wide, four long, the run down its middle. */
+export function westHill(overrides: Partial<Hill> = {}): Hill {
+  return { id: 'hill', footprint: { col: 0, row: 5, cols: 3, rows: 4 }, height: 1, tunnel: { pieceIds: WEST_RUN }, ...overrides };
 }

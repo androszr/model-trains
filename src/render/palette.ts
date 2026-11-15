@@ -29,4 +29,7 @@ export const PALETTE = {
   wagonBody: 0x7a3b2e,
   wheelIron: 0x3a3a3a,
   wheelMark: 0xd0d0d4,
+  hillGrass: 0x4e7d35,
+  stone: 0x8f8778,
+  tunnelDark: 0x14110f,
 } as const;
