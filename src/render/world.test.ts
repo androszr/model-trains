@@ -27,10 +27,10 @@ function built() {
 }
 
 describe('buildWorld', () => {
-  it('holds the board, the road, the track, the scenery and the locomotive', () => {
+  it('holds the board, the road, the track, the scenery, the stations and the locomotive', () => {
     const world = built();
     expect(world.name).toBe('world');
-    expect(world.children.map((c) => c.name)).toEqual(['board', 'road', 'track', 'scenery', 'locomotive']);
+    expect(world.children.map((c) => c.name)).toEqual(['board', 'road', 'track', 'scenery', 'stations', 'locomotive']);
   });
 
   it('draws the road as two strips below the track surface', () => {
@@ -102,8 +102,13 @@ describe('buildWorld', () => {
       [0, 1, 2].map((col) => ({ id: `s-${col}`, kind: 'straight' as const, col, row: 0, rotation: 0 as const })),
     );
     const world = buildWorld(open);
-    expect(world.children.map((c) => c.name)).toEqual(['board', 'road', 'track', 'scenery']);
+    expect(world.children.map((c) => c.name)).toEqual(['board', 'road', 'track', 'scenery', 'stations']);
     expect(findLocomotive(world)).toBeNull();
+  });
+
+  it('builds an empty stations group for a layout without structures', () => {
+    const world = buildWorld({ ...sampleLayout, structures: undefined });
+    expect(find(world, 'stations').children).toHaveLength(0);
   });
 
   it('centres the board on the world origin', () => {

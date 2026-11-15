@@ -5,12 +5,14 @@ import {
   cellCenter,
   pieceCenterline,
   pieceLength,
+  platformFootprint,
   pointAlong,
   portPoint,
   railLines,
   roadCenterline,
   roadEdges,
   scatterInCell,
+  sideSign,
   sleeperPlacements,
 } from './geometry';
 import { portsOf } from './pieces';
@@ -258,5 +260,41 @@ describe('road geometry', () => {
     const half = (TREE_SCATTER / 2) * CELL_SIZE;
     expectPoint(scatterInCell(5, 7, 0, 0), { x: centre.x - half, z: centre.z - half });
     expectPoint(scatterInCell(5, 7, 1, 1), { x: centre.x + half, z: centre.z + half });
+  });
+});
+
+describe('sideSign', () => {
+  it('is +1 for the side left of travel and −1 for the right, on both axes', () => {
+    // Rotation 0 runs W→E, so left is north; rotation 1 runs N→S, so left is east.
+    expect(sideSign(piece('straight', 0), 'N')).toBe(1);
+    expect(sideSign(piece('straight', 0), 'S')).toBe(-1);
+    expect(sideSign(piece('straight', 1), 'E')).toBe(1);
+    expect(sideSign(piece('straight', 1), 'W')).toBe(-1);
+    // A reversed piece flips the sign, so the platform still lands on the named side.
+    expect(sideSign(piece('straight', 2), 'S')).toBe(1);
+    expect(sideSign(piece('straight', 3), 'W')).toBe(1);
+  });
+});
+
+describe('platformFootprint', () => {
+  it('lays a rectangle beside a W–E run on its south side', () => {
+    const run = Array.from({ length: 8 }, (_, i) => piece('straight', 0, 8 + i, 1));
+    const footprint = platformFootprint(run, 'S', 0.3, 1.4);
+    expect(footprint.centre.x).toBeCloseTo(12, 9);
+    expect(footprint.centre.z).toBeCloseTo(2.35, 9);
+    expect(footprint.length).toBeCloseTo(8, 9);
+    expect(footprint.width).toBeCloseTo(1.1, 9);
+    expect(footprint.angle).toBeCloseTo(0, 9);
+  });
+
+  it('turns a box along a N–S run with its +z towards the platform side', () => {
+    const run = [piece('straight', 1, 4, 2), piece('straight', 3, 4, 3)];
+    const footprint = platformFootprint(run, 'E', 0.3, 1.4);
+    expect(footprint.centre.x).toBeCloseTo(4.5 + 0.85, 9);
+    expect(footprint.centre.z).toBeCloseTo(3, 9);
+    expect(footprint.length).toBeCloseTo(2, 9);
+    expect(footprint.angle).toBeCloseTo(Math.PI / 2, 9);
+    // +z rotated by `angle` about +y is (sin, cos): east.
+    expect(Math.sin(footprint.angle)).toBeCloseTo(1, 9);
   });
 });

@@ -12,6 +12,12 @@ export const TRACK_GAUGE = 0.2;
 export const SLEEPER_SPACING = 0.1;
 /** Length of one sleeper, measured across the track. */
 export const SLEEPER_LENGTH = 0.34;
+/**
+ * Distance from the track centreline to a platform's near edge. A train body
+ * stays inside ±0.25 of the centreline, so it passes the platform clear.
+ */
+export const PLATFORM_EDGE_OFFSET = 0.3;
+
 /** Width of the road's surface, measured across it. */
 export const ROAD_WIDTH = 0.5;
 /** Width of the painted line along the road's centre. */

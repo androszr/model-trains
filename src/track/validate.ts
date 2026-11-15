@@ -1,5 +1,10 @@
 import { cellKey, headingStep, isPieceKind, isRotation, oppositeHeading, portsOf } from './pieces';
-import type { Layout, LayoutIssue, TrackPiece } from './types';
+import { orderRun } from './stations';
+import type { Heading, Layout, LayoutIssue, TrackPiece } from './types';
+
+function isHeading(value: unknown): value is Heading {
+  return value === 'N' || value === 'E' || value === 'S' || value === 'W';
+}
 
 function isPositiveInteger(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value > 0;
@@ -45,13 +50,14 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
 
   const pieces = asArray(root.pieces).map(asRecord);
   const scenery = asArray(root.scenery).map(asRecord);
+  const structures = asArray(root.structures).map(asRecord);
   // Optional: a layout stored before roads existed has no `road` key.
   const road = asArray(root.road).map(asRecord);
 
-  // Ids share one namespace: scenery objects are named by id in the scene.
+  // Ids share one namespace: scenery and structures are named by id in the scene.
   const seenIds = new Set<string>();
   const reported = new Set<string>();
-  for (const item of [...pieces, ...road, ...scenery]) {
+  for (const item of [...pieces, ...road, ...scenery, ...structures]) {
     const id = String(item.id);
     if (seenIds.has(id) && !reported.has(id)) {
       reported.add(id);
@@ -246,6 +252,60 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
         id,
         message: `Scenery item "${id}" stands on the road at column ${col}, row ${row}.`,
       });
+    }
+  }
+
+  for (const structure of structures) {
+    const id = String(structure.id);
+    if (structure.kind !== 'station') {
+      issues.push({ code: 'unknown-kind', id, message: `Structure "${id}" is of an unknown kind ${describe(structure.kind)}.` });
+      continue;
+    }
+    const pieceIds = asArray(structure.pieceIds);
+    const run: TrackPiece[] = [];
+    let piecesOk = true;
+    for (const pieceId of pieceIds) {
+      const piece = placed.find((p) => p.id === pieceId);
+      if (!piece || piece.kind !== 'straight') {
+        piecesOk = false;
+        issues.push({
+          code: 'station-piece',
+          id,
+          message: `Station "${id}" names track piece ${describe(pieceId)} which is missing or not a straight.`,
+        });
+      } else {
+        run.push(piece);
+      }
+    }
+    if (!piecesOk) continue;
+    const ordered = orderRun(run);
+    if (!ordered) {
+      issues.push({ code: 'station-run', id, message: `Station "${id}" must stand beside one unbroken straight run.` });
+      continue;
+    }
+    const side = structure.side;
+    const first = ordered[0];
+    if (!isHeading(side) || (first && portsOf(first).includes(side))) {
+      issues.push({ code: 'station-run', id, message: `Station "${id}" has its platform along the track instead of beside it.` });
+      continue;
+    }
+    const step = headingStep(side);
+    for (const piece of ordered) {
+      const col = piece.col + step.dcol;
+      const row = piece.row + step.drow;
+      if (boardOk && !inBoard(col, row)) {
+        issues.push({
+          code: 'station-out-of-bounds',
+          id,
+          message: `Station "${id}" has its platform at column ${col}, row ${row}, which is off the board.`,
+        });
+      } else if (occupied.has(cellKey(col, row))) {
+        issues.push({
+          code: 'station-on-track',
+          id,
+          message: `Station "${id}" has its platform on the track at column ${col}, row ${row}.`,
+        });
+      }
     }
   }
 

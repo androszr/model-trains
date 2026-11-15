@@ -27,6 +27,38 @@ function cells(cols: number[], rows: number[]): Cell[] {
   return cols.flatMap((col) => rows.map((row): Cell => ({ col, row })));
 }
 
+/** A stretch of the loop set aside for a later card, and the cells kept clear of scenery for it. */
+export interface ReservedZone {
+  pieceIds: readonly string[];
+  clearCells: readonly Cell[];
+}
+
+/**
+ * Stretches of `sampleLayout` reserved for the follow-up cards — "Add a
+ * railway station" (`station`), "Add a tunnel through a hill" (`tunnel`),
+ * "Add a level crossing with cars driving across" and "Add a road and more
+ * trees" (`crossing`). Kept beside the layout, not inside it, so the stored
+ * `Layout` shape does not grow. No scenery stands on a `clearCells` cell.
+ */
+export const reservedZones: Readonly<Record<'station' | 'tunnel' | 'crossing', ReservedZone>> = {
+  station: {
+    // 's-north-8' … 's-north-15': the platform runs south of them, a strip is kept north.
+    pieceIds: straightsAlongRow(1, range(8, 15), 's-north').map((p) => p.id),
+    clearCells: [...cells(range(8, 15), [0]), ...cells(range(8, 15), [2])],
+  },
+  tunnel: {
+    // 's-west-5' … 's-west-8': the hill's footprint straddles them; the
+    // track's own cells (col 1) are not scenery cells, so they are left out.
+    pieceIds: straightsAlongCol(1, range(5, 8), 's-west').map((p) => p.id),
+    clearCells: cells(range(0, 2), range(4, 9)).filter((c) => c.col !== 1),
+  },
+  crossing: {
+    // 's-southeast-17' runs west–east, so a north–south road crosses it at right angles.
+    pieceIds: ['s-southeast-17'],
+    clearCells: cells([17], range(3, 13)).filter((c) => c.row !== 8),
+  },
+};
+
 /**
  * The map: a 24 × 14 board carrying one 64-piece bent loop — round the edge
  * with a one-cell margin, and a dog-leg in its south side that leaves an open
@@ -110,36 +142,8 @@ export const sampleLayout: Layout = {
     { id: 'r-corner', kind: 'curve', col: 17, row: 4, rotation: 1 },
     ...straightsAlongCol(17, range(5, 13), 'r-south'),
   ],
-};
-
-/** A stretch of the loop set aside for a later card, and the cells kept clear of scenery for it. */
-export interface ReservedZone {
-  pieceIds: readonly string[];
-  clearCells: readonly Cell[];
-}
-
-/**
- * Stretches of `sampleLayout` reserved for the follow-up cards — "Add a
- * railway station" (`station`), "Add a tunnel through a hill" (`tunnel`),
- * "Add a level crossing with cars driving across" and "Add a road and more
- * trees" (`crossing`). Kept beside the layout, not inside it, so the stored
- * `Layout` shape does not grow. No scenery stands on a `clearCells` cell.
- */
-export const reservedZones: Readonly<Record<'station' | 'tunnel' | 'crossing', ReservedZone>> = {
-  station: {
-    // 's-north-8' … 's-north-15': the platform runs south of them, a strip is kept north.
-    pieceIds: straightsAlongRow(1, range(8, 15), 's-north').map((p) => p.id),
-    clearCells: [...cells(range(8, 15), [0]), ...cells(range(8, 15), [2])],
-  },
-  tunnel: {
-    // 's-west-5' … 's-west-8': the hill's footprint straddles them; the
-    // track's own cells (col 1) are not scenery cells, so they are left out.
-    pieceIds: straightsAlongCol(1, range(5, 8), 's-west').map((p) => p.id),
-    clearCells: cells(range(0, 2), range(4, 9)).filter((c) => c.col !== 1),
-  },
-  crossing: {
-    // 's-southeast-17' runs west–east, so a north–south road crosses it at right angles.
-    pieceIds: ['s-southeast-17'],
-    clearCells: cells([17], range(3, 13)).filter((c) => c.row !== 8),
-  },
+  // The station stands south of the reserved north straight, inside the loop; its door faces row 3.
+  structures: [
+    { id: 'station-1', kind: 'station', name: 'Northfield', pieceIds: [...reservedZones.station.pieceIds], side: 'S' },
+  ],
 };

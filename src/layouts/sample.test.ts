@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { LAYOUT_VERSION } from '../track/constants';
 import { isSingleClosedLoop, roadRoute, traceLoops } from '../track/connectivity';
 import { pieceCenterline, pieceLength } from '../track/geometry';
+import { stationCells, stationsOf } from '../track/stations';
 import type { Point2, TrackPiece } from '../track/types';
 import { validateLayout } from '../track/validate';
 import { reservedZones, sampleLayout } from './sample';
@@ -135,6 +136,27 @@ describe('sampleLayout', () => {
       (c >= 2 && c <= 21 && r >= 2 && r <= 7) || (c >= 2 && c <= 11 && r >= 8 && r <= 11);
     expect(sampleLayout.scenery.some(inside)).toBe(true);
     expect(sampleLayout.scenery.some((s) => !inside(s))).toBe(true);
+  });
+
+  it('has one station on the reserved north straight', () => {
+    const stations = stationsOf(sampleLayout);
+    expect(stations).toHaveLength(1);
+    const [station] = stations;
+    if (!station) return;
+    expect(station.pieceIds).toEqual([...reservedZones.station.pieceIds]);
+    expect(station.side).toBe('S');
+    const clear = new Set(reservedZones.station.clearCells.map((c) => `${c.col},${c.row}`));
+    const cells = stationCells(sampleLayout, station);
+    expect(cells).toEqual(Array.from({ length: 8 }, (_, i) => ({ col: 8 + i, row: 2 })));
+    for (const cell of cells) expect(clear.has(`${cell.col},${cell.row}`), `${cell.col},${cell.row}`).toBe(true);
+  });
+
+  it("keeps the station's street side free for a road", () => {
+    for (let col = 8; col <= 15; col += 1) {
+      const here = (item: { col: number; row: number }): boolean => item.col === col && item.row === 3;
+      expect(sampleLayout.pieces.some(here), `track at ${col},3`).toBe(false);
+      expect(sampleLayout.scenery.some(here), `scenery at ${col},3`).toBe(false);
+    }
   });
 
   it('carries the current layout version', () => {
