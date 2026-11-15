@@ -1,0 +1,30 @@
+/**
+ * How far the locomotive has travelled, from elapsed time and one fixed
+ * speed. Pure; the caller turns frame timestamps into seconds once.
+ */
+
+/** Board units (cells) per second. */
+export const LOCOMOTIVE_SPEED = 1.5;
+
+/**
+ * The longest single step counted, in seconds. A tab brought back after being
+ * hidden hands over one huge gap; capping it makes the train resume from where
+ * it was instead of teleporting round the loop. A quarter of a second keeps
+ * full speed down to four frames a second, so a slow phone is not a slow train.
+ */
+export const MAX_STEP_SECONDS = 0.25;
+
+/**
+ * `distance + speed · elapsed`, wrapped into `[0, loopLength)`. An elapsed
+ * time that is not finite or not positive adds nothing; one above
+ * `MAX_STEP_SECONDS` is capped to it. A loop of no length returns 0.
+ */
+export function advanceDistance(distance: number, speed: number, elapsedSeconds: number, loopLength: number): number {
+  if (!(loopLength > 0) || !Number.isFinite(loopLength)) return 0;
+  const elapsed = Number.isFinite(elapsedSeconds) && elapsedSeconds > 0 ? Math.min(elapsedSeconds, MAX_STEP_SECONDS) : 0;
+  const start = Number.isFinite(distance) ? distance : 0;
+  const step = Number.isFinite(speed) ? speed * elapsed : 0;
+  const wrapped = (((start + step) % loopLength) + loopLength) % loopLength;
+  // Floating point can land exactly on loopLength for a tiny negative input.
+  return wrapped >= loopLength ? 0 : wrapped;
+}

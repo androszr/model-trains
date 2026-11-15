@@ -5,6 +5,7 @@ import {
   cellCenter,
   pieceCenterline,
   pieceLength,
+  pointAlong,
   portPoint,
   railLines,
   roadCenterline,
@@ -184,6 +185,42 @@ describe('sleeperPlacements', () => {
       expect(dist(first, portPoint(p.col, p.row, from))).toBeGreaterThan(spacing * 0.49);
       expect(dist(last, portPoint(p.col, p.row, to))).toBeGreaterThan(spacing * 0.49);
       expect(dist(first, portPoint(p.col, p.row, from))).toBeLessThan(spacing * 0.51);
+    }
+  });
+});
+
+describe('pointAlong', () => {
+  it('runs from the first port to the second with a unit tangent, along the chord or round the arc', () => {
+    for (const kind of ['straight', 'curve'] as const) {
+      for (const rotation of ROTATIONS) {
+        const p = piece(kind, rotation);
+        const [from, to] = portsOf(p).map((h) => portPoint(p.col, p.row, h)) as [Point2, Point2];
+        expectPoint(pointAlong(p, 0).point, from);
+        expectPoint(pointAlong(p, 1).point, to);
+        for (const t of [0, 0.25, 0.5, 1]) {
+          const { point, tangent } = pointAlong(p, t);
+          expect(Math.abs(Math.hypot(tangent.x, tangent.z) - 1)).toBeLessThan(EPS);
+          if (kind === 'curve') {
+            const centre = arcCentre(p);
+            const radial = { x: point.x - centre.x, z: point.z - centre.z };
+            expect(Math.abs(radial.x * tangent.x + radial.z * tangent.z)).toBeLessThan(EPS);
+          } else {
+            const chord = dist(from, to);
+            expect(tangent.x).toBeCloseTo((to.x - from.x) / chord, 9);
+            expect(tangent.z).toBeCloseTo((to.z - from.z) / chord, 9);
+          }
+        }
+      }
+    }
+  });
+
+  it('points a curve’s tangent from its first port towards its second', () => {
+    for (const rotation of ROTATIONS) {
+      const p = piece('curve', rotation);
+      const a = pointAlong(p, 0.5);
+      const b = pointAlong(p, 0.5 + 1e-6);
+      const step = { x: b.point.x - a.point.x, z: b.point.z - a.point.z };
+      expect(step.x * a.tangent.x + step.z * a.tangent.z).toBeGreaterThan(0);
     }
   });
 });

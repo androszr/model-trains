@@ -1,10 +1,15 @@
-import { Box3, DirectionalLight, InstancedMesh, Mesh, type Object3D, OrthographicCamera, Vector3 } from 'three';
+import { Box3, DirectionalLight, InstancedMesh, Mesh, type Object3D, OrthographicCamera, Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { sampleLayout } from '../layouts/sample';
 import { boardSize, cellCenter, sleeperPlacements } from '../track/geometry';
+import { buildLoopPath } from '../track/path';
+import { circle, makeLayout } from '../track/testLayouts';
 import type { Layout } from '../track/types';
+import { validateLayout } from '../track/validate';
 import { createLights } from './lights';
+import { findLocomotive, LOCOMOTIVE_NAME } from './locomotive';
 import { buildRoad } from './road';
+import { RAIL_TOP } from './track';
 import { buildWorld } from './world';
 
 const size = boardSize(sampleLayout);
@@ -22,10 +27,10 @@ function built() {
 }
 
 describe('buildWorld', () => {
-  it('holds the board, the road, the track and the scenery', () => {
+  it('holds the board, the road, the track, the scenery and the locomotive', () => {
     const world = built();
     expect(world.name).toBe('world');
-    expect(world.children.map((c) => c.name)).toEqual(['board', 'road', 'track', 'scenery']);
+    expect(world.children.map((c) => c.name)).toEqual(['board', 'road', 'track', 'scenery', 'locomotive']);
   });
 
   it('draws the road as two strips below the track surface', () => {
@@ -64,6 +69,41 @@ describe('buildWorld', () => {
       expect(road.name).toBe('road');
       expect(road.children).toHaveLength(0);
     }
+  });
+
+  it('stands the locomotive at the start of the path, on the rails', () => {
+    const path = buildLoopPath(sampleLayout);
+    if (!path) throw new Error('the sample layout has a loop');
+    const start = path.poseAt(0);
+    const loco = findLocomotive(built());
+    if (!loco) throw new Error('no locomotive');
+    const position = loco.getWorldPosition(new Vector3());
+    expect(position.x).toBeCloseTo(start.point.x - size.width / 2, 9);
+    expect(position.z).toBeCloseTo(start.point.z - size.depth / 2, 9);
+    expect(position.y).toBeCloseTo(RAIL_TOP, 9);
+    const nose = new Vector3(1, 0, 0).applyQuaternion(loco.getWorldQuaternion(new Quaternion()));
+    expect(nose.x).toBeCloseTo(start.tangent.x, 9);
+    expect(nose.y).toBeCloseTo(0, 9);
+    expect(nose.z).toBeCloseTo(start.tangent.z, 9);
+  });
+
+  it('finds the engine, not a scenery item that happens to be named locomotive', () => {
+    const layout = makeLayout(circle(0, 0), 4, 4, [{ id: LOCOMOTIVE_NAME, kind: 'tree', col: 3, row: 3 }]);
+    expect(validateLayout(layout)).toEqual([]);
+    const world = buildWorld(layout);
+    const loco = findLocomotive(world);
+    expect(loco).not.toBeNull();
+    expect(loco?.parent).toBe(world);
+    expect(loco?.children.map((c) => c.name)).toContain('boiler');
+  });
+
+  it('builds no locomotive for a layout with no loop', () => {
+    const open = makeLayout(
+      [0, 1, 2].map((col) => ({ id: `s-${col}`, kind: 'straight' as const, col, row: 0, rotation: 0 as const })),
+    );
+    const world = buildWorld(open);
+    expect(world.children.map((c) => c.name)).toEqual(['board', 'road', 'track', 'scenery']);
+    expect(findLocomotive(world)).toBeNull();
   });
 
   it('centres the board on the world origin', () => {
@@ -167,5 +207,22 @@ describe('createLights', () => {
     expect(camera.right - camera.left).toBeGreaterThanOrEqual(2 * halfDiagonal);
     expect(camera.top - camera.bottom).toBeGreaterThanOrEqual(2 * halfDiagonal);
     expect(camera.far).toBeGreaterThan(sun?.position.length() ?? Infinity);
+  });
+
+  it('gives the shipped map one continuous path round its whole loop', () => {
+    const path = buildLoopPath(sampleLayout);
+    expect(path).not.toBeNull();
+    if (!path) return;
+    expect(path.pieceIds.length).toBe(sampleLayout.pieces.length);
+    const step = 0.01;
+    let prev = path.poseAt(0);
+    for (let d = step; d <= path.length; d += step) {
+      const pose = path.poseAt(d);
+      const gap = Math.hypot(pose.point.x - prev.point.x, pose.point.z - prev.point.z);
+      expect(gap).toBeLessThanOrEqual(step + 1e-9);
+      expect(gap).toBeGreaterThan(0.98 * step);
+      expect(pose.tangent.x * prev.tangent.x + pose.tangent.z * prev.tangent.z).toBeGreaterThan(0.99);
+      prev = pose;
+    }
   });
 });
