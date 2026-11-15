@@ -217,6 +217,7 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
     }
   }
 
+  const sceneryCells = new Map<string, { id: string; kind: string }>();
   for (const item of scenery) {
     const id = String(item.id);
     if (item.kind !== 'tree' && item.kind !== 'building') {
@@ -239,6 +240,7 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
       });
       continue;
     }
+    sceneryCells.set(cellKey(col, row), { id, kind: String(item.kind) });
     if (occupied.has(cellKey(col, row))) {
       issues.push({
         code: 'scenery-on-track',
@@ -285,7 +287,15 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
     }
     const side = structure.side;
     const first = ordered[0];
-    if (!isHeading(side) || (first && portsOf(first).includes(side))) {
+    if (!isHeading(side)) {
+      issues.push({
+        code: 'station-run',
+        id,
+        message: `Station "${id}" has no valid platform side (N, E, S or W); its side is ${describe(side)}.`,
+      });
+      continue;
+    }
+    if (first && portsOf(first).includes(side)) {
       issues.push({ code: 'station-run', id, message: `Station "${id}" has its platform along the track instead of beside it.` });
       continue;
     }
@@ -293,17 +303,25 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
     for (const piece of ordered) {
       const col = piece.col + step.dcol;
       const row = piece.row + step.drow;
+      const key = cellKey(col, row);
+      const sceneryItem = sceneryCells.get(key);
       if (boardOk && !inBoard(col, row)) {
         issues.push({
           code: 'station-out-of-bounds',
           id,
           message: `Station "${id}" has its platform at column ${col}, row ${row}, which is off the board.`,
         });
-      } else if (occupied.has(cellKey(col, row))) {
+      } else if (occupied.has(key)) {
         issues.push({
           code: 'station-on-track',
           id,
           message: `Station "${id}" has its platform on the track at column ${col}, row ${row}.`,
+        });
+      } else if (sceneryItem) {
+        issues.push({
+          code: 'station-on-scenery',
+          id,
+          message: `Station "${id}" has its platform on ${sceneryItem.kind} "${sceneryItem.id}" at column ${col}, row ${row}.`,
         });
       }
     }

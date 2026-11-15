@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { sampleLayout } from '../layouts/sample';
+import { formatIssues } from './issues';
 import { circle, makeLayout } from './testLayouts';
 import type { IssueCode, Layout, RoadPiece, Station, TrackPiece } from './types';
 import { validateLayout } from './validate';
@@ -259,6 +261,38 @@ describe('validateLayout', () => {
       ]);
     });
 
+    it('reports a tree standing on a platform square', () => {
+      const issues = validateLayout(
+        makeLayout(ring(4, 3), 4, 4, [{ id: 't', kind: 'tree', col: 1, row: 1 }], [station(['n-1', 'n-2'], 'S')]),
+      );
+      expect(issues).toEqual([expect.objectContaining({ code: 'station-on-scenery', id: 'st' })]);
+      expect(issues[0]?.message).toContain('"t"');
+      expect(issues[0]?.message).toContain('column 1, row 1');
+    });
+
+    it('reports a building standing on a platform square', () => {
+      const issues = validateLayout(
+        makeLayout(ring(4, 3), 4, 4, [{ id: 'b', kind: 'building', col: 2, row: 1 }], [station(['n-1', 'n-2'], 'S')]),
+      );
+      expect(issues).toEqual([expect.objectContaining({ code: 'station-on-scenery', id: 'st' })]);
+      expect(issues[0]?.message).toContain('building "b"');
+      expect(issues[0]?.message).toContain('column 2, row 1');
+    });
+
+    it('reports a station with no side or a misspelt side', () => {
+      const noSide = { ...station(['n-1', 'n-2'], 'S') } as Station;
+      delete (noSide as Partial<Station>).side;
+      const badSide = { ...station(['n-1', 'n-2'], 'S'), side: 'up' as never };
+      for (const broken of [noSide, badSide]) {
+        const issues = validateLayout(makeLayout(ring(4, 3), 4, 4, [], [broken]));
+        expect(issues).toEqual([expect.objectContaining({ code: 'station-run', id: 'st' })]);
+        expect(issues[0]?.message).toContain('no valid platform side');
+        expect(issues[0]?.message).toContain('N, E, S or W');
+        expect(issues[0]?.message).not.toContain('along the track');
+      }
+      expect(validateLayout(makeLayout(ring(4, 3), 4, 4, [], [badSide]))[0]?.message).toContain('"up"');
+    });
+
     it('reports an unknown structure kind', () => {
       const kiosk = { ...station(['n-1'], 'S', 'k'), kind: 'kiosk' as never };
       expect(validateLayout(makeLayout(ring(4, 3), 4, 4, [], [kiosk]))).toEqual([
@@ -275,6 +309,19 @@ describe('validateLayout', () => {
     it('does not throw on a malformed structure', () => {
       const broken = { ...makeLayout(ring(4, 3)), structures: [null, { kind: 'station', pieceIds: 'x', side: 7 }] } as unknown as Layout;
       expect(() => validateLayout(broken)).not.toThrow();
+    });
+
+    it('turns the sample layout into the page message when a tree stands on its platform, and back when it is moved off', () => {
+      const moved: Layout = {
+        ...sampleLayout,
+        scenery: sampleLayout.scenery.map((item) => (item.id === 'tree-1' ? { ...item, col: 8, row: 2 } : item)),
+      };
+      expect(formatIssues(validateLayout(moved))).toBe(
+        'The track layout has 1 problem and cannot be shown:\n' +
+          '- Station "station-1" has its platform on tree "tree-1" at column 8, row 2.',
+      );
+      expect(validateLayout(sampleLayout)).toEqual([]);
+      expect(formatIssues(validateLayout(sampleLayout))).toBe('');
     });
   });
 });
