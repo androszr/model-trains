@@ -11,4 +11,6 @@ export const PALETTE = {
   roof: 0xa0442c,
   sky: 0xbfd9ec,
   sun: 0xfff1d6,
+  wagonBody: 0x7a3b2e,
+  wheelIron: 0x3a3a3a,
 } as const;

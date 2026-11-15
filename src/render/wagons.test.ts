@@ -1,0 +1,107 @@
+import { Box3, Mesh, MeshStandardMaterial, type Object3D, Vector3 } from 'three';
+import { describe, expect, it } from 'vitest';
+import { type PathSampler, wagonPoses } from '../track/wagons';
+import { PALETTE } from './palette';
+import { buildWagons, placeWagons } from './wagons';
+
+const railTop = 0.075;
+
+function lineSampler(length: number): PathSampler {
+  return { length, poseAt: (d) => ({ point: { x: d, z: 0 }, tangent: { x: 1, z: 0 } }) };
+}
+
+/** `list[i]`, failing the test rather than yielding `undefined`. */
+function at<T>(list: readonly T[], i: number): T {
+  const item = list[i];
+  if (item === undefined) throw new Error(`no item at ${i}`);
+  return item;
+}
+
+function meshes(root: Object3D): Mesh[] {
+  const found: Mesh[] = [];
+  root.traverse((o) => {
+    if (o instanceof Mesh) found.push(o);
+  });
+  return found;
+}
+
+function placed() {
+  const group = buildWagons();
+  placeWagons(group, wagonPoses(lineSampler(10), 5), railTop);
+  group.updateMatrixWorld(true);
+  return group;
+}
+
+describe('buildWagons', () => {
+  it('builds three named wagons', () => {
+    const group = buildWagons();
+    expect(group.name).toBe('wagons');
+    expect(group.children.map((c) => c.name)).toEqual(['wagon-1', 'wagon-2', 'wagon-3']);
+  });
+
+  it('builds as many wagons as asked', () => {
+    expect(buildWagons(1).children.map((c) => c.name)).toEqual(['wagon-1']);
+  });
+
+  it('casts a shadow from every mesh', () => {
+    const all = meshes(buildWagons());
+    expect(all.length).toBeGreaterThan(0);
+    for (const m of all) expect(m.castShadow).toBe(true);
+  });
+
+  it('uses only palette colours', () => {
+    const palette = Object.values(PALETTE) as number[];
+    for (const m of meshes(buildWagons())) {
+      expect(m.material).toBeInstanceOf(MeshStandardMaterial);
+      expect(palette).toContain((m.material as MeshStandardMaterial).color.getHex());
+    }
+  });
+
+  it('rests four wheels per wagon at rail height, the body above them', () => {
+    for (const wagon of placed().children) {
+      const wheels = wagon.children.filter((c) => c.name.startsWith('wheel-'));
+      expect(wheels).toHaveLength(4);
+      let wheelTop = -Infinity;
+      for (const wheel of wheels) {
+        const centre = wheel.getWorldPosition(new Vector3());
+        expect(centre.y).toBeCloseTo(railTop + 0.035, 9);
+        const box = new Box3().setFromObject(wheel);
+        expect(box.min.y).toBeCloseTo(railTop, 9);
+        wheelTop = Math.max(wheelTop, box.max.y);
+      }
+      const floor = wagon.getObjectByName('floor');
+      if (!floor) throw new Error('no floor');
+      expect(new Box3().setFromObject(floor).min.y).toBeGreaterThan(wheelTop);
+    }
+  });
+});
+
+describe('placeWagons', () => {
+  it('puts each wagon where its pose says', () => {
+    const poses = wagonPoses(lineSampler(10), 5);
+    const group = buildWagons();
+    placeWagons(group, poses, railTop);
+    group.children.forEach((wagon, i) => {
+      const pose = at(poses, i);
+      expect(wagon.visible).toBe(true);
+      expect(wagon.position.x).toBeCloseTo(pose.position.x, 9);
+      expect(wagon.position.y).toBeCloseTo(railTop, 9);
+      expect(wagon.position.z).toBeCloseTo(pose.position.z, 9);
+      expect(wagon.rotation.y).toBeCloseTo(pose.yaw, 9);
+    });
+  });
+
+  it('applies a turned pose', () => {
+    const group = buildWagons(1);
+    const pose = { position: { x: 1, z: 2 }, yaw: 0.7, frontBogie: { x: 0, z: 0 }, rearBogie: { x: 0, z: 0 } };
+    placeWagons(group, [pose], railTop);
+    expect(at(group.children, 0).rotation.y).toBeCloseTo(0.7, 9);
+    expect(at(group.children, 0).position.toArray()).toEqual([1, railTop, 2]);
+  });
+
+  it('hides wagons that have no pose', () => {
+    const group = buildWagons();
+    placeWagons(group, wagonPoses(lineSampler(10), 5).slice(0, 2), railTop);
+    expect(group.children.map((c) => c.visible)).toEqual([true, true, false]);
+  });
+});
