@@ -62,3 +62,99 @@ export function farPlane(maxDistance: number, boardRadius: number): number {
 export function nearPlane(minDistance: number): number {
   return Math.max(0.05, minDistance / 8);
 }
+
+/** The flattest the camera may lie: just under a quarter turn from straight down, never under the table. */
+export const MAX_POLAR_ANGLE = Math.PI / 2 - 0.08;
+
+/**
+ * The largest polar angle (measured from straight down onto the table) a
+ * camera `distance` from its target may take while staying at least
+ * `clearance` above the table. Its height is `distance · cos(polar)`, so
+ * holding `polar ≤ acos(clearance / distance)` keeps it at or above
+ * `clearance`; far out that is looser than `MAX_POLAR_ANGLE`, which then
+ * applies unchanged. With no clearance it is always `MAX_POLAR_ANGLE`.
+ */
+export function polarLimit(distance: number, clearance: number): number {
+  if (clearance <= 0) return MAX_POLAR_ANGLE;
+  return Math.min(MAX_POLAR_ANGLE, Math.acos(Math.min(1, clearance / Math.max(distance, 1e-9))));
+}
+
+/**
+ * How far from the camera the near clip rectangle reaches at its corners,
+ * for a vertical field of view `fovDegrees` at `aspect`:
+ * `near · √(1 + tan²(v/2) + tan²(h/2))`, with `tan(h/2) = tan(v/2) · aspect`.
+ */
+export function nearPlaneReach(near: number, fovDegrees: number, aspect: number): number {
+  const t = Math.tan((fovDegrees * Math.PI) / 360);
+  return near * Math.sqrt(1 + t * t + (t * aspect) ** 2);
+}
+
+export interface CloseLimits {
+  /** The closest the camera may come to its target. */
+  minDistance: number;
+  /** The camera's near clip distance. */
+  near: number;
+  /** The lowest the camera may go: 0 without a hill. */
+  clearance: number;
+}
+
+/**
+ * How far the near clip rectangle's corners may reach from the camera while
+ * a hill is on the table. The camera's floor is the hill's clearance plus
+ * this, so it fixes how flat the closest view may lie: about 24° above the
+ * table at the 24 × 14 board's closest zoom (a little more on a very narrow
+ * screen, where depth precision at full zoom-out holds the near plane out).
+ */
+export const NEAR_REACH_BUDGET = 0.25;
+
+/** The coarsest depth step allowed at full zoom-out: under the thinnest layer gap on the table (0.01). */
+const MAX_DEPTH_STEP = 0.009;
+
+/**
+ * The closest zoom, the near clip and the camera's height floor together.
+ * `hillClearance` is the height the camera itself must stay above (the hill's
+ * peak plus a margin, 0 for none). The near clip rectangle reaches
+ * `nearPlaneReach` from the camera, so with a hill the near plane is pulled in
+ * until that reach is at most `NEAR_REACH_BUDGET` — but never under 0.05,
+ * never further out than `nearPlane` would put it, and never so far in that
+ * the depth step at `maxDistance` (≈ z² / (near · 2²⁴)) passes
+ * `MAX_DEPTH_STEP`, which only binds on a very narrow screen. The floor is the
+ * clearance plus the reach that results, so no corner of the near clip can
+ * dip into the mound; `minDistance` is at least the floor, so `polarLimit`
+ * can always hold it. Without a hill this is exactly `baseMinDistance` and
+ * `nearPlane` of it.
+ */
+export function closeLimits(
+  baseMinDistance: number,
+  hillClearance: number,
+  fovDegrees: number,
+  aspect: number,
+  maxDistance = 0,
+): CloseLimits {
+  const near = nearPlane(baseMinDistance);
+  if (hillClearance <= 0) return { minDistance: baseMinDistance, near, clearance: 0 };
+  const k = nearPlaneReach(1, fovDegrees, aspect);
+  const depthNear = maxDistance ** 2 / (MAX_DEPTH_STEP * 2 ** 24);
+  const pulledIn = Math.min(near, Math.max(0.05, NEAR_REACH_BUDGET / k, depthNear));
+  const clearance = hillClearance + pulledIn * k;
+  return { minDistance: Math.max(baseMinDistance, clearance), near: pulledIn, clearance };
+}
+
+/**
+ * The camera's offset from its target (y up), lifted when it lies below
+ * `polarLimit` for its own length: same length, same compass direction, polar
+ * angle brought back to the limit. The orbit controls' `update()` clamps the polar
+ * angle before it applies the frame's zoom, so a fast zoom-in can end a frame
+ * under the limit; this is the correction applied after it. Returns the
+ * offset unchanged when it is already high enough.
+ */
+export function liftOffset(offset: { x: number; y: number; z: number }, clearance: number): { x: number; y: number; z: number } {
+  const distance = Math.hypot(offset.x, offset.y, offset.z);
+  if (clearance <= 0 || distance === 0) return { ...offset };
+  const limit = polarLimit(distance, clearance);
+  const polar = Math.acos(Math.max(-1, Math.min(1, offset.y / distance)));
+  const across = Math.hypot(offset.x, offset.z);
+  if (polar <= limit || across === 0) return { ...offset };
+  const scale = (distance * Math.sin(limit)) / across;
+  return { x: offset.x * scale, y: distance * Math.cos(limit), z: offset.z * scale };
+}

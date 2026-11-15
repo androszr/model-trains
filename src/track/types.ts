@@ -64,6 +64,28 @@ export interface Layout {
    * key, and every reader treats a missing key as `[]`.
    */
   road?: RoadPiece[];
+  /** Optional; absent means no hill — an older build ignores it, this build draws nothing without it. */
+  hill?: Hill;
+}
+
+/** A rectangle of whole cells, `cols` × `rows` of them, its top-left cell at `col,row`. */
+export interface CellRect {
+  col: number;
+  row: number;
+  cols: number;
+  rows: number;
+}
+
+/**
+ * A hill with a straight tunnel through it. `height` is the peak above the
+ * grass, in board units. `tunnel.pieceIds` is the run of track under the hill
+ * in travel order — later cards read it to hide or darken a train inside.
+ */
+export interface Hill {
+  id: string;
+  footprint: CellRect;
+  height: number;
+  tunnel: { pieceIds: readonly string[] };
 }
 
 /** A point on the board's surface: `x` grows east, `z` grows south. */
@@ -81,6 +103,13 @@ export interface SleeperPlacement {
   x: number;
   z: number;
   angle: number;
+}
+
+/** Where a tunnel mouth stands, and the direction it faces (outward, away from the hill). */
+export interface PortalPlacement {
+  x: number;
+  z: number;
+  heading: Heading;
 }
 
 export type IssueCode =
@@ -101,7 +130,13 @@ export type IssueCode =
   | 'road-out-of-bounds'
   | 'road-overlap'
   | 'road-on-track'
-  | 'scenery-on-road';
+  | 'scenery-on-road'
+  | 'hill-footprint'
+  | 'hill-height'
+  | 'tunnel-span'
+  | 'scenery-under-hill'
+  | 'road-under-hill'
+  | 'station-under-hill';
 
 export interface LayoutIssue {
   code: IssueCode;

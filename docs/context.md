@@ -86,6 +86,10 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   straight/curve grid pieces drawn as road; read as `[]` when absent),
   `connectivity.ts` has `roadRoute` (the road's ids in driving order), and
   `geometry.ts` has `roadCenterline`/`roadEdges`/`scatterInCell`.
+  `hill.ts` holds the tunnel's span ordering (`orderedTunnelSpan`,
+  `tunnelAxis`), the hill's height profile (`hillBounds`, `hillHeightAt`)
+  and the camera's `hillClearance`; `geometry.ts` places the tunnel mouths
+  (`portalPlacements`) and the lining's walls (`tunnelLiningLines`).
 - `src/layouts/` — data: `sample.ts`, the 24 × 14 board with a 64-piece bent
   loop (plan `plans/2026-11-15-expand-map-bent-loop.md`); its `reservedZones`
   export names the station, tunnel and level-crossing cells the follow-up
@@ -94,13 +98,21 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `src/track/stations.ts` orders a station's pieces, lists its platform cells
   and measures its span along the loop; `src/render/station.ts` draws it
   (plan `plans/2026-11-15-railway-station.md`).
+  `Layout.hill` (optional, plan `plans/2026-11-15-tunnel-through-hill.md`):
+  absent means no hill and `version` stays 1. The sample's hill sits on the
+  reserved tunnel stretch, its `tunnel.pieceIds` the very same value as
+  `reservedZones.tunnel.pieceIds`; the checker refuses a hill that buries
+  other track, a tree, a road or a platform.
 - `src/render/` + `src/app.ts` — rendering. `src/render/*` builds the
   three.js scene graph (board, road, track, scenery, lights, viewport maths,
   `locomotive.ts`, the engine and its placement on a pose; `wagons.ts`, wagon
   meshes, placed each frame; `wheels.ts` (`addWheelMark`, `spinWheels`: the
   one place that knows the wheel spin sign); `road.ts` draws the
-  road under the ballast, `sweep.ts` holds the profile sweep the road and track
-  share) and
+  road under the ballast, `sweep.ts` holds the profile sweep the road, track
+  and tunnel lining share; `hill.ts` draws the mound, the two stone portals
+  and the unlit tunnel lining; `viewport.ts` also holds the camera's
+  `polarLimit`, `closeLimits` and `liftOffset`, which keep it above the hill)
+  and
   constructs in plain Node, which is the seam the tests use; only `src/app.ts`
   touches `WebGLRenderer` and `OrbitControls`, and no test imports it.
 - `src/drive/` — pure driving logic (`throttle.ts` state + `stepThrottle(dt)`,

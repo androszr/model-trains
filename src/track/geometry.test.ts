@@ -3,10 +3,12 @@ import { CELL_SIZE, CURVE_RADIUS, CURVE_SEGMENTS, ROAD_WIDTH, SLEEPER_SPACING, T
 import {
   boardSize,
   cellCenter,
+  offsetCenterline,
   pieceCenterline,
   pieceLength,
   platformFootprint,
   pointAlong,
+  portalPlacements,
   portPoint,
   railLines,
   roadCenterline,
@@ -14,8 +16,10 @@ import {
   scatterInCell,
   sideSign,
   sleeperPlacements,
+  tunnelLiningLines,
 } from './geometry';
 import { portsOf } from './pieces';
+import { WEST_RUN, westLoop } from './testLayouts';
 import type { Point2, Rotation, TrackPiece } from './types';
 
 const EPS = 1e-9;
@@ -296,5 +300,60 @@ describe('platformFootprint', () => {
     expect(footprint.angle).toBeCloseTo(Math.PI / 2, 9);
     // +z rotated by `angle` about +y is (sin, cos): east.
     expect(Math.sin(footprint.angle)).toBeCloseTo(1, 9);
+  });
+});
+
+describe('portalPlacements', () => {
+  const loop = westLoop();
+  const span = WEST_RUN.map((id) => loop.find((p) => p.id === id) as TrackPiece);
+
+  it('puts the mouths at the outer ports of a span in travel order, facing out', () => {
+    expect(portalPlacements(span)).toEqual([
+      { x: 1.5, z: 5, heading: 'N' },
+      { x: 1.5, z: 9, heading: 'S' },
+    ]);
+  });
+
+  it('swaps the two mouths for the same span reversed', () => {
+    expect(portalPlacements([...span].reverse())).toEqual([
+      { x: 1.5, z: 9, heading: 'S' },
+      { x: 1.5, z: 5, heading: 'N' },
+    ]);
+  });
+
+  it('gives a single straight its two ports in portsOf order', () => {
+    expect(portalPlacements([piece('straight', 0, 2, 3)])).toEqual([
+      { x: 2, z: 3.5, heading: 'W' },
+      { x: 3, z: 3.5, heading: 'E' },
+    ]);
+  });
+});
+
+describe('tunnelLiningLines', () => {
+  const loop = westLoop();
+  const span = WEST_RUN.map((id) => loop.find((p) => p.id === id) as TrackPiece);
+
+  it('runs the walls either side of the track from mouth to mouth, inset at both ends', () => {
+    const [left, right] = tunnelLiningLines(span, 0.25, 0.08);
+    // Travelling south (+z), left of travel is east (+x).
+    expectPoint(left[0], { x: 1.75, z: 5.08 });
+    expectPoint(left[1], { x: 1.75, z: 8.92 });
+    expectPoint(right[0], { x: 1.25, z: 5.08 });
+    expectPoint(right[1], { x: 1.25, z: 8.92 });
+  });
+
+  it('is the full span with no inset, and follows an east–west span too', () => {
+    const [left] = tunnelLiningLines(span, 0.25, 0);
+    expectPoint(left[0], { x: 1.75, z: 5 });
+    expectPoint(left[1], { x: 1.75, z: 9 });
+    const [ewLeft, ewRight] = tunnelLiningLines([piece('straight', 0, 2, 3)], 0.25, 0.1);
+    expectPoint(ewLeft[0], { x: 2.1, z: 3.25 });
+    expectPoint(ewRight[1], { x: 2.9, z: 3.75 });
+  });
+
+  it('puts the left wall on the same side as offsetCenterline does', () => {
+    const [left] = tunnelLiningLines(span, 0.25, 0);
+    const offset = offsetCenterline(span[0] as TrackPiece, 0.25);
+    expect(left[0]?.x).toBeCloseTo(offset[0]?.x ?? Number.NaN, 9);
   });
 });

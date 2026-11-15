@@ -27,10 +27,17 @@ function built() {
 }
 
 describe('buildWorld', () => {
-  it('holds the board, the road, the track, the scenery, the stations and the locomotive', () => {
+  it('holds the board, the road, the track, the hill, the scenery, the stations and the locomotive', () => {
     const world = built();
     expect(world.name).toBe('world');
-    expect(world.children.map((c) => c.name)).toEqual(['board', 'road', 'track', 'scenery', 'stations', 'locomotive']);
+    expect(world.children.map((c) => c.name)).toEqual(['board', 'road', 'track', 'hill', 'scenery', 'stations', 'locomotive']);
+  });
+
+  it('shifts the hill with the rest of the board', () => {
+    const position = find(built(), 'hill').getWorldPosition(new Vector3());
+    expect(position.x).toBeCloseTo(-size.width / 2, 9);
+    expect(position.y).toBeCloseTo(0, 9);
+    expect(position.z).toBeCloseTo(-size.depth / 2, 9);
   });
 
   it('draws the road as two strips below the track surface', () => {
@@ -102,7 +109,8 @@ describe('buildWorld', () => {
       [0, 1, 2].map((col) => ({ id: `s-${col}`, kind: 'straight' as const, col, row: 0, rotation: 0 as const })),
     );
     const world = buildWorld(open);
-    expect(world.children.map((c) => c.name)).toEqual(['board', 'road', 'track', 'scenery', 'stations']);
+    expect(world.children.map((c) => c.name)).toEqual(['board', 'road', 'track', 'hill', 'scenery', 'stations']);
+    expect(find(world, 'hill').children).toHaveLength(0);
     expect(findLocomotive(world)).toBeNull();
   });
 

@@ -64,7 +64,8 @@ export const reservedZones: Readonly<Record<'station' | 'tunnel' | 'crossing', R
  * with a one-cell margin, and a dog-leg in its south side that leaves an open
  * bay of grass in the south-east (cols 13..21, rows 9..13). A twelve-piece
  * road runs from a village street inside the loop, over the track at the
- * reserved crossing, and off the south edge.
+ * reserved crossing, and off the south edge. A hill with a tunnel stands over
+ * the west side's reserved stretch.
  */
 export const sampleLayout: Layout = {
   version: LAYOUT_VERSION,
@@ -146,4 +147,12 @@ export const sampleLayout: Layout = {
   structures: [
     { id: 'station-1', kind: 'station', name: 'Northfield', pieceIds: [...reservedZones.station.pieceIds], side: 'S' },
   ],
+  // Four squares long over the reserved west stretch, three wide with the
+  // track down its middle; the tunnel is the reserved pieces, one value.
+  hill: {
+    id: 'west-hill',
+    footprint: { col: 0, row: 5, cols: 3, rows: 4 },
+    height: 1,
+    tunnel: { pieceIds: reservedZones.tunnel.pieceIds },
+  },
 };

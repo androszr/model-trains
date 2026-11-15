@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { sampleLayout } from '../layouts/sample';
 import { formatIssues } from './issues';
-import { circle, makeLayout } from './testLayouts';
-import type { IssueCode, Layout, RoadPiece, Station, TrackPiece } from './types';
+import { circle, makeLayout, WEST_RUN, westHill, westLoop } from './testLayouts';
+import type { Hill, IssueCode, Layout, RoadPiece, Station, TrackPiece } from './types';
 import { validateLayout } from './validate';
 
 const codes = (layout: Layout): IssueCode[] => validateLayout(layout).map((issue) => issue.code);
@@ -323,5 +323,97 @@ describe('validateLayout', () => {
       expect(validateLayout(sampleLayout)).toEqual([]);
       expect(formatIssues(validateLayout(sampleLayout))).toBe('');
     });
+  });
+});
+
+describe('validateLayout, hill', () => {
+  const withHill = (hill: Partial<Hill> = {}, scenery: Layout['scenery'] = []): Layout => ({
+    ...makeLayout(westLoop(), 6, 11, scenery),
+    hill: westHill(hill),
+  });
+  const hillCodes = (layout: Layout): IssueCode[] => codes(layout).filter((c) => c !== 'dangling-port');
+
+  it('accepts a sound hill over a straight run', () => {
+    expect(validateLayout(withHill())).toEqual([]);
+  });
+
+  it('accepts a layout whose hill key is missing altogether', () => {
+    const layout: Partial<Layout> = { ...withHill() };
+    delete layout.hill;
+    expect('hill' in layout).toBe(false);
+    expect(validateLayout(layout as Layout)).toEqual([]);
+  });
+
+  it('refuses a footprint off the table', () => {
+    expect(codes(withHill({ footprint: { col: -1, row: 5, cols: 3, rows: 4 } }))).toContain('hill-footprint');
+    const issues = validateLayout(withHill({ footprint: { col: 0, row: 8, cols: 3, rows: 4 } }));
+    expect(issues).toContainEqual(expect.objectContaining({ code: 'hill-footprint', id: 'hill' }));
+    expect(issues.find((i) => i.code === 'hill-footprint')?.message).toContain('sticks out past the edge');
+  });
+
+  it('refuses a hill too low or too tall', () => {
+    expect(codes(withHill({ height: 0.3 }))).toEqual(['hill-height']);
+    expect(codes(withHill({ height: 5 }))).toEqual(['hill-height']);
+    expect(codes(withHill({ height: Number.NaN }))).toEqual(['hill-height']);
+  });
+
+  it('refuses a tunnel with an unknown piece, a gap or a curve in it', () => {
+    expect(codes(withHill({ tunnel: { pieceIds: ['w-5', 'w-6', 'w-7', 'nowhere'] } }))).toContain('tunnel-span');
+    expect(codes(withHill({ tunnel: { pieceIds: ['w-5', 'w-6', 'w-8'] } }))).toContain('tunnel-span');
+    const curved = validateLayout(withHill({ tunnel: { pieceIds: [...WEST_RUN, 'sw'] } }));
+    expect(curved.map((i) => i.code)).toContain('tunnel-span');
+    expect(curved.find((i) => i.code === 'tunnel-span')?.message).toContain('one unbroken run of straight track');
+  });
+
+  it('refuses a tunnel that leaves the hill or runs off its middle', () => {
+    // Three rows long: w-8 is outside it.
+    expect(codes(withHill({ footprint: { col: 0, row: 5, cols: 3, rows: 3 }, tunnel: { pieceIds: WEST_RUN } }))).toContain('tunnel-span');
+    // Shifted east one column: the run is on its west edge, not its middle.
+    const shifted = validateLayout(withHill({ footprint: { col: 1, row: 5, cols: 3, rows: 4 } }));
+    expect(shifted.some((i) => i.code === 'tunnel-span' && i.message.includes('middle'))).toBe(true);
+  });
+
+  it('refuses a hill longer than its tunnel', () => {
+    const issues = validateLayout(withHill({ footprint: { col: 0, row: 5, cols: 3, rows: 5 } }));
+    expect(issues.some((i) => i.code === 'tunnel-span' && i.message.includes('start and end where its tunnel does'))).toBe(true);
+    // Row 9 carries the south-west curve, now buried.
+    expect(issues).toContainEqual(expect.objectContaining({ code: 'tunnel-span', id: 'sw' }));
+  });
+
+  it('refuses a straight buried under the hill that is not in the tunnel', () => {
+    const issues = validateLayout(withHill({ tunnel: { pieceIds: ['w-5', 'w-6', 'w-7'] } }));
+    const buried = issues.filter((i) => i.code === 'tunnel-span' && i.message.includes('buried'));
+    expect(buried).toEqual([expect.objectContaining({ id: 'w-8' })]);
+  });
+
+  it('refuses a tree under the hill', () => {
+    const issues = validateLayout(withHill({}, [{ id: 'oak', kind: 'tree', col: 0, row: 6 }]));
+    expect(issues).toEqual([expect.objectContaining({ code: 'scenery-under-hill', id: 'oak' })]);
+  });
+
+  it('refuses a road or a station platform under the hill', () => {
+    const roadUnder: Layout = { ...withHill(), road: [road('lane', 'straight', 0, 6, 1)] };
+    expect(validateLayout(roadUnder)).toEqual([expect.objectContaining({ code: 'road-under-hill', id: 'lane' })]);
+    // A platform west of w-6 and w-7 stands on footprint squares (0, 6) and (0, 7).
+    const stationUnder: Layout = { ...withHill(), structures: [station(['w-6', 'w-7'], 'W', 'halt')] };
+    const issues = validateLayout(stationUnder).filter((i) => i.code === 'station-under-hill');
+    expect(issues).toEqual([expect.objectContaining({ id: 'halt' }), expect.objectContaining({ id: 'halt' })]);
+    // The same platform beside track outside the hill is fine.
+    const beside: Layout = { ...withHill(), structures: [station(['e-6', 'e-7'], 'W', 'halt')] };
+    expect(validateLayout(beside)).toEqual([]);
+  });
+
+  it('reports a hill whose id is already a piece id', () => {
+    expect(validateLayout(withHill({ id: 'w-5' }))).toEqual([expect.objectContaining({ code: 'duplicate-id', id: 'w-5' })]);
+  });
+
+  it('does not throw on a malformed hill and reports its footprint', () => {
+    for (const bad of ['nope', null, {}, 7]) {
+      const layout = { ...makeLayout(westLoop(), 6, 11), hill: bad } as unknown as Layout;
+      expect(() => validateLayout(layout)).not.toThrow();
+      expect(hillCodes(layout)).toContain('hill-footprint');
+    }
+    const noIds = { ...makeLayout(westLoop(), 6, 11), hill: { ...westHill(), tunnel: { pieceIds: [1, 2] } } } as unknown as Layout;
+    expect(codes(noIds)).toEqual(['tunnel-span']);
   });
 });

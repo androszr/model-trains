@@ -159,6 +159,31 @@ describe('sampleLayout', () => {
     }
   });
 
+  it('has a hill over the reserved tunnel stretch', () => {
+    const hill = sampleLayout.hill;
+    expect(hill?.id).toBe('west-hill');
+    // One value, not two copies: the hill's tunnel is the reserved zone's list.
+    expect(hill?.tunnel.pieceIds).toBe(reservedZones.tunnel.pieceIds);
+    expect(hill?.tunnel.pieceIds).toEqual(['s-west-5', 's-west-6', 's-west-7', 's-west-8']);
+    const clear = new Set(reservedZones.tunnel.clearCells.map(key));
+    const span = new Set(reservedZones.tunnel.pieceIds.map((id) => key(byId.get(id) as TrackPiece)));
+    const fp = hill?.footprint ?? { col: 0, row: 0, cols: 0, rows: 0 };
+    expect(fp.cols * fp.rows).toBe(12);
+    const roadCells = new Set(road.map(key));
+    const stationSquares = new Set(stationsOf(sampleLayout).flatMap((s) => stationCells(sampleLayout, s)).map(key));
+    for (let col = fp.col; col < fp.col + fp.cols; col += 1) {
+      for (let row = fp.row; row < fp.row + fp.rows; row += 1) {
+        const cell = key({ col, row });
+        // Every footprint cell is either kept clear for the hill or carries the tunnel itself,
+        // and none of them carries the road or the station.
+        expect(clear.has(cell) || span.has(cell), cell).toBe(true);
+        expect(roadCells.has(cell), cell).toBe(false);
+        expect(stationSquares.has(cell), cell).toBe(false);
+      }
+    }
+    expect(validateLayout(sampleLayout)).toEqual([]);
+  });
+
   it('carries the current layout version', () => {
     expect(sampleLayout.version).toBe(LAYOUT_VERSION);
   });

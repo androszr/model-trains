@@ -6,11 +6,12 @@ import { createLights } from './render/lights';
 import { findLocomotive, LOCOMOTIVE_LENGTH, LOCOMOTIVE_WHEEL_RADIUS, placeLocomotive } from './render/locomotive';
 import { PALETTE } from './render/palette';
 import { RAIL_TOP } from './render/track';
-import { computeViewport, farPlane, fitDistance, nearPlane, panLimit } from './render/viewport';
+import { closeLimits, computeViewport, farPlane, fitDistance, liftOffset, MAX_POLAR_ANGLE, panLimit, polarLimit } from './render/viewport';
 import { buildWagons, placeWagons, WAGON_WHEEL_RADIUS } from './render/wagons';
 import { spinWheels } from './render/wheels';
 import { buildWorld } from './render/world';
 import { boardSize } from './track/geometry';
+import { hillClearance } from './track/hill';
 import { advanceDistance, signedStep } from './track/motion';
 import { buildLoopPath } from './track/path';
 import { createSlack, stepSlack, wagonSteps } from './track/slack';
@@ -60,7 +61,8 @@ export function startApp(
   controls.enableDamping = true;
   controls.target.set(0, 0, 0);
   // Just under a quarter turn from straight down: never under the table.
-  controls.maxPolarAngle = Math.PI / 2 - 0.08;
+  // Tightened every frame near a hill (see the animation loop).
+  controls.maxPolarAngle = MAX_POLAR_ANGLE;
   // Pans slide the target across the table plane (never up or down), and the
   // target stays inside the circle that fits within the board, measured from
   // `controls.cursor` — the origin, the board's centre. The centre of the
@@ -71,6 +73,11 @@ export function startApp(
   controls.maxTargetRadius = panLimit(size.width, size.depth);
 
   const boardRadius = Math.hypot(size.width, size.depth) / 2;
+  // Just over the hill's peak, or 0. The camera's own floor (`clearance`,
+  // set in `resize`) adds the near clip's reach on top, which depends on the
+  // window's aspect.
+  const hillTop = hillClearance(layout);
+  let clearance = 0;
   let framed = 0;
 
   const resize = (): void => {
@@ -79,13 +86,17 @@ export function startApp(
     renderer.setSize(view.width, view.height, false);
 
     const fit = fitDistance(size.width, size.depth, FOV_DEGREES, view.aspect) * FRAME_PADDING;
-    controls.minDistance = Math.max(0.6, boardRadius * 0.25);
     controls.maxDistance = fit * 2;
+    // Never closer than the floor, so `polarLimit` can always hold the height,
+    // and the floor high enough that the near clip never cuts into the hill.
+    const close = closeLimits(Math.max(0.6, boardRadius * 0.25), hillTop, FOV_DEGREES, view.aspect, controls.maxDistance);
+    controls.minDistance = close.minDistance;
+    clearance = close.clearance;
     camera.aspect = view.aspect;
     // Both clips follow the board: full zoom-out never cuts its far edge, and
     // the near clip is pushed out as far as the closest zoom allows so the
     // depth buffer can still separate the thin layers of the table far away.
-    camera.near = nearPlane(controls.minDistance);
+    camera.near = close.near;
     camera.far = farPlane(controls.maxDistance, boardRadius);
     camera.updateProjectionMatrix();
     const offset = camera.position.clone().sub(controls.target);
@@ -153,7 +164,20 @@ export function startApp(
       wagons.children.forEach((wagon, k) => spinWheels(wagon, wagonWheelAngles[k] ?? 0));
     }
     throttleUi.render(throttle);
+    // The controls clamp the polar angle to this limit, but before they apply
+    // the frame's zoom, so the limit set here is for last frame's distance.
+    // Far out it is the plain limit.
+    controls.maxPolarAngle = polarLimit(camera.position.distanceTo(controls.target), clearance);
     controls.update();
+    // A zoom-in this frame may have brought the camera under the limit for
+    // its new distance: lift it back before drawing, so no frame is rendered
+    // inside the hill. The controls read the position afresh next update.
+    const offset = camera.position.clone().sub(controls.target);
+    const lifted = liftOffset(offset, clearance);
+    if (lifted.y !== offset.y) {
+      camera.position.set(controls.target.x + lifted.x, controls.target.y + lifted.y, controls.target.z + lifted.z);
+      camera.lookAt(controls.target);
+    }
     renderer.render(scene, camera);
   });
 

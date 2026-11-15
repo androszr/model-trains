@@ -26,3 +26,17 @@ export const ROAD_LINE_WIDTH = 0.03;
 export const TREE_SCATTER = 0.6;
 /** The current version of the stored `Layout` shape. */
 export const LAYOUT_VERSION = 1;
+/** The lowest a hill may be: keeps the top of each tunnel mouth (0.7 × height) above `ARCH_TOP`. */
+export const MIN_HILL_HEIGHT = 0.8;
+/** The tallest a hill may be. */
+export const MAX_HILL_HEIGHT = 2;
+/** How high a hill stands at its two tunnel ends, as a fraction of its peak. */
+export const HILL_END_FACTOR = 0.7;
+/** How far above a hill's peak the camera is always held. */
+export const HILL_CAMERA_MARGIN = 0.15;
+/** Width of a tunnel mouth's opening, across the track. */
+export const ARCH_WIDTH = 0.5;
+/** Height of a tunnel mouth's straight sides, below its semicircular top. */
+export const ARCH_WALL = 0.28;
+/** Height of the top of a tunnel mouth above the grass. */
+export const ARCH_TOP = ARCH_WALL + ARCH_WIDTH / 2;
