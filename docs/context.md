@@ -120,6 +120,10 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `keys.ts` key → action, `controls.ts` the one DOM adapter); imports nothing
   from `src/render/` or `three`; `src/app.ts` joins `throttle.speed` to the
   locomotive once per frame (plan `plans/2026-11-15-locomotive-throttle.md`).
+  `load.ts` (plan `plans/2026-11-15-braking-gradient-and-weight.md`):
+  `trainMass`, `loadedConfig(config, load)` returns a `ThrottleConfig` whose
+  rates account for wagon count and gradient; `travelGradient` signs the slope
+  by direction; the gradient input is 0 until a sloped stretch exists.
   Per frame, `startApp` runs: `Timer` `dt` → `stepThrottle` →
   `advanceDistance(distance, throttle.speed, dt, …)` → `signedStep` → wheel
   angles and `stepSlack(slack, step, dt)` → place engine and wagons, spin
@@ -171,6 +175,12 @@ four gates on every push and pull request.
 - The throttle is a pure state machine with a clamped `dt`; the DOM adapter
   holds no rule. Frame time comes from three's `Timer` (`Clock` is deprecated
   since r183).
+
+**Decisions** (2026-11-15, plan `2026-11-15-braking-gradient-and-weight`):
+
+- Weight and gradient enter the throttle only through a per-frame
+  `ThrottleConfig` from `loadedConfig`; the gradient input is 0 until a sloped
+  stretch exists.
 
 ## Conventions
 

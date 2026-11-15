@@ -1,7 +1,8 @@
 import { Color, PCFShadowMap, PerspectiveCamera, Scene, Timer, Vector3, WebGLRenderer } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { attachThrottleControls } from './drive/controls';
-import { applyAction, createThrottle, stepThrottle } from './drive/throttle';
+import { loadedConfig, type TrainLoad, travelGradient } from './drive/load';
+import { applyAction, createThrottle, DEFAULT_THROTTLE_CONFIG, stepThrottle } from './drive/throttle';
 import { createLights } from './render/lights';
 import { findLocomotive, LOCOMOTIVE_LENGTH, LOCOMOTIVE_WHEEL_RADIUS, placeLocomotive } from './render/locomotive';
 import { PALETTE } from './render/palette';
@@ -139,11 +140,14 @@ export function startApp(
   // less than the engine, and their wheels turn only by what they rolled.
   let wagonWheelAngles = new Array<number>(WAGON_COUNT).fill(0);
   let slack = createSlack();
+  // The track is level everywhere today, so the slope under the engine is 0. The "climbing stretch" follow-up card replaces this constant with a lookup along the path at the engine's distance.
+  const slopeUnderEngine = 0;
   renderer.setAnimationLoop((time) => {
     // three.js hands the frame time in milliseconds; the timer turns it into
     // seconds since the previous frame.
     const dt = timer.update(time).getDelta();
-    throttle = stepThrottle(throttle, dt);
+    const load: TrainLoad = { wagonCount: WAGON_COUNT, gradient: travelGradient(slopeUnderEngine, throttle.direction) };
+    throttle = stepThrottle(throttle, dt, loadedConfig(DEFAULT_THROTTLE_CONFIG, load));
     if (path && locomotive) {
       const previous = distance;
       distance = advanceDistance(distance, throttle.speed, dt, path.length);
