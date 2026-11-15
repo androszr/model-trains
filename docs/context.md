@@ -102,7 +102,8 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   absent means no hill and `version` stays 1. The sample's hill sits on the
   reserved tunnel stretch, its `tunnel.pieceIds` the very same value as
   `reservedZones.tunnel.pieceIds`; the checker refuses a hill that buries
-  other track, a tree, a road or a platform.
+  other track, a tree, a road or a platform, and one narrower than
+  `MIN_HILL_WIDTH_CELLS` (3) squares across its tunnel.
 - `src/render/` + `src/app.ts` — rendering. `src/render/*` builds the
   three.js scene graph (board, road, track, scenery, lights, viewport maths,
   `locomotive.ts`, the engine and its placement on a pose; `wagons.ts`, wagon
