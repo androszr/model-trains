@@ -82,6 +82,56 @@
         border: 1px solid GrayText;
         border-radius: 0.5rem;
       }
+      #view {
+        position: fixed;
+        top: calc(0.75rem + env(safe-area-inset-top));
+        right: 0.75rem;
+        left: 0.75rem;
+        display: flex;
+        justify-content: flex-end;
+        align-items: flex-start;
+        gap: 0.5rem;
+        pointer-events: none;
+        font: 0.875rem/1.4 system-ui, sans-serif;
+        color: CanvasText;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      #view > * {
+        pointer-events: auto;
+      }
+      .view-hint {
+        margin: 0;
+        padding: 0.35rem 0.6rem;
+        background: color-mix(in srgb, Canvas 80%, transparent);
+        border-radius: 0.5rem;
+      }
+      .view-hint .touch {
+        display: none;
+      }
+      @media (pointer: coarse) {
+        .view-hint .mouse {
+          display: none;
+        }
+        .view-hint .touch {
+          display: inline;
+        }
+      }
+      #reset-view {
+        flex: none;
+        min-height: 2.5rem;
+        padding: 0 0.85rem;
+        font: inherit;
+        background: Canvas;
+        color: CanvasText;
+        border: 1px solid GrayText;
+        border-radius: 0.5rem;
+        touch-action: manipulation;
+        cursor: pointer;
+      }
+      #reset-view:focus-visible {
+        outline: 2px solid Highlight;
+      }
     </style>
   </head>
   <body>
@@ -95,6 +145,13 @@
         <button type="button" data-action="stop">Stop</button>
         <button type="button" data-action="notch-up">Faster</button>
       </div>
+    </div>
+    <div id="view" role="group" aria-label="View">
+      <p class="view-hint">
+        <span class="mouse">Drag to move · Right-drag or Shift-drag to turn · Scroll to zoom</span
+        ><span class="touch">One finger to move · Two fingers to turn and zoom</span>
+      </p>
+      <button type="button" id="reset-view">Reset view</button>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

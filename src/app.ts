@@ -1,6 +1,7 @@
 import { Color, PCFShadowMap, PerspectiveCamera, Scene, Timer, Vector3, WebGLRenderer } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { attachThrottleControls } from './drive/controls';
+import { applyCameraInput, blendOffset, ease, type Offset, RESET_SECONDS, startOffset } from './render/cameraInput';
 import { loadedConfig, type TrainLoad, travelGradient } from './drive/load';
 import { applyAction, createThrottle, DEFAULT_THROTTLE_CONFIG, stepThrottle } from './drive/throttle';
 import { createLights } from './render/lights';
@@ -21,16 +22,16 @@ import { WAGON_COUNT, wagonPoses } from './track/wagons';
 import { advanceWheelAngle } from './track/wheels';
 
 const FOV_DEGREES = 45;
-/** The camera's starting elevation above the table, looking from the south. */
-const START_ELEVATION = (50 * Math.PI) / 180;
 /** Room left around the board when framing it. */
 const FRAME_PADDING = 1.1;
 
 /**
  * Draws `layout` on `canvas` and keeps it interactive. Mobile and desktop
- * share this one canvas and scene tree; they differ only in input (mouse
- * drag, wheel and right-drag pan, or one-finger orbit and two-finger pinch
- * and pan — the controls' own handling) and in viewport, both handled here.
+ * share this one canvas and scene tree; they differ only in input (drag to
+ * slide the table, right-drag or Shift-drag to turn it, wheel to zoom toward
+ * the pointer; or one finger to slide, two to turn and pinch — the gesture
+ * map is `cameraInput.ts`) and in viewport, both handled here. A double-click
+ * or the Reset view button glides back to the starting view.
  * Both shells also share the throttle panel; they differ only in whether a
  * tap or a click presses its buttons. The orbit controls never listen to the
  * keyboard: the keys drive the engine, never the view.
@@ -39,7 +40,7 @@ const FRAME_PADDING = 1.1;
 export function startApp(
   canvas: HTMLCanvasElement,
   layout: Layout,
-  ui: { throttle: HTMLElement | null; readout: HTMLElement | null } = { throttle: null, readout: null },
+  ui: { throttle: HTMLElement | null; readout: HTMLElement | null; resetView?: HTMLElement | null } = { throttle: null, readout: null },
 ): () => void {
   const renderer = new WebGLRenderer({ canvas, antialias: true });
   renderer.shadowMap.enabled = true;
@@ -59,7 +60,7 @@ export function startApp(
 
   const camera = new PerspectiveCamera(FOV_DEGREES, 1, 0.05, 200);
   const controls = new OrbitControls(camera, canvas);
-  controls.enableDamping = true;
+  applyCameraInput(controls);
   controls.target.set(0, 0, 0);
   // Just under a quarter turn from straight down: never under the table.
   // Tightened every frame near a hill (see the animation loop).
@@ -69,7 +70,6 @@ export function startApp(
   // `controls.cursor` — the origin, the board's centre. The centre of the
   // screen is therefore always over the table: right-drag or a two-finger pan
   // can neither lose the board nor drop the view under the table.
-  controls.screenSpacePanning = false;
   controls.cursor.set(0, 0, 0);
   controls.maxTargetRadius = panLimit(size.width, size.depth);
 
@@ -103,7 +103,8 @@ export function startApp(
     const offset = camera.position.clone().sub(controls.target);
     if (framed === 0 || offset.lengthSq() === 0) {
       // First frame: from the south and above, the whole board in view.
-      offset.copy(new Vector3(0, Math.sin(START_ELEVATION), Math.cos(START_ELEVATION))).multiplyScalar(fit);
+      const start = startOffset(fit);
+      offset.set(start.x, start.y, start.z);
     } else {
       // Keep the person's zoom relative to the new framing, so a phone
       // turning to portrait still shows the whole board.
@@ -117,6 +118,27 @@ export function startApp(
 
   resize();
   window.addEventListener('resize', resize);
+
+  // Back to the starting view, gliding rather than jumping so the person can
+  // see where they were. Any new drag, pinch or wheel cancels the glide.
+  let glide: { fromTarget: Vector3; fromOffset: Offset; elapsed: number } | null = null;
+  const resetView = (): void => {
+    const offset = camera.position.clone().sub(controls.target);
+    glide = { fromTarget: controls.target.clone(), fromOffset: { x: offset.x, y: offset.y, z: offset.z }, elapsed: 0 };
+  };
+  const cancelGlide = (): void => {
+    glide = null;
+  };
+  controls.addEventListener('start', cancelGlide);
+  canvas.addEventListener('dblclick', resetView);
+  // A mouse click must not leave the button focused: Space stops the engine,
+  // and with the button focused it would press the button instead. A
+  // keyboard press (detail 0) keeps focus where the person put it.
+  const onResetClick = (event: MouseEvent): void => {
+    resetView();
+    if (event.detail > 0 && event.currentTarget instanceof HTMLElement) event.currentTarget.blur();
+  };
+  ui.resetView?.addEventListener('click', onResetClick);
 
   // The throttle starts stopped and facing forward on every visit; nothing is
   // saved. Its one output is the signed speed, in cells per second.
@@ -170,6 +192,14 @@ export function startApp(
       wagons.children.forEach((wagon, k) => spinWheels(wagon, wagonWheelAngles[k] ?? 0));
     }
     throttleUi.render(throttle);
+    if (glide) {
+      glide.elapsed += dt;
+      const t = ease(glide.elapsed / RESET_SECONDS);
+      const offset = blendOffset(glide.fromOffset, startOffset(framed), t);
+      controls.target.copy(glide.fromTarget).multiplyScalar(1 - t);
+      camera.position.set(controls.target.x + offset.x, controls.target.y + offset.y, controls.target.z + offset.z);
+      if (t >= 1) glide = null;
+    }
     // The controls clamp the polar angle to this limit, but before they apply
     // the frame's zoom, so the limit set here is for last frame's distance.
     // Far out it is the plain limit.
@@ -190,6 +220,9 @@ export function startApp(
   return () => {
     renderer.setAnimationLoop(null);
     window.removeEventListener('resize', resize);
+    controls.removeEventListener('start', cancelGlide);
+    canvas.removeEventListener('dblclick', resetView);
+    ui.resetView?.removeEventListener('click', onResetClick);
     throttleUi.dispose();
     timer.dispose();
     controls.dispose();
