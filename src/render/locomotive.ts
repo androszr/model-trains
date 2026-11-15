@@ -3,7 +3,8 @@ import { CELL_SIZE, TRACK_GAUGE } from '../track/constants';
 import type { Pose } from '../track/path';
 import { PALETTE } from './palette';
 import { RAIL_TOP } from './track';
-import { addWheelMark } from './wheels';
+import { crankOffset, QUARTER_TURN } from '../track/wheels';
+import { addWheelMark, WHEEL_MARK_OFFSET, WHEEL_MARK_PROUD } from './wheels';
 
 export const LOCOMOTIVE_NAME = 'locomotive';
 
@@ -12,7 +13,8 @@ export const LOCOMOTIVE_NAME = 'locomotive';
 const LENGTH = 0.5 * CELL_SIZE;
 /** Buffer to buffer, along the track; the model is centred on its pose, so its rear is half this behind. */
 export const LOCOMOTIVE_LENGTH = LENGTH;
-const FRAME_WIDTH = 1.3 * TRACK_GAUGE;
+// Narrower than the wheels' outer faces so the side rods pass clear of the plate.
+const FRAME_WIDTH = 1.1 * TRACK_GAUGE;
 const FRAME_HEIGHT = 0.03;
 const WHEEL_RADIUS = 0.2 * TRACK_GAUGE;
 /** The engine's wheel radius; the wheels turn by distance over this. */
@@ -33,6 +35,26 @@ const DOME_RADIUS = 0.04;
 /** Wheel centres along the length, three per side. */
 const WHEEL_X = [-0.34 * LENGTH, 0, 0.34 * LENGTH];
 
+/** Pin radius from the axle; equals the mark's offset so rod and marks coincide. */
+export const CRANK_RADIUS = WHEEL_MARK_OFFSET * WHEEL_RADIUS;
+const ROD_THICKNESS = 0.006;
+const ROD_DEPTH = 0.012;
+const ROD_END = 0.012;
+const ROD_LENGTH = (WHEEL_X[2] ?? 0) - (WHEEL_X[0] ?? 0) + 2 * ROD_END;
+const ROD_Z = TRACK_GAUGE / 2 + WHEEL_WIDTH / 2 + WHEEL_MARK_PROUD + ROD_THICKNESS / 2;
+/** Brass crank-pin bosses on each rod's outer face, one per wheel, so the rod reads as pinned to the marks. */
+export const PIN_NAME_PREFIX = 'pin-';
+const PIN_RADIUS = 0.006;
+const PIN_HEIGHT = 0.006;
+const PIN_PROUD = 0.002;
+/** Rods are `rod-right` (z > 0, phase 0) and `rod-left` (z < 0, a quarter-turn ahead). */
+export const ROD_NAME_PREFIX = 'rod-';
+
+/** The quartering phase of a side: the right (+z) is the reference, the left leads it by a quarter-turn. */
+export function rodPhase(side: 1 | -1): number {
+  return side === 1 ? 0 : QUARTER_TURN;
+}
+
 function part(name: string, geometry: BoxGeometry | CylinderGeometry, material: Material): Mesh {
   const mesh = new Mesh(geometry, material);
   mesh.name = name;
@@ -43,7 +65,7 @@ function part(name: string, geometry: BoxGeometry | CylinderGeometry, material: 
 
 /**
  * One simple engine: frame, boiler, cab, chimney with a brass cap, a dome and
- * six wheels, each with a brass mark. One fixed model — no hashed variation, nothing random.
+ * six wheels, each with a brass mark, and two side rods. One fixed model — no hashed variation, nothing random.
  */
 export function buildLocomotive(): Group {
   const body = new MeshStandardMaterial({ color: PALETTE.locoBody, roughness: 0.6 });
@@ -51,6 +73,7 @@ export function buildLocomotive(): Group {
   const black = new MeshStandardMaterial({ color: PALETTE.locoBoiler, roughness: 0.7 });
   const wheelMetal = new MeshStandardMaterial({ color: PALETTE.locoWheel, roughness: 0.5, metalness: 0.4 });
   const brass = new MeshStandardMaterial({ color: PALETTE.locoBrass, roughness: 0.4, metalness: 0.6 });
+  const steel = new MeshStandardMaterial({ color: PALETTE.railSteel, roughness: 0.35, metalness: 0.7 });
 
   const loco = new Group();
   loco.name = LOCOMOTIVE_NAME;
@@ -78,17 +101,51 @@ export function buildLocomotive(): Group {
   loco.add(frame, boiler, cab, chimney, cap, dome);
 
   let n = 0;
-  for (const side of [1, -1]) {
+  for (const side of [1, -1] as const) {
     for (const x of WHEEL_X) {
       const wheel = part(`wheel-${n}`, new CylinderGeometry(WHEEL_RADIUS, WHEEL_RADIUS, WHEEL_WIDTH, 16), wheelMetal);
       wheel.rotation.x = Math.PI / 2;
       wheel.position.set(x, WHEEL_RADIUS, (side * TRACK_GAUGE) / 2);
-      addWheelMark(wheel, WHEEL_RADIUS, WHEEL_WIDTH, brass);
+      addWheelMark(wheel, WHEEL_RADIUS, WHEEL_WIDTH, brass, rodPhase(side));
       loco.add(wheel);
       n += 1;
     }
   }
+
+  const rodGeometry = new BoxGeometry(ROD_LENGTH, ROD_DEPTH, ROD_THICKNESS);
+  for (const side of [1, -1] as const) {
+    const rod = part(`${ROD_NAME_PREFIX}${side === 1 ? 'right' : 'left'}`, rodGeometry, steel);
+    rod.position.z = side * ROD_Z;
+    rod.userData.phase = rodPhase(side);
+    const pinGeometry = new CylinderGeometry(PIN_RADIUS, PIN_RADIUS, PIN_HEIGHT, 12);
+    WHEEL_X.forEach((x, i) => {
+      const boss = part(`${PIN_NAME_PREFIX}${i}`, pinGeometry, brass);
+      boss.rotation.x = Math.PI / 2;
+      boss.position.set(x, 0, side * (ROD_THICKNESS / 2 + PIN_PROUD - PIN_HEIGHT / 2));
+      rod.add(boss);
+    });
+    loco.add(rod);
+  }
+  placeRods(loco, 0);
   return loco;
+}
+
+/**
+ * Moves each side rod (a direct child named `rod-…`) to `angle`, the wheel's
+ * forward roll. The rod's centre is the midpoint between its first and last
+ * pin; because the pins are all at the same radius and the same phase, a
+ * single translation by the pin offset moves every pin at once. Only `x` and
+ * `y` are written, so the rod never tilts and the same angle always gives the
+ * same place.
+ */
+export function placeRods(loco: Object3D, angle: number): void {
+  for (const rod of loco.children) {
+    if (!rod.name.startsWith(ROD_NAME_PREFIX)) continue;
+    const phase: unknown = rod.userData.phase;
+    const pin = crankOffset(angle, CRANK_RADIUS, typeof phase === 'number' ? phase : 0);
+    rod.position.x = pin.along;
+    rod.position.y = WHEEL_RADIUS + pin.up;
+  }
 }
 
 /** Stands `loco` on the rails at `pose`, nose along the direction of travel; no roll, no pitch. */

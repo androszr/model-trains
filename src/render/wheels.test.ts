@@ -2,7 +2,7 @@ import { BoxGeometry, CylinderGeometry, Group, Mesh, MeshStandardMaterial, type 
 import { describe, expect, it } from 'vitest';
 import { buildLocomotive, LOCOMOTIVE_WHEEL_RADIUS } from './locomotive';
 import { PALETTE } from './palette';
-import { buildWagons } from './wagons';
+import { buildWagons, WAGON_WHEEL_RADIUS } from './wagons';
 import { spinWheels, WHEEL_MARK_NAME, WHEEL_MARK_OFFSET } from './wheels';
 
 function wheelsOf(root: Object3D): Object3D[] {
@@ -126,6 +126,31 @@ describe('spinWheels', () => {
     for (const wheel of wheelsOf(loco)) {
       const mark = markOf(wheel);
       expect([mark.rotation.x, mark.rotation.y, mark.rotation.z]).toEqual([0, 0, 0]);
+    }
+  });
+
+  it('sets the left-side marks a quarter-turn ahead of the right', () => {
+    const r = LOCOMOTIVE_WHEEL_RADIUS;
+    const loco = buildLocomotive();
+    const wheel = wheelNamed(loco, 'wheel-3');
+    const mark = markOf(wheel);
+    const markAt = (angle: number): Vector3 => {
+      spinWheels(loco, angle);
+      loco.updateMatrixWorld(true);
+      return mark.getWorldPosition(new Vector3());
+    };
+    const rest = markAt(0);
+    expect(rest.x).toBeCloseTo(wheel.position.x, 9);
+    expect(rest.y).toBeCloseTo(r - WHEEL_MARK_OFFSET * r, 9);
+    const forward = markAt(Math.PI / 2);
+    expect(forward.x).toBeCloseTo(wheel.position.x - WHEEL_MARK_OFFSET * r, 9);
+    expect(forward.y).toBeCloseTo(r, 9);
+  });
+
+  it('leaves every wagon mark at the front of its wheel', () => {
+    for (const wheel of wheelsOf(buildWagons())) {
+      const p = markOf(wheel).position;
+      expect([p.x, p.y, p.z]).toEqual([WHEEL_MARK_OFFSET * WAGON_WHEEL_RADIUS, 0, 0]);
     }
   });
 });

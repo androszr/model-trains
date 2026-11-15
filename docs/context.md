@@ -79,7 +79,8 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `wagons.ts` (wagon placement over the track-path sampler, pure; optional
   per-coupling `extraGaps`),
   `wheels.ts` (`advanceWheelAngle`: rolling without slipping, wrapped to a
-  turn), `slack.ts` (`stepSlack`: per-coupling extra gap from the signed step
+  turn; `crankOffset`: where a pin on a wheel sits for a given roll and
+  quartering phase), `slack.ts` (`stepSlack`: per-coupling extra gap from the signed step
   and the frame time, capped, rippling down the train; `wagonSteps`: how far
   each wagon really rolled, which turns its wheels).
   `types.ts` also carries the optional `road` key (`RoadPiece[]`, the track's
@@ -106,7 +107,8 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `MIN_HILL_WIDTH_CELLS` (3) squares across its tunnel.
 - `src/render/` + `src/app.ts` — rendering. `src/render/*` builds the
   three.js scene graph (board, road, track, scenery, lights, viewport maths,
-  `locomotive.ts`, the engine and its placement on a pose; `wagons.ts`, wagon
+  `locomotive.ts`, the engine, its two quartered side rods (`placeRods`,
+  pinned where the wheel marks are) and its placement on a pose; `wagons.ts`, wagon
   meshes, placed each frame; `wheels.ts` (`addWheelMark`, `spinWheels`: the
   one place that knows the wheel spin sign); `road.ts` draws the
   road under the ballast, `sweep.ts` holds the profile sweep the road, track
