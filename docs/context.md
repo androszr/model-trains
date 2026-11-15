@@ -86,12 +86,21 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   straight/curve grid pieces drawn as road; read as `[]` when absent),
   `connectivity.ts` has `roadRoute` (the road's ids in driving order), and
   `geometry.ts` has `roadCenterline`/`roadEdges`/`scatterInCell`.
+  `connectivity.ts` also has `traceSiding` (a turnout's branch walked to where
+  it ends: `rejoins`, `main-port`, `self`, `loose`, `repeat`). `validate.ts`
+  adds three issue codes for layouts holding a turnout — `main-route`,
+  `siding`, `stray-piece`; the one-main-loop rule applies only to such layouts
+  (a turnout-free layout of two loops is still accepted).
   `hill.ts` holds the tunnel's span ordering (`orderedTunnelSpan`,
   `tunnelAxis`), the hill's height profile (`hillBounds`, `hillHeightAt`)
   and the camera's `hillClearance`; `geometry.ts` places the tunnel mouths
   (`portalPlacements`) and the lining's walls (`tunnelLiningLines`).
 - `src/layouts/` — data: `sample.ts`, the 24 × 14 board with a 64-piece bent
-  loop (plan `plans/2026-11-15-expand-map-bent-loop.md`); its `reservedZones`
+  loop (plan `plans/2026-11-15-expand-map-bent-loop.md`) plus a six-piece
+  passing loop in column 21 beside the east run, whose end straights are the
+  turnouts `t-east-n` and `t-east-s` — 70 pieces in all (plan
+  `plans/2026-11-15-add-turnout-track-pieces.md`; ids in the `passingLoop`
+  export); its `reservedZones`
   export names the station, tunnel and level-crossing cells the follow-up
   cards build on.
   `Layout.structures` (optional, default none) holds stations:
@@ -143,6 +152,14 @@ about +y that turns +x onto the direction of travel,
 |---|---|---|---|---|
 | `straight` | W, E | N, S | E, W | S, N |
 | `curve` | N, E | E, S | S, W | W, N |
+| `turnout-left` | W, E, branch N | N, S, branch E | E, W, branch S | S, N, branch W |
+| `turnout-right` | W, E, branch S | N, S, branch W | E, W, branch N | S, N, branch E |
+
+A turnout lists toe, through port, then its branch port. `portsOf` returns
+only toe and through (the main route); `allPortsOf` adds the branch and
+`divergingPort` names it. The branch is a single-cell quarter curve from the
+toe, and `legsOf` (in `geometry.ts`) gives a turnout's two drawn legs; the
+train's path treats a turnout as its straight leg.
 
 A curve is a quarter circle of radius `CELL_SIZE / 2` centred on the cell
 corner between its two port edges. Rails sit `TRACK_GAUGE / 2` either side of
@@ -171,6 +188,14 @@ four gates on every push and pull request.
 - The throttle is a pure state machine with a clamped `dt`; the DOM adapter
   holds no rule. Frame time comes from three's `Timer` (`Clock` is deprecated
   since r183).
+
+**Decisions** (2026-11-15, plan `2026-11-15-add-turnout-track-pieces`):
+
+- Turnouts are a kind pair (`turnout-left`, `turnout-right`), each one cell:
+  a straight through route with a quarter-curve branch. `portsOf` is the
+  through route, so path, station and tunnel code needed no change.
+- Turnouts are fixed: the train keeps to the main route. `version` stays 1;
+  an older build shows an `unknown-kind` issue rather than drawing.
 
 ## Conventions
 
