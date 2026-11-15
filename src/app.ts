@@ -1,17 +1,20 @@
 import { Color, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createLights } from './render/lights';
-import { findLocomotive, LOCOMOTIVE_LENGTH, placeLocomotive } from './render/locomotive';
+import { findLocomotive, LOCOMOTIVE_LENGTH, LOCOMOTIVE_WHEEL_RADIUS, placeLocomotive } from './render/locomotive';
 import { PALETTE } from './render/palette';
 import { RAIL_TOP } from './render/track';
 import { computeViewport, farPlane, fitDistance, nearPlane, panLimit } from './render/viewport';
-import { buildWagons, placeWagons } from './render/wagons';
+import { buildWagons, placeWagons, WAGON_WHEEL_RADIUS } from './render/wagons';
+import { spinWheels } from './render/wheels';
 import { buildWorld } from './render/world';
 import { boardSize } from './track/geometry';
-import { advanceDistance, LOCOMOTIVE_SPEED } from './track/motion';
+import { advanceDistance, LOCOMOTIVE_SPEED, signedStep } from './track/motion';
 import { buildLoopPath } from './track/path';
+import { createSlack, stepSlack, wagonSteps } from './track/slack';
 import type { Layout } from './track/types';
-import { wagonPoses } from './track/wagons';
+import { WAGON_COUNT, wagonPoses } from './track/wagons';
+import { advanceWheelAngle } from './track/wheels';
 
 const FOV_DEGREES = 45;
 /** The camera's starting elevation above the table, looking from the south. */
@@ -93,22 +96,41 @@ export function startApp(canvas: HTMLCanvasElement, layout: Layout): () => void 
 
   resize();
   window.addEventListener('resize', resize);
-  // The browser suspends the animation loop while the tab is hidden; on the
-  // way back `advanceDistance` caps the long gap at `MAX_STEP_SECONDS`, so the
-  // locomotive resumes where it was instead of jumping round the loop.
+  // Each frame moves the engine, turns every wheel by the distance it rolled
+  // and steps the coupling slack, then places the wagons on the stretched
+  // gaps. The browser suspends the animation loop while the tab is hidden; on
+  // the way back `advanceDistance` and `stepSlack` both cap the long gap at
+  // `MAX_STEP_SECONDS`, so the train resumes where it was instead of jumping
+  // round the loop.
   let lastTime: number | undefined;
   let distance = 0;
+  let locoWheelAngle = 0;
+  // One angle per wagon: while a coupling stretches, the wagons behind it roll
+  // less than the engine, and their wheels turn only by what they rolled.
+  let wagonWheelAngles = new Array<number>(WAGON_COUNT).fill(0);
+  let slack = createSlack();
   renderer.setAnimationLoop((time) => {
     if (path && locomotive) {
       // three.js hands the frame time in milliseconds; the first frame has no
       // previous one, so it counts as no time at all.
       const elapsed = lastTime === undefined ? 0 : (time - lastTime) / 1000;
+      const previous = distance;
       distance = advanceDistance(distance, LOCOMOTIVE_SPEED, elapsed, path.length);
+      // The distance wraps once a lap; the signed step is what was really moved.
+      const step = signedStep(previous, distance, path.length);
+      locoWheelAngle = advanceWheelAngle(locoWheelAngle, step, LOCOMOTIVE_WHEEL_RADIUS);
+      // Uncapped on purpose: `stepSlack` caps it as `advanceDistance` does.
+      const nextSlack = stepSlack(slack, step, elapsed);
+      const rolled = wagonSteps(step, slack.extraGaps, nextSlack.extraGaps);
+      wagonWheelAngles = rolled.map((moved, k) => advanceWheelAngle(wagonWheelAngles[k] ?? 0, moved, WAGON_WHEEL_RADIUS));
+      slack = nextSlack;
       placeLocomotive(locomotive, path.poseAt(distance));
+      spinWheels(locomotive, locoWheelAngle);
       // The engine is placed by its centre; the first coupling hangs off its
       // rear buffer. `wagonPoses` wraps the distance round the loop itself.
       const locoRearDistance = distance - LOCOMOTIVE_LENGTH / 2;
-      placeWagons(wagons, wagonPoses(path, locoRearDistance), RAIL_TOP);
+      placeWagons(wagons, wagonPoses(path, locoRearDistance, WAGON_COUNT, slack.extraGaps), RAIL_TOP);
+      wagons.children.forEach((wagon, k) => spinWheels(wagon, wagonWheelAngles[k] ?? 0));
     }
     lastTime = time;
     controls.update();

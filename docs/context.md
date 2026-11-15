@@ -73,8 +73,14 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `connectivity.ts` (`traceLoops`, `isSingleClosedLoop`), `geometry.ts`
   (centrelines, rails, sleepers, `pointAlong`), `issues.ts`, `path.ts`
   (`buildLoopPath`: the loop as one continuous path, `poseAt(distance)`),
-  `motion.ts` (`advanceDistance`, `LOCOMOTIVE_SPEED`, `MAX_STEP_SECONDS`),
-  `wagons.ts` (wagon placement over the track-path sampler, pure).
+  `motion.ts` (`advanceDistance`, `LOCOMOTIVE_SPEED`, `MAX_STEP_SECONDS`,
+  `signedStep`),
+  `wagons.ts` (wagon placement over the track-path sampler, pure; optional
+  per-coupling `extraGaps`),
+  `wheels.ts` (`advanceWheelAngle`: rolling without slipping, wrapped to a
+  turn), `slack.ts` (`stepSlack`: per-coupling extra gap from the signed step
+  and the frame time, capped, rippling down the train; `wagonSteps`: how far
+  each wagon really rolled, which turns its wheels).
   `types.ts` also carries the optional `road` key (`RoadPiece[]`, the track's
   straight/curve grid pieces drawn as road; read as `[]` when absent),
   `connectivity.ts` has `roadRoute` (the road's ids in driving order), and
@@ -90,7 +96,8 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
 - `src/render/` + `src/app.ts` — rendering. `src/render/*` builds the
   three.js scene graph (board, road, track, scenery, lights, viewport maths,
   `locomotive.ts`, the engine and its placement on a pose; `wagons.ts`, wagon
-  meshes, placed each frame; `road.ts` draws the
+  meshes, placed each frame; `wheels.ts` (`addWheelMark`, `spinWheels`: the
+  one place that knows the wheel spin sign); `road.ts` draws the
   road under the ballast, `sweep.ts` holds the profile sweep the road and track
   share) and
   constructs in plain Node, which is the seam the tests use; only `src/app.ts`
