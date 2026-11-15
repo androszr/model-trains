@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { isSingleClosedLoop, roadRoute, traceLoops } from './connectivity';
-import { circle, makeLayout } from './testLayouts';
+import { isSingleClosedLoop, roadRoute, traceLoops, traceSiding } from './connectivity';
+import { circle, makeLayout, passingLoop } from './testLayouts';
 import type { RoadPiece } from './types';
 
 describe('traceLoops', () => {
@@ -73,5 +73,70 @@ describe('roadRoute', () => {
     expect(route).toHaveLength(4);
     expect(new Set(route).size).toBe(4);
     expect(route).toEqual(['r-0', 'r-1', 'r-2', 'r-3']);
+  });
+});
+
+describe('turnouts', () => {
+  const passing = (): ReturnType<typeof makeLayout> => makeLayout(passingLoop(), 4, 6);
+
+  it('traces the main line through both turnouts and leaves the siding out', () => {
+    const loops = traceLoops(passing());
+    expect(loops).toHaveLength(1);
+    const loop = loops[0] ?? [];
+    expect(loop).toHaveLength(16);
+    expect(loop).toContain('pl-t-n');
+    expect(loop).toContain('pl-t-s');
+    expect(loop.filter((id) => id.startsWith('pl-p-'))).toEqual([]);
+    expect(isSingleClosedLoop(passing())).toBe(false);
+  });
+
+  it('walks the siding from each turnout to the other', () => {
+    expect(traceSiding(passing(), 'pl-t-n')).toEqual({
+      pieceIds: ['pl-p-ne', 'pl-p-2', 'pl-p-3', 'pl-p-se'],
+      end: 'rejoins',
+      endId: 'pl-t-s',
+    });
+    expect(traceSiding(passing(), 'pl-t-s')).toEqual({
+      pieceIds: ['pl-p-se', 'pl-p-3', 'pl-p-2', 'pl-p-ne'],
+      end: 'rejoins',
+      endId: 'pl-t-n',
+    });
+  });
+
+  it('ends loose at an empty square', () => {
+    const layout = makeLayout(passingLoop().filter((p) => p.id !== 'pl-p-3'), 4, 6);
+    expect(traceSiding(layout, 'pl-t-n')).toEqual({ pieceIds: ['pl-p-ne', 'pl-p-2'], end: 'loose' });
+  });
+
+  it('ends on the start when the branch comes back into its own turnout', () => {
+    // A turnout-right at (1,1) rotation 1: toe N, through S, branch W; a curve ring from W round to its toe.
+    const layout = makeLayout(
+      [
+        { id: 't', kind: 'turnout-right', col: 1, row: 1, rotation: 1 },
+        { id: 'a', kind: 'curve', col: 0, row: 1, rotation: 0 },
+        { id: 'b', kind: 'curve', col: 0, row: 0, rotation: 1 },
+        { id: 'c', kind: 'curve', col: 1, row: 0, rotation: 2 },
+      ],
+      3,
+      3,
+    );
+    expect(traceSiding(layout, 't')).toEqual({ pieceIds: ['a', 'b', 'c'], end: 'self' });
+  });
+
+  it('ends at the main port when the branch joins a turnout through its toe', () => {
+    // Turn the south turnout round so the siding arrives at its through port.
+    const layout = makeLayout(
+      passingLoop().map((p) => (p.id === 'pl-t-s' ? { ...p, kind: 'turnout-right' as const, rotation: 2 as const } : p)),
+      4,
+      6,
+    );
+    const trace = traceSiding(layout, 'pl-t-n');
+    expect(trace.end).toBe('main-port');
+    expect(trace.endId).toBe('pl-t-s');
+  });
+
+  it('is loose with no pieces for a missing or branchless piece', () => {
+    expect(traceSiding(passing(), 'nope')).toEqual({ pieceIds: [], end: 'loose' });
+    expect(traceSiding(passing(), 'pl-nw')).toEqual({ pieceIds: [], end: 'loose' });
   });
 });

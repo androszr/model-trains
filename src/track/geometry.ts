@@ -4,7 +4,7 @@
  * with `col`, `z` grows south with `row`; north is −z. No rendering types.
  */
 import { CELL_SIZE, CURVE_RADIUS, CURVE_SEGMENTS, ROAD_WIDTH, SLEEPER_SPACING, TRACK_GAUGE, TREE_SCATTER } from './constants';
-import { headingStep, portsOf } from './pieces';
+import { divergingPort, headingStep, isTurnout, portsOf, rotateHeading } from './pieces';
 import type { Heading, Layout, Point2, PortalPlacement, SleeperPlacement, TrackPiece } from './types';
 
 type PieceShape = Pick<TrackPiece, 'kind' | 'col' | 'row' | 'rotation'>;
@@ -22,6 +22,34 @@ export function portPoint(col: number, row: number, heading: Heading): Point2 {
   const centre = cellCenter(col, row);
   const step = headingStep(heading);
   return { x: centre.x + (step.dcol * CELL_SIZE) / 2, z: centre.z + (step.drow * CELL_SIZE) / 2 };
+}
+
+/**
+ * The shapes a piece is drawn as: a straight or curve is itself; a turnout is
+ * its through leg (a straight from toe to through port) followed by its
+ * branch leg (the quarter curve from toe to branch port). A curve's ports are
+ * always in clockwise order, so the branch leg of a `turnout-right` runs from
+ * its branch port to the toe; both legs share the toe port point.
+ */
+export function legsOf(piece: PieceShape): PieceShape[] {
+  if (!isTurnout(piece.kind)) return [piece];
+  const through: PieceShape = { kind: 'straight', col: piece.col, row: piece.row, rotation: piece.rotation };
+  const branch = divergingPort(piece);
+  const [toe] = portsOf(piece);
+  // Rotation of the curve whose clockwise port pair is {toe, branch}: its first port is the earlier one.
+  const clockwiseFirst = branch !== undefined && rotateHeading(toe, 1) === branch ? toe : (branch ?? toe);
+  const diverging: PieceShape = {
+    kind: 'curve',
+    col: piece.col,
+    row: piece.row,
+    rotation: (((['N', 'E', 'S', 'W'].indexOf(clockwiseFirst) % 4) + 4) % 4) as PieceShape['rotation'],
+  };
+  return [through, diverging];
+}
+
+/** A turnout travels as its through leg everywhere that follows the main route. */
+function routeShape(piece: PieceShape): PieceShape {
+  return isTurnout(piece.kind) ? { kind: 'straight', col: piece.col, row: piece.row, rotation: piece.rotation } : piece;
 }
 
 interface Arc {
@@ -55,7 +83,8 @@ function curveArc(piece: PieceShape): Arc {
  * The point at fraction `t` (0…1) of the way along a piece from its first
  * port to its second, with the unit tangent in the direction of travel.
  */
-export function pointAlong(piece: PieceShape, t: number): { point: Point2; tangent: Point2 } {
+export function pointAlong(shape: PieceShape, t: number): { point: Point2; tangent: Point2 } {
+  const piece = routeShape(shape);
   if (piece.kind === 'straight') {
     const [from, to] = portsOf(piece);
     const a = portPoint(piece.col, piece.row, from);
@@ -82,7 +111,7 @@ export function pointAlong(piece: PieceShape, t: number): { point: Point2; tange
  * centreline's point count, so index `i` faces centreline index `i`.
  */
 export function offsetCenterline(piece: PieceShape, offset: number): Point2[] {
-  const segments = piece.kind === 'straight' ? 1 : CURVE_SEGMENTS;
+  const segments = piece.kind === 'curve' ? CURVE_SEGMENTS : 1;
   const points: Point2[] = [];
   for (let i = 0; i <= segments; i += 1) {
     const { point, tangent } = pointAlong(piece, i / segments);
@@ -102,7 +131,7 @@ export function pieceCenterline(piece: PieceShape): Point2[] {
 }
 
 export function pieceLength(piece: Pick<TrackPiece, 'kind'>): number {
-  return piece.kind === 'straight' ? CELL_SIZE : (Math.PI / 2) * CURVE_RADIUS;
+  return piece.kind === 'curve' ? (Math.PI / 2) * CURVE_RADIUS : CELL_SIZE;
 }
 
 /** The two rails, each `TRACK_GAUGE / 2` either side of the centreline. */
@@ -147,6 +176,17 @@ export function scatterInCell(col: number, row: number, u: number, v: number): P
  * neighbouring pieces never stack a sleeper on their joint.
  */
 export function sleeperPlacements(piece: PieceShape): SleeperPlacement[] {
+  if (isTurnout(piece.kind)) {
+    const [through, branch] = legsOf(piece) as [PieceShape, PieceShape];
+    const [toe] = portsOf(piece);
+    const startsAtToe = portsOf(branch)[0] === toe;
+    // Only the half of the branch furthest from the toe: nearer, it would stack on the through leg's sleepers.
+    const far = sleeperPlacements(branch).filter((_, i, all) => {
+      const t = (i + 0.5) / all.length;
+      return (startsAtToe ? t : 1 - t) >= 0.5;
+    });
+    return [...sleeperPlacements(through), ...far];
+  }
   const count = Math.max(1, Math.round(pieceLength(piece) / SLEEPER_SPACING));
   const placements: SleeperPlacement[] = [];
   for (let i = 0; i < count; i += 1) {

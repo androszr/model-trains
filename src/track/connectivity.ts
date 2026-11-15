@@ -1,4 +1,4 @@
-import { cellKey, headingStep, isPieceKind, isRotation, oppositeHeading, portsOf } from './pieces';
+import { allPortsOf, cellKey, divergingPort, headingStep, isPieceKind, isRotation, isTurnout, oppositeHeading, portsOf } from './pieces';
 import type { Heading, Layout, TrackPiece } from './types';
 
 /** The entries of `list` that are pieces of a known shape on a whole square; `[]` when it is not an array. */
@@ -71,6 +71,62 @@ export function traceLoops(layout: Layout): string[][] {
   }
 
   return loops;
+}
+
+/** How a walk along a turnout's branch ended. */
+export type SidingEnd = 'rejoins' | 'main-port' | 'self' | 'loose' | 'repeat';
+
+export interface SidingTrace {
+  /** The two-port pieces walked, in order from the turnout's branch port. */
+  pieceIds: string[];
+  end: SidingEnd;
+  /** The turnout the walk arrived at, for `'rejoins'` and `'main-port'`. */
+  endId?: string;
+}
+
+/**
+ * Walks from the branch port of the turnout called `turnoutId` through
+ * two-port pieces. `'rejoins'` means it entered another turnout through that
+ * turnout's branch port; `'main-port'` through its toe or through port;
+ * `'self'` back into the start; `'loose'` into an empty square, off the board
+ * or into a piece that does not connect back; `'repeat'` into a piece already
+ * walked. A turnout that is not placed, or has no branch, is `'loose'` with no
+ * pieces. Assumes nothing about validity, never recurses and is bounded by the
+ * piece count.
+ */
+export function traceSiding(layout: Layout, turnoutId: string): SidingTrace {
+  const pieces = readablePieces(layout);
+  const byCell = new Map<string, TrackPiece>();
+  for (const piece of pieces) {
+    const key = cellKey(piece.col, piece.row);
+    if (!byCell.has(key)) byCell.set(key, piece);
+  }
+  const start = pieces.find((piece) => piece.id === turnoutId && byCell.get(cellKey(piece.col, piece.row)) === piece);
+  const first = start ? divergingPort(start) : undefined;
+  if (!start || first === undefined) return { pieceIds: [], end: 'loose' };
+
+  const walked: TrackPiece[] = [];
+  const seen = new Set<TrackPiece>();
+  let current = start;
+  let exit: Heading = first;
+  for (let steps = 0; steps <= pieces.length; steps += 1) {
+    const step = headingStep(exit);
+    const next = byCell.get(cellKey(current.col + step.dcol, current.row + step.drow));
+    const arriving = oppositeHeading(exit);
+    const ids = walked.map((piece) => piece.id);
+    if (!next || !allPortsOf(next).includes(arriving)) return { pieceIds: ids, end: 'loose' };
+    if (next === start) return { pieceIds: ids, end: 'self' };
+    if (isTurnout(next.kind)) {
+      return { pieceIds: ids, end: divergingPort(next) === arriving ? 'rejoins' : 'main-port', endId: next.id };
+    }
+    if (seen.has(next)) return { pieceIds: ids, end: 'repeat' };
+    seen.add(next);
+    walked.push(next);
+    const [a, b] = portsOf(next);
+    exit = a === arriving ? b : a;
+    current = next;
+  }
+  return { pieceIds: walked.map((piece) => piece.id), end: 'repeat' };
 }
 
 /** True only when the layout is exactly one closed loop holding every piece. */

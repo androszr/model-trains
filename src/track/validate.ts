@@ -1,6 +1,7 @@
 import { MAX_HILL_HEIGHT, MIN_HILL_HEIGHT, MIN_HILL_WIDTH_CELLS } from './constants';
 import { orderedTunnelSpan, tunnelAxis } from './hill';
-import { cellKey, headingStep, isPieceKind, isRotation, oppositeHeading, portsOf } from './pieces';
+import { traceLoops, traceSiding } from './connectivity';
+import { allPortsOf, cellKey, headingStep, isPieceKind, isRoadKind, isRotation, isTurnout, oppositeHeading, portsOf } from './pieces';
 import { orderRun } from './stations';
 import type { CellRect, Heading, Layout, LayoutIssue, TrackPiece } from './types';
 
@@ -133,13 +134,13 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
   if (boardOk) {
     const readable = new Set(placed);
     for (const piece of placed) {
-      for (const port of portsOf(piece)) {
+      for (const port of allPortsOf(piece)) {
         const step = headingStep(port);
         const col = piece.col + step.dcol;
         const row = piece.row + step.drow;
         const back = oppositeHeading(port);
         const neighbours = inBoard(col, row) ? (cells.get(cellKey(col, row)) ?? []) : [];
-        const joined = neighbours.some((other) => readable.has(other) && portsOf(other).includes(back));
+        const joined = neighbours.some((other) => readable.has(other) && allPortsOf(other).includes(back));
         if (!joined) {
           const why = !inBoard(col, row)
             ? 'runs off the edge of the board'
@@ -156,6 +157,72 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
     }
   }
 
+  // Turnouts: the through route must form one closed main line, every branch
+  // must leave it and rejoin it at another turnout, and nothing may be left over.
+  const turnouts = placed.filter((piece) => isTurnout(piece.kind));
+  if (boardOk && turnouts.length > 0) {
+    const loops = traceLoops(layout);
+    const onLoop = new Map<string, number>();
+    loops.forEach((ids, index) => ids.forEach((id) => onLoop.set(id, index)));
+    const mainIndexes = new Set(turnouts.map((t) => onLoop.get(t.id)).filter((i): i is number => i !== undefined));
+    const firstTurnout = turnouts[0] as TrackPiece;
+    const mainLoop = mainIndexes.size === 1 ? [...mainIndexes][0] : undefined;
+    const square = (piece: TrackPiece): string => `column ${piece.col}, row ${piece.row}`;
+
+    for (const turnout of turnouts) {
+      if (!onLoop.has(turnout.id)) {
+        issues.push({
+          code: 'main-route',
+          id: turnout.id,
+          message: `Turnout "${turnout.id}" at ${square(turnout)} is not on the main line: its straight-through route does not join a closed loop.`,
+        });
+      }
+    }
+    if (mainIndexes.size > 1) {
+      issues.push({
+        code: 'main-route',
+        id: firstTurnout.id,
+        message: `The turnouts lie on ${mainIndexes.size} separate loops; the main line must be one closed loop.`,
+      });
+    }
+
+    const covered = new Set<string>(mainLoop === undefined ? [] : (loops[mainLoop] ?? []));
+    for (const turnout of turnouts) {
+      const siding = traceSiding(layout, turnout.id);
+      if (mainLoop !== undefined && onLoop.get(turnout.id) === mainLoop) siding.pieceIds.forEach((id) => covered.add(id));
+      const other = siding.endId === undefined ? undefined : placed.find((p) => p.id === siding.endId);
+      const where = `Turnout "${turnout.id}" at ${square(turnout)}`;
+      if (siding.end === 'self') {
+        issues.push({ code: 'siding', id: turnout.id, message: `${where} has a branch that comes back into the same turnout.` });
+      } else if (siding.end === 'repeat') {
+        issues.push({ code: 'siding', id: turnout.id, message: `${where} has a branch that runs into a piece it has already passed.` });
+      } else if (siding.end === 'main-port') {
+        issues.push({
+          code: 'siding',
+          id: turnout.id,
+          message: `${where} has a branch that joins turnout "${siding.endId}" on its main line instead of its branch.`,
+        });
+      } else if (siding.end === 'rejoins' && other && mainLoop !== undefined && onLoop.get(other.id) !== mainLoop) {
+        issues.push({
+          code: 'siding',
+          id: turnout.id,
+          message: `${where} has a branch that ends at turnout "${other.id}", which is not on the main line.`,
+        });
+      }
+    }
+    if (mainLoop !== undefined) {
+      for (const piece of placed) {
+        if (!covered.has(piece.id)) {
+          issues.push({
+            code: 'stray-piece',
+            id: piece.id,
+            message: `Track piece "${piece.id}" at ${square(piece)} is on neither the main line nor a branch.`,
+          });
+        }
+      }
+    }
+  }
+
   // Road pieces: on the board, one per square, and on the track only where a
   // straight road crosses a straight track at right angles (a level crossing).
   const roadCells = new Map<string, string>();
@@ -163,7 +230,7 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
     const id = String(piece.id);
     const kind = piece.kind;
     const rotation = piece.rotation;
-    const kindOk = isPieceKind(kind);
+    const kindOk = isRoadKind(kind);
     const rotationOk = isRotation(rotation);
     if (!kindOk) {
       issues.push({ code: 'unknown-kind', id, message: `Road piece "${id}" is of an unknown kind ${describe(kind)}.` });

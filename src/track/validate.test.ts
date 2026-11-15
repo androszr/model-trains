@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { sampleLayout } from '../layouts/sample';
 import { formatIssues } from './issues';
-import { circle, makeLayout, WEST_RUN, westHill, westLoop } from './testLayouts';
+import { circle, makeLayout, passingLoop, WEST_RUN, westHill, westLoop } from './testLayouts';
 import type { Hill, IssueCode, Layout, RoadPiece, Station, TrackPiece } from './types';
 import { validateLayout } from './validate';
 
@@ -433,5 +433,95 @@ describe('validateLayout, hill', () => {
     }
     const noIds = { ...makeLayout(westLoop(), 6, 11), hill: { ...westHill(), tunnel: { pieceIds: [1, 2] } } } as unknown as Layout;
     expect(codes(noIds)).toEqual(['tunnel-span']);
+  });
+});
+
+describe('turnouts', () => {
+  const passing = (edit: (pieces: TrackPiece[]) => TrackPiece[] = (p) => p): Layout => makeLayout(edit(passingLoop()), 4, 6);
+  const swap = (id: string, change: Partial<TrackPiece>) => (pieces: TrackPiece[]) =>
+    pieces.map((p) => (p.id === id ? { ...p, ...change } : p));
+
+  it('accepts a passing loop', () => {
+    expect(validateLayout(passing())).toEqual([]);
+  });
+
+  it('refuses a turnout that is not on a closed main line', () => {
+    const lone = makeLayout([{ id: 'x', kind: 'turnout-left', col: 1, row: 1, rotation: 0 }], 3, 3);
+    expect(validateLayout(lone)).toContainEqual(
+      expect.objectContaining({ code: 'main-route', id: 'x', message: expect.stringContaining('not on the main line') }),
+    );
+  });
+
+  it('refuses a branch that joins another turnout on its main side', () => {
+    const issues = validateLayout(passing(swap('pl-t-s', { kind: 'turnout-right', rotation: 2 })));
+    expect(issues).toContainEqual(
+      expect.objectContaining({ code: 'siding', id: 'pl-t-n', message: expect.stringContaining('on its main line instead of its branch') }),
+    );
+  });
+
+  it('refuses a second turnout hidden inside a branch', () => {
+    const issues = validateLayout(passing(swap('pl-p-3', { kind: 'turnout-left', rotation: 1 })));
+    expect(issues).toContainEqual(expect.objectContaining({ code: 'siding', id: 'pl-t-n' }));
+  });
+
+  it('refuses a branch that comes back into its own turnout', () => {
+    // Turnout-right at (1,1) rotation 1: toe N, through S, branch W. Its branch runs round three curves into its own toe.
+    const ring = makeLayout(
+      [
+        { id: 't', kind: 'turnout-right', col: 1, row: 1, rotation: 1 },
+        { id: 'a', kind: 'curve', col: 0, row: 1, rotation: 0 },
+        { id: 'b', kind: 'curve', col: 0, row: 0, rotation: 1 },
+        { id: 'c', kind: 'curve', col: 1, row: 0, rotation: 2 },
+      ],
+      3,
+      3,
+    );
+    expect(validateLayout(ring)).toContainEqual(
+      expect.objectContaining({ code: 'siding', id: 't', message: expect.stringContaining('comes back into the same turnout') }),
+    );
+  });
+
+  it('refuses a detached circle of track beside a passing loop', () => {
+    const layout = makeLayout([...passingLoop(), ...circle(5, 0, 'ring')], 8, 6);
+    const strays = validateLayout(layout).filter((i) => i.code === 'stray-piece');
+    expect(strays.map((i) => i.id).sort()).toEqual(['ring-ne', 'ring-nw', 'ring-se', 'ring-sw']);
+    expect(strays[0]?.message).toContain('neither the main line nor a branch');
+  });
+
+  it('reports a dangling branch as a loose end, not a siding fault', () => {
+    const issues = validateLayout(passing((pieces) => pieces.filter((p) => p.id !== 'pl-p-3')));
+    const dangling = issues.filter((i) => i.code === 'dangling-port').map((i) => i.id);
+    expect(dangling).toEqual(expect.arrayContaining(['pl-p-2', 'pl-p-se']));
+    expect(issues.map((i) => i.code)).not.toContain('siding');
+  });
+
+  it('refuses a turnout in the road, a station or a tunnel', () => {
+    const inRoad = { ...passing(), road: [road('lane', 'turnout-left' as RoadPiece['kind'], 3, 3, 0)] };
+    expect(validateLayout(inRoad)).toContainEqual(expect.objectContaining({ code: 'unknown-kind', id: 'lane' }));
+    const inStation = makeLayout(passingLoop(), 4, 6, [], [station(['pl-t-n'], 'W')]);
+    expect(codes(inStation)).toContain('station-piece');
+    const inTunnel: Layout = {
+      ...passing(),
+      hill: { id: 'h', footprint: { col: 2, row: 1, cols: 3, rows: 4 }, height: 1, tunnel: { pieceIds: ['pl-t-n', 'pl-e-2'] } },
+    };
+    expect(codes(inTunnel)).toContain('tunnel-span');
+  });
+
+  it('says which piece is loose when the sample loses a siding piece', () => {
+    const broken: Layout = { ...sampleLayout, pieces: sampleLayout.pieces.filter((p) => p.id !== 'p-loop-4') };
+    const issues = validateLayout(broken);
+    const text = formatIssues(issues);
+    expect(issues.filter((i) => i.code === 'dangling-port').map((i) => i.id).sort()).toEqual(['p-loop-3', 'p-loop-5']);
+    expect(text).toContain('p-loop-3');
+    expect(text).toContain('loose end');
+    expect(issues.map((i) => i.code)).not.toContain('siding');
+  });
+
+  it('shows a dangling piece when the sample turnout becomes a straight', () => {
+    const plain: Layout = {
+      ...sampleLayout,
+      pieces: sampleLayout.pieces.map((p) => (p.id === 't-east-n' ? { ...p, kind: 'straight' as const } : p)),
+    };
+    expect(validateLayout(plain)).toContainEqual(expect.objectContaining({ code: 'dangling-port', id: 'p-loop-ne' }));
   });
 });

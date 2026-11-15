@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cellKey, headingStep, oppositeHeading, portsOf, rotateHeading } from './pieces';
+import { allPortsOf, cellKey, divergingPort, headingStep, isPieceKind, isRoadKind, oppositeHeading, portsOf, rotateHeading } from './pieces';
 import type { Heading, Rotation } from './types';
 
 const HEADINGS: Heading[] = ['N', 'E', 'S', 'W'];
@@ -68,5 +68,39 @@ describe('cellKey', () => {
   it('distinguishes (1,12) from (11,2)', () => {
     expect(cellKey(1, 12)).not.toBe(cellKey(11, 2));
     expect(cellKey(3, 4)).toBe(cellKey(3, 4));
+  });
+});
+
+describe('turnouts', () => {
+  const expected: Record<'turnout-left' | 'turnout-right', Heading[][]> = {
+    // toe, through, branch at rotations 0..3
+    'turnout-left': [['W', 'E', 'N'], ['N', 'S', 'E'], ['E', 'W', 'S'], ['S', 'N', 'W']],
+    'turnout-right': [['W', 'E', 'S'], ['N', 'S', 'W'], ['E', 'W', 'N'], ['S', 'N', 'E']],
+  };
+
+  for (const kind of ['turnout-left', 'turnout-right'] as const) {
+    it(`${kind} has toe, through and branch ports at every rotation`, () => {
+      for (const rotation of ROTATIONS) {
+        const [toe, through, branch] = expected[kind][rotation] as Heading[];
+        expect(portsOf({ kind, rotation })).toEqual([toe, through]);
+        expect(divergingPort({ kind, rotation })).toBe(branch);
+        expect(allPortsOf({ kind, rotation })).toEqual([toe, through, branch]);
+        expect(new Set(allPortsOf({ kind, rotation })).size).toBe(3);
+      }
+    });
+  }
+
+  it('gives a straight and a curve no branch and two ports', () => {
+    expect(divergingPort({ kind: 'straight', rotation: 0 })).toBeUndefined();
+    expect(allPortsOf({ kind: 'curve', rotation: 1 })).toHaveLength(2);
+  });
+
+  it('accepts the turnout kinds as pieces but not as road', () => {
+    expect(isPieceKind('turnout-left')).toBe(true);
+    expect(isPieceKind('turnout-right')).toBe(true);
+    expect(isPieceKind('crossing')).toBe(false);
+    expect(isRoadKind('turnout-left')).toBe(false);
+    expect(isRoadKind('straight')).toBe(true);
+    expect(isRoadKind('curve')).toBe(true);
   });
 });

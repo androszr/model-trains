@@ -10,7 +10,13 @@ export type Heading = 'N' | 'E' | 'S' | 'W';
 /** Quarter-turns clockwise, seen from above. */
 export type Rotation = 0 | 1 | 2 | 3;
 
-export type PieceKind = 'straight' | 'curve';
+/**
+ * The kinds of track piece. A turnout at rotation 0 has its toe (the narrow
+ * end) on W, its through route leaving E, and a quarter-curve branch leaving
+ * N (the left-hand kind) or S (the right-hand kind); each rotation step turns all
+ * three clockwise.
+ */
+export type PieceKind = 'straight' | 'curve' | 'turnout-left' | 'turnout-right';
 
 export interface TrackPiece {
   id: string;
@@ -136,7 +142,10 @@ export type IssueCode =
   | 'tunnel-span'
   | 'scenery-under-hill'
   | 'road-under-hill'
-  | 'station-under-hill';
+  | 'station-under-hill'
+  | 'main-route'
+  | 'siding'
+  | 'stray-piece';
 
 export interface LayoutIssue {
   code: IssueCode;
