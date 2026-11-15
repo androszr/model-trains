@@ -337,6 +337,24 @@ describe('validateLayout, hill', () => {
     expect(validateLayout(withHill())).toEqual([]);
   });
 
+  it('refuses a hill narrower than three squares across its tunnel', () => {
+    const narrow = withHill({ footprint: { col: 1, row: 5, cols: 1, rows: 4 } });
+    const issues = validateLayout(narrow).filter((issue) => issue.code === 'hill-footprint');
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({ code: 'hill-footprint', id: 'hill' });
+    expect(issues[0]?.message).toContain('at least 3 squares wide');
+    expect(issues[0]?.message).toContain('it is 1');
+    expect(codes(narrow)).not.toContain('tunnel-span');
+  });
+
+  it('accepts a hill five squares wide across its tunnel', () => {
+    const shifted = westLoop().map((p) => ({ ...p, col: p.col + 1 }));
+    const board = makeLayout(shifted, 8, 11);
+    expect(validateLayout(board)).toEqual([]);
+    const wide: Layout = { ...board, hill: { ...westHill(), footprint: { col: 0, row: 5, cols: 5, rows: 4 } } };
+    expect(validateLayout(wide)).toEqual([]);
+  });
+
   it('accepts a layout whose hill key is missing altogether', () => {
     const layout: Partial<Layout> = { ...withHill() };
     delete layout.hill;

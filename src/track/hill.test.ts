@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HILL_CAMERA_MARGIN, HILL_END_FACTOR } from './constants';
+import { ARCH_WALL, ARCH_WIDTH, HILL_CAMERA_MARGIN, HILL_END_FACTOR, MIN_HILL_HEIGHT } from './constants';
 import { hillBounds, hillClearance, hillHeightAt, orderedTunnelSpan, tunnelAxis } from './hill';
 import { circle, WEST_RUN, westHill, westLoop } from './testLayouts';
 import type { Hill, TrackPiece } from './types';
@@ -97,6 +97,24 @@ describe('hillHeightAt', () => {
     expect(hillHeightAt(flat, 'ew', 2, 1.5)).toBeCloseTo(1, 12);
     expect(hillHeightAt(flat, 'ew', 0, 1.5)).toBeCloseTo(HILL_END_FACTOR, 12);
     expect(hillHeightAt(flat, 'ew', 2, 0)).toBeCloseTo(0, 12);
+  });
+
+  /** Offsets across the mouth from the track's centreline, −ARCH_WIDTH/2 … ARCH_WIDTH/2 in steps of 0.01. */
+  const mouth = Array.from({ length: Math.round(ARCH_WIDTH / 0.01) + 1 }, (_, i) => -ARCH_WIDTH / 2 + i * 0.01);
+  const archAt = (s: number): number => ARCH_WALL + Math.sqrt(Math.max(0, (ARCH_WIDTH / 2) ** 2 - s * s));
+
+  it('clears the arch all the way across the mouth for a three-wide hill at the lowest height', () => {
+    const low = westHill({ height: MIN_HILL_HEIGHT });
+    for (const s of mouth) {
+      expect(hillHeightAt(low, 'ns', 1.5 + s, 5)).toBeGreaterThan(archAt(s));
+    }
+  });
+
+  it('does not clear the arch for a one-wide hill at the lowest height', () => {
+    const narrow = westHill({ height: MIN_HILL_HEIGHT, footprint: { col: 1, row: 5, cols: 1, rows: 4 } });
+    const dips = mouth.filter((s) => hillHeightAt(narrow, 'ns', 1.5 + s, 5) <= archAt(s));
+    expect(dips.length).toBeGreaterThan(0);
+    expect(dips.some((s) => Math.abs(Math.abs(s) - 0.2) < 1e-9)).toBe(true);
   });
 });
 

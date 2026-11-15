@@ -30,6 +30,8 @@ export const LAYOUT_VERSION = 1;
 export const MIN_HILL_HEIGHT = 0.8;
 /** The tallest a hill may be. */
 export const MAX_HILL_HEIGHT = 2;
+/** The narrowest a hill may be across its tunnel, in cells: narrower and the mound's outline at a tunnel mouth dips into the arch at MIN_HILL_HEIGHT. */
+export const MIN_HILL_WIDTH_CELLS = 3;
 /** How high a hill stands at its two tunnel ends, as a fraction of its peak. */
 export const HILL_END_FACTOR = 0.7;
 /** How far above a hill's peak the camera is always held. */

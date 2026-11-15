@@ -1,4 +1,4 @@
-import { MAX_HILL_HEIGHT, MIN_HILL_HEIGHT } from './constants';
+import { MAX_HILL_HEIGHT, MIN_HILL_HEIGHT, MIN_HILL_WIDTH_CELLS } from './constants';
 import { orderedTunnelSpan, tunnelAxis } from './hill';
 import { cellKey, headingStep, isPieceKind, isRotation, oppositeHeading, portsOf } from './pieces';
 import { orderRun } from './stations';
@@ -411,6 +411,13 @@ function validateHill(hill: Record<string, unknown>, context: HillContext): Layo
     const across = axis === 'ns' ? footprint.cols : footprint.rows;
     const along = axis === 'ns' ? footprint.rows : footprint.cols;
     const middle = axis === 'ns' ? footprint.col + (across - 1) / 2 : footprint.row + (across - 1) / 2;
+    if (across < MIN_HILL_WIDTH_CELLS) {
+      issues.push({
+        code: 'hill-footprint',
+        id,
+        message: `The hill "${id}" must be at least ${MIN_HILL_WIDTH_CELLS} squares wide across its tunnel so the tunnel mouths fit; it is ${across}.`,
+      });
+    }
     const centred =
       across % 2 === 1 &&
       span.every((p) => inFootprint(p.col, p.row) && (axis === 'ns' ? p.col : p.row) === middle);
