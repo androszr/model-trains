@@ -73,7 +73,8 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `connectivity.ts` (`traceLoops`, `isSingleClosedLoop`), `geometry.ts`
   (centrelines, rails, sleepers, `pointAlong`), `issues.ts`, `path.ts`
   (`buildLoopPath`: the loop as one continuous path, `poseAt(distance)`),
-  `motion.ts` (`advanceDistance`, `LOCOMOTIVE_SPEED`, `MAX_STEP_SECONDS`).
+  `motion.ts` (`advanceDistance`, `LOCOMOTIVE_SPEED`, `MAX_STEP_SECONDS`),
+  `wagons.ts` (wagon placement over the track-path sampler, pure).
   `types.ts` also carries the optional `road` key (`RoadPiece[]`, the track's
   straight/curve grid pieces drawn as road; read as `[]` when absent),
   `connectivity.ts` has `roadRoute` (the road's ids in driving order), and
@@ -88,7 +89,8 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   (plan `plans/2026-11-15-railway-station.md`).
 - `src/render/` + `src/app.ts` — rendering. `src/render/*` builds the
   three.js scene graph (board, road, track, scenery, lights, viewport maths,
-  `locomotive.ts`, the engine and its placement on a pose; `road.ts` draws the
+  `locomotive.ts`, the engine and its placement on a pose; `wagons.ts`, wagon
+  meshes, placed each frame; `road.ts` draws the
   road under the ballast, `sweep.ts` holds the profile sweep the road and track
   share) and
   constructs in plain Node, which is the seam the tests use; only `src/app.ts`

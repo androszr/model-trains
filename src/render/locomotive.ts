@@ -9,6 +9,8 @@ export const LOCOMOTIVE_NAME = 'locomotive';
 // Model dimensions, sized from the gauge and the cell. The model is built
 // nose along local +x, centred on x = 0 and z = 0, wheel bottoms at y = 0.
 const LENGTH = 0.5 * CELL_SIZE;
+/** Buffer to buffer, along the track; the model is centred on its pose, so its rear is half this behind. */
+export const LOCOMOTIVE_LENGTH = LENGTH;
 const FRAME_WIDTH = 1.3 * TRACK_GAUGE;
 const FRAME_HEIGHT = 0.03;
 const WHEEL_RADIUS = 0.2 * TRACK_GAUGE;

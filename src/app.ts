@@ -1,14 +1,17 @@
 import { Color, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createLights } from './render/lights';
-import { findLocomotive, placeLocomotive } from './render/locomotive';
+import { findLocomotive, LOCOMOTIVE_LENGTH, placeLocomotive } from './render/locomotive';
 import { PALETTE } from './render/palette';
+import { RAIL_TOP } from './render/track';
 import { computeViewport, farPlane, fitDistance, nearPlane, panLimit } from './render/viewport';
+import { buildWagons, placeWagons } from './render/wagons';
 import { buildWorld } from './render/world';
 import { boardSize } from './track/geometry';
 import { advanceDistance, LOCOMOTIVE_SPEED } from './track/motion';
 import { buildLoopPath } from './track/path';
 import type { Layout } from './track/types';
+import { wagonPoses } from './track/wagons';
 
 const FOV_DEGREES = 45;
 /** The camera's starting elevation above the table, looking from the south. */
@@ -34,6 +37,10 @@ export function startApp(canvas: HTMLCanvasElement, layout: Layout): () => void 
   const path = buildLoopPath(layout);
   const world = buildWorld(layout);
   const locomotive = findLocomotive(world);
+  // The wagons share the engine's parent, so their board-space poses line up.
+  // No loop means no engine, and then no wagons either.
+  const wagons = buildWagons();
+  if (path && locomotive) world.add(wagons);
   scene.add(world, ...createLights(size));
 
   const camera = new PerspectiveCamera(FOV_DEGREES, 1, 0.05, 200);
@@ -98,6 +105,10 @@ export function startApp(canvas: HTMLCanvasElement, layout: Layout): () => void 
       const elapsed = lastTime === undefined ? 0 : (time - lastTime) / 1000;
       distance = advanceDistance(distance, LOCOMOTIVE_SPEED, elapsed, path.length);
       placeLocomotive(locomotive, path.poseAt(distance));
+      // The engine is placed by its centre; the first coupling hangs off its
+      // rear buffer. `wagonPoses` wraps the distance round the loop itself.
+      const locoRearDistance = distance - LOCOMOTIVE_LENGTH / 2;
+      placeWagons(wagons, wagonPoses(path, locoRearDistance), RAIL_TOP);
     }
     lastTime = time;
     controls.update();
