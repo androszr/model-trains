@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { attachThrottleControls } from './drive/controls';
 import { applyAction, createThrottle, stepThrottle } from './drive/throttle';
 import { createLights } from './render/lights';
-import { findLocomotive, LOCOMOTIVE_LENGTH, LOCOMOTIVE_WHEEL_RADIUS, placeLocomotive } from './render/locomotive';
+import { findLocomotive, LOCOMOTIVE_LENGTH, LOCOMOTIVE_WHEEL_RADIUS, placeLocomotive, placeRods } from './render/locomotive';
 import { PALETTE } from './render/palette';
 import { RAIL_TOP } from './render/track';
 import { closeLimits, computeViewport, farPlane, fitDistance, liftOffset, MAX_POLAR_ANGLE, panLimit, polarLimit } from './render/viewport';
@@ -127,7 +127,8 @@ export function startApp(
   throttleUi.render(throttle);
 
   // Each frame steps the throttle, moves the engine by its speed, turns every
-  // wheel by the distance it rolled and steps the coupling slack, then places
+  // wheel by the distance it rolled (and moves the engine's side rods on its
+  // wheel angle) and steps the coupling slack, then places
   // the wagons on the stretched gaps. The browser suspends the animation loop
   // while the tab is hidden; on the way back `stepThrottle`, `advanceDistance`
   // and `stepSlack` each cap the long gap, so the engine neither lurches to a
@@ -157,6 +158,7 @@ export function startApp(
       slack = nextSlack;
       placeLocomotive(locomotive, path.poseAt(distance));
       spinWheels(locomotive, locoWheelAngle);
+      placeRods(locomotive, locoWheelAngle);
       // The engine is placed by its centre; the first coupling hangs off its
       // rear buffer. `wagonPoses` wraps the distance round the loop itself.
       const locoRearDistance = distance - LOCOMOTIVE_LENGTH / 2;
