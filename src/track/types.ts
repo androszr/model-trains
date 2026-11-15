@@ -29,12 +29,41 @@ export interface SceneryItem {
   row: number;
 }
 
+export type StructureKind = 'station';
+
+/** A station: a platform beside a straight run of track, with its building, shelter and fittings. */
+export interface Station {
+  id: string;
+  kind: 'station';
+  /** Shown nowhere yet — the sign is a blank board; kept so a later card can letter it. */
+  name: string;
+  /** The straight pieces the platform serves, any order; the checker insists they form one line. */
+  pieceIds: string[];
+  /** Which side of those pieces the platform lies on; must be across the run, not along it. */
+  side: Heading;
+}
+
+export type Structure = Station;
+
+/**
+ * A piece of road: the same grid semantics as a `TrackPiece` (a straight or a
+ * quarter curve on one cell, ports on cell-edge midpoints), drawn as road.
+ */
+export type RoadPiece = TrackPiece;
+
 export interface Layout {
   version: 1;
   name: string;
   board: { cols: number; rows: number };
   pieces: TrackPiece[];
   scenery: SceneryItem[];
+  /** Optional and additive: a layout without the key has no structures. */
+  structures?: Structure[];
+  /**
+   * The road, optional: a layout stored before roads existed has no `road`
+   * key, and every reader treats a missing key as `[]`.
+   */
+  road?: RoadPiece[];
 }
 
 /** A point on the board's surface: `x` grows east, `z` grows south. */
@@ -63,7 +92,15 @@ export type IssueCode =
   | 'overlap'
   | 'dangling-port'
   | 'scenery-out-of-bounds'
-  | 'scenery-on-track';
+  | 'scenery-on-track'
+  | 'station-piece'
+  | 'station-run'
+  | 'station-out-of-bounds'
+  | 'station-on-track'
+  | 'road-out-of-bounds'
+  | 'road-overlap'
+  | 'road-on-track'
+  | 'scenery-on-road';
 
 export interface LayoutIssue {
   code: IssueCode;

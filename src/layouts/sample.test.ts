@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { LAYOUT_VERSION } from '../track/constants';
-import { isSingleClosedLoop, traceLoops } from '../track/connectivity';
+import { isSingleClosedLoop, roadRoute, traceLoops } from '../track/connectivity';
 import { pieceCenterline, pieceLength } from '../track/geometry';
+import { stationCells, stationsOf } from '../track/stations';
 import type { Point2, TrackPiece } from '../track/types';
 import { validateLayout } from '../track/validate';
 import { reservedZones, sampleLayout } from './sample';
 
 const byId = new Map<string, TrackPiece>(sampleLayout.pieces.map((p) => [p.id, p]));
 const close = (a: Point2, b: Point2): boolean => Math.hypot(a.x - b.x, a.z - b.z) < 1e-9;
+const key = (c: { col: number; row: number }): string => `${c.col},${c.row}`;
+const road = sampleLayout.road ?? [];
 
 describe('sampleLayout', () => {
   it('passes its own checker', () => {
@@ -67,7 +70,6 @@ describe('sampleLayout', () => {
   });
 
   it('keeps every reserved cell clear of scenery and off the track', () => {
-    const key = (c: { col: number; row: number }): string => `${c.col},${c.row}`;
     const reserved = new Set(Object.values(reservedZones).flatMap((z) => z.clearCells.map(key)));
     const track = new Set(sampleLayout.pieces.map(key));
     expect(reserved.size).toBeGreaterThan(0);
@@ -79,6 +81,52 @@ describe('sampleLayout', () => {
     }
   });
 
+  it('no scenery stands on the track, the road or a reserved cell', () => {
+    const blocked = new Set([
+      ...sampleLayout.pieces.map(key),
+      ...road.map(key),
+      ...Object.values(reservedZones).flatMap((z) => z.clearCells.map(key)),
+    ]);
+    expect(road.length).toBeGreaterThan(0);
+    for (const item of sampleLayout.scenery) {
+      expect(blocked.has(key(item)), item.id).toBe(false);
+    }
+  });
+
+  it('has thirty-five trees and five buildings', () => {
+    expect(sampleLayout.scenery.filter((s) => s.kind === 'tree')).toHaveLength(35);
+    expect(sampleLayout.scenery.filter((s) => s.kind === 'building')).toHaveLength(5);
+    expect(sampleLayout.scenery).toHaveLength(40);
+  });
+
+  it('the road is one open run of 12 pieces from the village to the south edge', () => {
+    const route = roadRoute(sampleLayout);
+    expect(route).toHaveLength(12);
+    expect(route[0]).toBe('r-town-19');
+    expect(route[route.length - 1]).toBe('r-south-13');
+    expect(route).toContain('r-south-8');
+    expect(road).toHaveLength(12);
+    for (const piece of road) {
+      expect(route.filter((id) => id === piece.id), piece.id).toHaveLength(1);
+    }
+    // The south end leaves the board through its S port.
+    const last = road.find((p) => p.id === 'r-south-13');
+    expect(last).toMatchObject({ col: 17, row: sampleLayout.board.rows - 1, kind: 'straight' });
+  });
+
+  it('the road meets the track only at the reserved crossing', () => {
+    const roadCells = new Set(road.map(key));
+    const shared = sampleLayout.pieces.filter((p) => roadCells.has(key(p)));
+    expect(shared.map(key)).toEqual(['17,8']);
+    const [track] = shared;
+    expect(track?.id).toBe(reservedZones.crossing.pieceIds[0]);
+    const over = road.find((p) => key(p) === '17,8');
+    expect(track?.kind).toBe('straight');
+    expect(over?.kind).toBe('straight');
+    expect(track?.rotation).toBe(0);
+    expect(over?.rotation).toBe(1);
+  });
+
   it('holds at least three trees and two buildings, inside and outside the loop', () => {
     const trees = sampleLayout.scenery.filter((s) => s.kind === 'tree');
     const buildings = sampleLayout.scenery.filter((s) => s.kind === 'building');
@@ -88,6 +136,27 @@ describe('sampleLayout', () => {
       (c >= 2 && c <= 21 && r >= 2 && r <= 7) || (c >= 2 && c <= 11 && r >= 8 && r <= 11);
     expect(sampleLayout.scenery.some(inside)).toBe(true);
     expect(sampleLayout.scenery.some((s) => !inside(s))).toBe(true);
+  });
+
+  it('has one station on the reserved north straight', () => {
+    const stations = stationsOf(sampleLayout);
+    expect(stations).toHaveLength(1);
+    const [station] = stations;
+    if (!station) return;
+    expect(station.pieceIds).toEqual([...reservedZones.station.pieceIds]);
+    expect(station.side).toBe('S');
+    const clear = new Set(reservedZones.station.clearCells.map((c) => `${c.col},${c.row}`));
+    const cells = stationCells(sampleLayout, station);
+    expect(cells).toEqual(Array.from({ length: 8 }, (_, i) => ({ col: 8 + i, row: 2 })));
+    for (const cell of cells) expect(clear.has(`${cell.col},${cell.row}`), `${cell.col},${cell.row}`).toBe(true);
+  });
+
+  it("keeps the station's street side free for a road", () => {
+    for (let col = 8; col <= 15; col += 1) {
+      const here = (item: { col: number; row: number }): boolean => item.col === col && item.row === 3;
+      expect(sampleLayout.pieces.some(here), `track at ${col},3`).toBe(false);
+      expect(sampleLayout.scenery.some(here), `scenery at ${col},3`).toBe(false);
+    }
   });
 
   it('carries the current layout version', () => {

@@ -3,7 +3,7 @@
  * scenery position. Origin at the board's north-west corner, `x` grows east
  * with `col`, `z` grows south with `row`; north is −z. No rendering types.
  */
-import { CELL_SIZE, CURVE_RADIUS, CURVE_SEGMENTS, SLEEPER_SPACING, TRACK_GAUGE } from './constants';
+import { CELL_SIZE, CURVE_RADIUS, CURVE_SEGMENTS, ROAD_WIDTH, SLEEPER_SPACING, TRACK_GAUGE, TREE_SCATTER } from './constants';
 import { headingStep, portsOf } from './pieces';
 import type { Heading, Layout, Point2, SleeperPlacement, TrackPiece } from './types';
 
@@ -55,7 +55,7 @@ function curveArc(piece: PieceShape): Arc {
  * The point at fraction `t` (0…1) of the way along a piece from its first
  * port to its second, with the unit tangent in the direction of travel.
  */
-function pointAlong(piece: PieceShape, t: number): { point: Point2; tangent: Point2 } {
+export function pointAlong(piece: PieceShape, t: number): { point: Point2; tangent: Point2 } {
   if (piece.kind === 'straight') {
     const [from, to] = portsOf(piece);
     const a = portPoint(piece.col, piece.row, from);
@@ -111,6 +111,37 @@ export function railLines(piece: PieceShape): [Point2[], Point2[]] {
 }
 
 /**
+ * A road piece's centreline, first port to second — the line a car follows.
+ * Same points as `pieceCenterline`, since a road piece shares the track's grid
+ * semantics.
+ */
+export function roadCenterline(piece: PieceShape): Point2[] {
+  return offsetCenterline(piece, 0);
+}
+
+/**
+ * The two edges of a road strip `width` wide, left then right of the direction
+ * of travel — what the renderer sweeps for the road surface and its markings.
+ */
+export function roadEdges(piece: PieceShape, width = ROAD_WIDTH): [Point2[], Point2[]] {
+  return [offsetCenterline(piece, width / 2), offsetCenterline(piece, -width / 2)];
+}
+
+/**
+ * A point inside cell (`col`, `row`): the cell centre shifted by up to
+ * `TREE_SCATTER / 2` of a cell on each axis. `u` and `v` in [0, 1) pick the
+ * offset (0.5 is the centre); callers pass hash fractions so the scatter is
+ * deterministic.
+ */
+export function scatterInCell(col: number, row: number, u: number, v: number): Point2 {
+  const centre = cellCenter(col, row);
+  return {
+    x: centre.x + (u - 0.5) * TREE_SCATTER * CELL_SIZE,
+    z: centre.z + (v - 0.5) * TREE_SCATTER * CELL_SIZE,
+  };
+}
+
+/**
  * Sleepers evenly spaced along the centreline, `Math.round(length /
  * SLEEPER_SPACING)` of them, inset half a spacing from each end so two
  * neighbouring pieces never stack a sleeper on their joint.
@@ -125,4 +156,56 @@ export function sleeperPlacements(piece: PieceShape): SleeperPlacement[] {
     placements.push({ x: point.x, z: point.z, angle: Math.atan2(-tangent.x, -tangent.z) });
   }
   return placements;
+}
+
+/**
+ * `+1` when `side` lies to the left of the piece's direction of travel (first
+ * port to second), `-1` otherwise — the sign `offsetCenterline` needs to put
+ * a line on that side. Left is `(tangent.z, −tangent.x)`, as there.
+ */
+export function sideSign(piece: PieceShape, side: Heading): 1 | -1 {
+  const [from, to] = portsOf(piece);
+  const a = portPoint(piece.col, piece.row, from);
+  const b = portPoint(piece.col, piece.row, to);
+  const tangent = { x: b.x - a.x, z: b.z - a.z };
+  const left = { x: tangent.z, z: -tangent.x };
+  const step = headingStep(side);
+  return left.x * step.dcol + left.z * step.drow > 0 ? 1 : -1;
+}
+
+/**
+ * The rectangle beside a straight run between the lines `near` and `far`
+ * from its centreline on the `side` side. `angle` is the rotation about +y
+ * that lays a box's +x along the run and turns its +z towards `side`, away
+ * from the track: 0 for a run with the platform to the south, π/2 to the east.
+ */
+export function platformFootprint(
+  run: PieceShape[],
+  side: Heading,
+  near: number,
+  far: number,
+): { centre: Point2; length: number; width: number; angle: number } {
+  const ends: Point2[] = [];
+  let length = 0;
+  for (const piece of run) {
+    const sign = sideSign(piece, side);
+    const inner = offsetCenterline(piece, sign * near);
+    const outer = offsetCenterline(piece, sign * far);
+    for (const line of [inner, outer]) {
+      const first = line[0];
+      const last = line[line.length - 1];
+      if (first && last) ends.push(first, last);
+    }
+    length += pieceLength(piece);
+  }
+  // Every piece contributes both ends of both lines, so their mean is the rectangle's centre.
+  const count = Math.max(1, ends.length);
+  const centre = {
+    x: ends.reduce((sum, p) => sum + p.x, 0) / count,
+    z: ends.reduce((sum, p) => sum + p.z, 0) / count,
+  };
+  const away = headingStep(side);
+  // Rotating +z about +y by `angle` gives (sin angle, cos angle); make it point away.
+  const angle = Math.atan2(away.dcol, away.drow);
+  return { centre, length, width: far - near, angle };
 }

@@ -1,8 +1,15 @@
-import { Box3, DirectionalLight, InstancedMesh, Mesh, type Object3D, OrthographicCamera, Vector3 } from 'three';
+import { Box3, DirectionalLight, InstancedMesh, Mesh, type Object3D, OrthographicCamera, Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { sampleLayout } from '../layouts/sample';
 import { boardSize, cellCenter, sleeperPlacements } from '../track/geometry';
+import { buildLoopPath } from '../track/path';
+import { circle, makeLayout } from '../track/testLayouts';
+import type { Layout } from '../track/types';
+import { validateLayout } from '../track/validate';
 import { createLights } from './lights';
+import { findLocomotive, LOCOMOTIVE_NAME } from './locomotive';
+import { buildRoad } from './road';
+import { RAIL_TOP } from './track';
 import { buildWorld } from './world';
 
 const size = boardSize(sampleLayout);
@@ -20,10 +27,88 @@ function built() {
 }
 
 describe('buildWorld', () => {
-  it('holds the board, the track and the scenery', () => {
+  it('holds the board, the road, the track, the scenery, the stations and the locomotive', () => {
     const world = built();
     expect(world.name).toBe('world');
-    expect(world.children.map((c) => c.name)).toEqual(['board', 'track', 'scenery']);
+    expect(world.children.map((c) => c.name)).toEqual(['board', 'road', 'track', 'scenery', 'stations', 'locomotive']);
+  });
+
+  it('draws the road as two strips below the track surface', () => {
+    const road = find(built(), 'road');
+    expect(road.children.map((c) => c.name)).toEqual(['asphalt', 'road-line']);
+    for (const strip of road.children) {
+      const mesh = strip as Mesh;
+      expect(mesh.geometry.getAttribute('position').count).toBeGreaterThan(0);
+      expect(mesh.castShadow).toBe(false);
+      expect(mesh.receiveShadow).toBe(true);
+    }
+    const box = new Box3().setFromObject(find(road, 'asphalt'));
+    expect(box.min.y).toBeGreaterThanOrEqual(0);
+    expect(box.max.y).toBeLessThanOrEqual(0.02);
+    expect(box.min.x).toBeGreaterThanOrEqual(-size.width / 2);
+    expect(box.max.x).toBeLessThanOrEqual(size.width / 2);
+    expect(box.min.z).toBeGreaterThanOrEqual(-size.depth / 2);
+    expect(box.max.z).toBeLessThanOrEqual(size.depth / 2 + 1e-9);
+    const line = new Box3().setFromObject(find(road, 'road-line'));
+    expect(line.max.y).toBeLessThanOrEqual(0.02);
+  });
+
+  it('draws an empty road group for a layout without a road', () => {
+    const withoutRoad = { ...sampleLayout };
+    delete withoutRoad.road;
+    const world = buildWorld(withoutRoad);
+    const road = find(world, 'road');
+    expect(road.children).toHaveLength(0);
+  });
+
+  it('draws an empty road group, without throwing, for a road that is not a list', () => {
+    for (const junk of ['nope', 42, { r: 1 }, null]) {
+      const layout = { ...sampleLayout, road: junk } as unknown as Layout;
+      expect(() => buildRoad(layout)).not.toThrow();
+      const road = buildRoad(layout);
+      expect(road.name).toBe('road');
+      expect(road.children).toHaveLength(0);
+    }
+  });
+
+  it('stands the locomotive at the start of the path, on the rails', () => {
+    const path = buildLoopPath(sampleLayout);
+    if (!path) throw new Error('the sample layout has a loop');
+    const start = path.poseAt(0);
+    const loco = findLocomotive(built());
+    if (!loco) throw new Error('no locomotive');
+    const position = loco.getWorldPosition(new Vector3());
+    expect(position.x).toBeCloseTo(start.point.x - size.width / 2, 9);
+    expect(position.z).toBeCloseTo(start.point.z - size.depth / 2, 9);
+    expect(position.y).toBeCloseTo(RAIL_TOP, 9);
+    const nose = new Vector3(1, 0, 0).applyQuaternion(loco.getWorldQuaternion(new Quaternion()));
+    expect(nose.x).toBeCloseTo(start.tangent.x, 9);
+    expect(nose.y).toBeCloseTo(0, 9);
+    expect(nose.z).toBeCloseTo(start.tangent.z, 9);
+  });
+
+  it('finds the engine, not a scenery item that happens to be named locomotive', () => {
+    const layout = makeLayout(circle(0, 0), 4, 4, [{ id: LOCOMOTIVE_NAME, kind: 'tree', col: 3, row: 3 }]);
+    expect(validateLayout(layout)).toEqual([]);
+    const world = buildWorld(layout);
+    const loco = findLocomotive(world);
+    expect(loco).not.toBeNull();
+    expect(loco?.parent).toBe(world);
+    expect(loco?.children.map((c) => c.name)).toContain('boiler');
+  });
+
+  it('builds no locomotive for a layout with no loop', () => {
+    const open = makeLayout(
+      [0, 1, 2].map((col) => ({ id: `s-${col}`, kind: 'straight' as const, col, row: 0, rotation: 0 as const })),
+    );
+    const world = buildWorld(open);
+    expect(world.children.map((c) => c.name)).toEqual(['board', 'road', 'track', 'scenery', 'stations']);
+    expect(findLocomotive(world)).toBeNull();
+  });
+
+  it('builds an empty stations group for a layout without structures', () => {
+    const world = buildWorld({ ...sampleLayout, structures: undefined });
+    expect(find(world, 'stations').children).toHaveLength(0);
   });
 
   it('centres the board on the world origin', () => {
@@ -54,15 +139,39 @@ describe('buildWorld', () => {
     expect(box.min.y).toBeGreaterThan(0);
   });
 
-  it('gives every scenery item one child, named by id, on its cell centre', () => {
+  it('puts buildings on their cell centre and trees inside their cell', () => {
     const scenery = find(built(), 'scenery');
     expect(scenery.children.map((c) => c.name)).toEqual(sampleLayout.scenery.map((s) => s.id));
     for (const item of sampleLayout.scenery) {
       const position = find(scenery, item.id).getWorldPosition(new Vector3());
       const centre = cellCenter(item.col, item.row);
-      expect(position.x).toBeCloseTo(centre.x - size.width / 2, 9);
-      expect(position.z).toBeCloseTo(centre.z - size.depth / 2, 9);
+      const dx = position.x - (centre.x - size.width / 2);
+      const dz = position.z - (centre.z - size.depth / 2);
       expect(position.y).toBeCloseTo(0, 9);
+      if (item.kind === 'building') {
+        expect(dx).toBeCloseTo(0, 9);
+        expect(dz).toBeCloseTo(0, 9);
+      } else {
+        expect(Math.abs(dx), item.id).toBeLessThanOrEqual(0.3);
+        expect(Math.abs(dz), item.id).toBeLessThanOrEqual(0.3);
+      }
+    }
+  });
+
+  it('grows trees in all three shapes', () => {
+    const scenery = find(built(), 'scenery');
+    const counts = new Map<string, number>();
+    for (const item of sampleLayout.scenery.filter((s) => s.kind === 'tree')) {
+      for (const part of find(scenery, item.id).children) {
+        if (part.name.startsWith('crown-') && part.name !== 'crown-pine-top') {
+          counts.set(part.name, (counts.get(part.name) ?? 0) + 1);
+        }
+      }
+    }
+    expect(new Set(counts.keys())).toEqual(new Set(['crown-conifer', 'crown-broadleaf', 'crown-pine']));
+    // A visible mix, not one odd tree: each shape on at least 8 of the 35.
+    for (const name of ['crown-conifer', 'crown-broadleaf', 'crown-pine']) {
+      expect(counts.get(name) ?? 0, name).toBeGreaterThanOrEqual(8);
     }
   });
 
@@ -103,5 +212,22 @@ describe('createLights', () => {
     expect(camera.right - camera.left).toBeGreaterThanOrEqual(2 * halfDiagonal);
     expect(camera.top - camera.bottom).toBeGreaterThanOrEqual(2 * halfDiagonal);
     expect(camera.far).toBeGreaterThan(sun?.position.length() ?? Infinity);
+  });
+
+  it('gives the shipped map one continuous path round its whole loop', () => {
+    const path = buildLoopPath(sampleLayout);
+    expect(path).not.toBeNull();
+    if (!path) return;
+    expect(path.pieceIds.length).toBe(sampleLayout.pieces.length);
+    const step = 0.01;
+    let prev = path.poseAt(0);
+    for (let d = step; d <= path.length; d += step) {
+      const pose = path.poseAt(d);
+      const gap = Math.hypot(pose.point.x - prev.point.x, pose.point.z - prev.point.z);
+      expect(gap).toBeLessThanOrEqual(step + 1e-9);
+      expect(gap).toBeGreaterThan(0.98 * step);
+      expect(pose.tangent.x * prev.tangent.x + pose.tangent.z * prev.tangent.z).toBeGreaterThan(0.99);
+      prev = pose;
+    }
   });
 });
