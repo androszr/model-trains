@@ -3,17 +3,20 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { attachThrottleControls } from './drive/controls';
 import { applyAction, createThrottle, stepThrottle } from './drive/throttle';
 import { createLights } from './render/lights';
-import { findLocomotive, LOCOMOTIVE_LENGTH, placeLocomotive } from './render/locomotive';
+import { findLocomotive, LOCOMOTIVE_LENGTH, LOCOMOTIVE_WHEEL_RADIUS, placeLocomotive } from './render/locomotive';
 import { PALETTE } from './render/palette';
 import { RAIL_TOP } from './render/track';
 import { computeViewport, farPlane, fitDistance, nearPlane, panLimit } from './render/viewport';
-import { buildWagons, placeWagons } from './render/wagons';
+import { buildWagons, placeWagons, WAGON_WHEEL_RADIUS } from './render/wagons';
+import { spinWheels } from './render/wheels';
 import { buildWorld } from './render/world';
 import { boardSize } from './track/geometry';
-import { advanceDistance } from './track/motion';
+import { advanceDistance, signedStep } from './track/motion';
 import { buildLoopPath } from './track/path';
+import { createSlack, stepSlack, wagonSteps } from './track/slack';
 import type { Layout } from './track/types';
-import { wagonPoses } from './track/wagons';
+import { WAGON_COUNT, wagonPoses } from './track/wagons';
+import { advanceWheelAngle } from './track/wheels';
 
 const FOV_DEGREES = 45;
 /** The camera's starting elevation above the table, looking from the south. */
@@ -112,23 +115,42 @@ export function startApp(
   });
   throttleUi.render(throttle);
 
-  // The browser suspends the animation loop while the tab is hidden; on the
-  // way back `stepThrottle` and `advanceDistance` each cap the long gap, so
-  // the engine neither lurches to a new speed nor jumps round the loop.
+  // Each frame steps the throttle, moves the engine by its speed, turns every
+  // wheel by the distance it rolled and steps the coupling slack, then places
+  // the wagons on the stretched gaps. The browser suspends the animation loop
+  // while the tab is hidden; on the way back `stepThrottle`, `advanceDistance`
+  // and `stepSlack` each cap the long gap, so the engine neither lurches to a
+  // new speed nor jumps round the loop.
   const timer = new Timer();
   let distance = 0;
+  let locoWheelAngle = 0;
+  // One angle per wagon: while a coupling stretches, the wagons behind it roll
+  // less than the engine, and their wheels turn only by what they rolled.
+  let wagonWheelAngles = new Array<number>(WAGON_COUNT).fill(0);
+  let slack = createSlack();
   renderer.setAnimationLoop((time) => {
     // three.js hands the frame time in milliseconds; the timer turns it into
     // seconds since the previous frame.
     const dt = timer.update(time).getDelta();
     throttle = stepThrottle(throttle, dt);
     if (path && locomotive) {
+      const previous = distance;
       distance = advanceDistance(distance, throttle.speed, dt, path.length);
+      // The distance wraps once a lap; the signed step is what was really moved.
+      const step = signedStep(previous, distance, path.length);
+      locoWheelAngle = advanceWheelAngle(locoWheelAngle, step, LOCOMOTIVE_WHEEL_RADIUS);
+      // Uncapped on purpose: `stepSlack` caps it as `advanceDistance` does.
+      const nextSlack = stepSlack(slack, step, dt);
+      const rolled = wagonSteps(step, slack.extraGaps, nextSlack.extraGaps);
+      wagonWheelAngles = rolled.map((moved, k) => advanceWheelAngle(wagonWheelAngles[k] ?? 0, moved, WAGON_WHEEL_RADIUS));
+      slack = nextSlack;
       placeLocomotive(locomotive, path.poseAt(distance));
+      spinWheels(locomotive, locoWheelAngle);
       // The engine is placed by its centre; the first coupling hangs off its
       // rear buffer. `wagonPoses` wraps the distance round the loop itself.
       const locoRearDistance = distance - LOCOMOTIVE_LENGTH / 2;
-      placeWagons(wagons, wagonPoses(path, locoRearDistance), RAIL_TOP);
+      placeWagons(wagons, wagonPoses(path, locoRearDistance, WAGON_COUNT, slack.extraGaps), RAIL_TOP);
+      wagons.children.forEach((wagon, k) => spinWheels(wagon, wagonWheelAngles[k] ?? 0));
     }
     throttleUi.render(throttle);
     controls.update();

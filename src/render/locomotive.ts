@@ -3,6 +3,7 @@ import { CELL_SIZE, TRACK_GAUGE } from '../track/constants';
 import type { Pose } from '../track/path';
 import { PALETTE } from './palette';
 import { RAIL_TOP } from './track';
+import { addWheelMark } from './wheels';
 
 export const LOCOMOTIVE_NAME = 'locomotive';
 
@@ -14,6 +15,8 @@ export const LOCOMOTIVE_LENGTH = LENGTH;
 const FRAME_WIDTH = 1.3 * TRACK_GAUGE;
 const FRAME_HEIGHT = 0.03;
 const WHEEL_RADIUS = 0.2 * TRACK_GAUGE;
+/** The engine's wheel radius; the wheels turn by distance over this. */
+export const LOCOMOTIVE_WHEEL_RADIUS = WHEEL_RADIUS;
 const WHEEL_WIDTH = 0.03;
 const FRAME_BOTTOM = WHEEL_RADIUS + 0.01;
 const FRAME_TOP = FRAME_BOTTOM + FRAME_HEIGHT;
@@ -40,7 +43,7 @@ function part(name: string, geometry: BoxGeometry | CylinderGeometry, material: 
 
 /**
  * One simple engine: frame, boiler, cab, chimney with a brass cap, a dome and
- * six wheels. One fixed model — no hashed variation, nothing random.
+ * six wheels, each with a brass mark. One fixed model — no hashed variation, nothing random.
  */
 export function buildLocomotive(): Group {
   const body = new MeshStandardMaterial({ color: PALETTE.locoBody, roughness: 0.6 });
@@ -80,6 +83,7 @@ export function buildLocomotive(): Group {
       const wheel = part(`wheel-${n}`, new CylinderGeometry(WHEEL_RADIUS, WHEEL_RADIUS, WHEEL_WIDTH, 16), wheelMetal);
       wheel.rotation.x = Math.PI / 2;
       wheel.position.set(x, WHEEL_RADIUS, (side * TRACK_GAUGE) / 2);
+      addWheelMark(wheel, WHEEL_RADIUS, WHEEL_WIDTH, brass);
       loco.add(wheel);
       n += 1;
     }

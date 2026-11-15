@@ -97,6 +97,7 @@ export type IssueCode =
   | 'station-run'
   | 'station-out-of-bounds'
   | 'station-on-track'
+  | 'station-on-scenery'
   | 'road-out-of-bounds'
   | 'road-overlap'
   | 'road-on-track'

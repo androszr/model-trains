@@ -28,4 +28,5 @@ export const PALETTE = {
   locoBrass: 0xc9a14a,
   wagonBody: 0x7a3b2e,
   wheelIron: 0x3a3a3a,
+  wheelMark: 0xd0d0d4,
 } as const;

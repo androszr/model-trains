@@ -28,3 +28,19 @@ export function advanceDistance(distance: number, speed: number, elapsedSeconds:
   // Floating point can land exactly on loopLength for a tiny negative input.
   return wrapped >= loopLength ? 0 : wrapped;
 }
+
+/**
+ * The shortest signed distance from `previous` to `current` on a loop of
+ * `loopLength`, in `(−loopLength/2, loopLength/2]`. The wrapped `distance`
+ * from `advanceDistance` moves at most `LOCOMOTIVE_SPEED × MAX_STEP_SECONDS`
+ * per frame, far less than half a lap, so the shortest way round is the way
+ * it went. A loop of no length or a non-finite distance gives 0.
+ */
+export function signedStep(previous: number, current: number, loopLength: number): number {
+  if (!(loopLength > 0) || !Number.isFinite(loopLength)) return 0;
+  if (!Number.isFinite(previous) || !Number.isFinite(current)) return 0;
+  let d = current - previous;
+  d = ((d % loopLength) + loopLength) % loopLength;
+  if (d > loopLength / 2) d -= loopLength;
+  return d;
+}

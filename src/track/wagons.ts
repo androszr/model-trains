@@ -46,14 +46,23 @@ export interface WagonPose {
 
 /**
  * The poses of `count` wagons trailing a locomotive whose rear buffer is
- * `locoRearDistance` along `path`. A pure function of that distance: stop,
- * speed changes and reverse need nothing extra.
+ * `locoRearDistance` along `path`. Coupling `k` (coupling 0 is engine → first
+ * wagon) is `COUPLING_GAP + extraGaps[k]` long, a missing entry counting as 0,
+ * so wagon `k`'s front is `locoRearDistance − Σ_{j≤k} gap_j − k · WAGON_LENGTH`.
+ * With no `extraGaps` that is `locoRearDistance − COUPLING_GAP − k · WAGON_PITCH`.
+ * A pure function of its inputs: stop, speed changes and reverse need nothing extra.
  */
-export function wagonPoses(path: PathSampler, locoRearDistance: number, count = WAGON_COUNT): WagonPose[] {
+export function wagonPoses(
+  path: PathSampler,
+  locoRearDistance: number,
+  count = WAGON_COUNT,
+  extraGaps: readonly number[] = [],
+): WagonPose[] {
   const poses: WagonPose[] = [];
   const overhang = (WAGON_LENGTH - BOGIE_SPAN) / 2;
+  let front = locoRearDistance;
   for (let k = 0; k < count; k += 1) {
-    const front = locoRearDistance - COUPLING_GAP - k * WAGON_PITCH;
+    front -= COUPLING_GAP + (extraGaps[k] ?? 0);
     const frontAt = front - overhang;
     const rearAt = frontAt - BOGIE_SPAN;
     const frontBogie = path.poseAt(wrapDistance(frontAt, path.length)).point;
@@ -64,6 +73,7 @@ export function wagonPoses(path: PathSampler, locoRearDistance: number, count = 
       frontBogie: { x: frontBogie.x, z: frontBogie.z },
       rearBogie: { x: rearBogie.x, z: rearBogie.z },
     });
+    front -= WAGON_LENGTH;
   }
   return poses;
 }
