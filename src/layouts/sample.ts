@@ -1,37 +1,96 @@
 import { LAYOUT_VERSION } from '../track/constants';
 import type { Layout, TrackPiece } from '../track/types';
 
-const topAndBottom: TrackPiece[] = [2, 3, 4, 5].flatMap((col): TrackPiece[] => [
-  { id: `s-top-${col}`, kind: 'straight', col, row: 1, rotation: 0 },
-  { id: `s-bottom-${col}`, kind: 'straight', col, row: 4, rotation: 0 },
-]);
+/** A cell on the board, by column and row. */
+export interface Cell {
+  col: number;
+  row: number;
+}
 
-const sides: TrackPiece[] = [2, 3].flatMap((row): TrackPiece[] => [
-  { id: `s-west-${row}`, kind: 'straight', col: 1, row, rotation: 1 },
-  { id: `s-east-${row}`, kind: 'straight', col: 6, row, rotation: 1 },
-]);
+/** The whole numbers from `from` to `to`, both included. */
+function range(from: number, to: number): number[] {
+  return Array.from({ length: to - from + 1 }, (_, i) => from + i);
+}
 
-/** The first map: an 8 × 6 board carrying one 16-piece rounded rectangle. */
+/** West–east straights along `row`, one per column, ids `<prefix>-<col>`. */
+function straightsAlongRow(row: number, cols: number[], prefix: string): TrackPiece[] {
+  return cols.map((col): TrackPiece => ({ id: `${prefix}-${col}`, kind: 'straight', col, row, rotation: 0 }));
+}
+
+/** North–south straights along `col`, one per row, ids `<prefix>-<row>`. */
+function straightsAlongCol(col: number, rows: number[], prefix: string): TrackPiece[] {
+  return rows.map((row): TrackPiece => ({ id: `${prefix}-${row}`, kind: 'straight', col, row, rotation: 1 }));
+}
+
+/** Every cell in the rectangle `cols` × `rows`. */
+function cells(cols: number[], rows: number[]): Cell[] {
+  return cols.flatMap((col) => rows.map((row): Cell => ({ col, row })));
+}
+
+/**
+ * The map: a 24 × 14 board carrying one 64-piece bent loop — round the edge
+ * with a one-cell margin, and a dog-leg in its south side that leaves an open
+ * bay of grass in the south-east (cols 13..21, rows 9..13).
+ */
 export const sampleLayout: Layout = {
   version: LAYOUT_VERSION,
-  name: 'Sample oval',
-  board: { cols: 8, rows: 6 },
+  name: 'Bent loop',
+  board: { cols: 24, rows: 14 },
   pieces: [
     { id: 'c-nw', kind: 'curve', col: 1, row: 1, rotation: 1 },
-    { id: 'c-ne', kind: 'curve', col: 6, row: 1, rotation: 2 },
-    { id: 'c-se', kind: 'curve', col: 6, row: 4, rotation: 3 },
-    { id: 'c-sw', kind: 'curve', col: 1, row: 4, rotation: 0 },
-    ...topAndBottom,
-    ...sides,
+    ...straightsAlongRow(1, range(2, 21), 's-north'),
+    { id: 'c-ne', kind: 'curve', col: 22, row: 1, rotation: 2 },
+    ...straightsAlongCol(22, range(2, 7), 's-east'),
+    { id: 'c-se', kind: 'curve', col: 22, row: 8, rotation: 3 },
+    ...straightsAlongRow(8, range(13, 21), 's-southeast'),
+    // The dog-leg's north bend turns the other way from every other corner.
+    { id: 'c-jog-n', kind: 'curve', col: 12, row: 8, rotation: 1 },
+    ...straightsAlongCol(12, range(9, 11), 's-jog'),
+    { id: 'c-jog-s', kind: 'curve', col: 12, row: 12, rotation: 3 },
+    ...straightsAlongRow(12, range(2, 11), 's-southwest'),
+    { id: 'c-sw', kind: 'curve', col: 1, row: 12, rotation: 0 },
+    ...straightsAlongCol(1, range(2, 11), 's-west'),
   ],
   scenery: [
     { id: 'tree-1', kind: 'tree', col: 0, row: 0 },
-    { id: 'tree-2', kind: 'tree', col: 7, row: 2 },
-    { id: 'tree-3', kind: 'tree', col: 2, row: 2 },
-    { id: 'tree-4', kind: 'tree', col: 5, row: 3 },
-    { id: 'tree-5', kind: 'tree', col: 3, row: 5 },
-    { id: 'building-1', kind: 'building', col: 3, row: 2 },
-    { id: 'building-2', kind: 'building', col: 4, row: 3 },
-    { id: 'building-3', kind: 'building', col: 6, row: 0 },
+    { id: 'tree-2', kind: 'tree', col: 23, row: 6 },
+    { id: 'tree-3', kind: 'tree', col: 4, row: 4 },
+    { id: 'tree-4', kind: 'tree', col: 19, row: 10 },
+    { id: 'tree-5', kind: 'tree', col: 6, row: 13 },
+    { id: 'building-1', kind: 'building', col: 5, row: 9 },
+    { id: 'building-2', kind: 'building', col: 20, row: 4 },
+    { id: 'building-3', kind: 'building', col: 14, row: 11 },
   ],
+};
+
+/** A stretch of the loop set aside for a later card, and the cells kept clear of scenery for it. */
+export interface ReservedZone {
+  pieceIds: readonly string[];
+  clearCells: readonly Cell[];
+}
+
+/**
+ * Stretches of `sampleLayout` reserved for the follow-up cards — "Add a
+ * railway station" (`station`), "Add a tunnel through a hill" (`tunnel`),
+ * "Add a level crossing with cars driving across" and "Add a road and more
+ * trees" (`crossing`). Kept beside the layout, not inside it, so the stored
+ * `Layout` shape does not grow. No scenery stands on a `clearCells` cell.
+ */
+export const reservedZones: Readonly<Record<'station' | 'tunnel' | 'crossing', ReservedZone>> = {
+  station: {
+    // 's-north-8' … 's-north-15': the platform runs south of them, a strip is kept north.
+    pieceIds: straightsAlongRow(1, range(8, 15), 's-north').map((p) => p.id),
+    clearCells: [...cells(range(8, 15), [0]), ...cells(range(8, 15), [2])],
+  },
+  tunnel: {
+    // 's-west-5' … 's-west-8': the hill's footprint straddles them; the
+    // track's own cells (col 1) are not scenery cells, so they are left out.
+    pieceIds: straightsAlongCol(1, range(5, 8), 's-west').map((p) => p.id),
+    clearCells: cells(range(0, 2), range(4, 9)).filter((c) => c.col !== 1),
+  },
+  crossing: {
+    // 's-southeast-17' runs west–east, so a north–south road crosses it at right angles.
+    pieceIds: ['s-southeast-17'],
+    clearCells: cells([17], range(3, 13)).filter((c) => c.row !== 8),
+  },
 };

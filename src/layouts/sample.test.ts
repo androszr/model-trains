@@ -4,7 +4,7 @@ import { isSingleClosedLoop, traceLoops } from '../track/connectivity';
 import { pieceCenterline, pieceLength } from '../track/geometry';
 import type { Point2, TrackPiece } from '../track/types';
 import { validateLayout } from '../track/validate';
-import { sampleLayout } from './sample';
+import { reservedZones, sampleLayout } from './sample';
 
 const byId = new Map<string, TrackPiece>(sampleLayout.pieces.map((p) => [p.id, p]));
 const close = (a: Point2, b: Point2): boolean => Math.hypot(a.x - b.x, a.z - b.z) < 1e-9;
@@ -14,12 +14,21 @@ describe('sampleLayout', () => {
     expect(validateLayout(sampleLayout)).toEqual([]);
   });
 
-  it('is exactly one closed loop of 16 pieces', () => {
+  it('is a 24 × 14 board', () => {
+    expect(sampleLayout.board).toEqual({ cols: 24, rows: 14 });
+  });
+
+  it('is exactly one closed loop of 64 pieces', () => {
     expect(isSingleClosedLoop(sampleLayout)).toBe(true);
     const loops = traceLoops(sampleLayout);
     expect(loops).toHaveLength(1);
-    expect(loops[0]).toHaveLength(16);
-    expect(new Set(loops[0]).size).toBe(16);
+    expect(loops[0]).toHaveLength(64);
+    expect(new Set(loops[0]).size).toBe(64);
+  });
+
+  it('is a bent loop: six curves, one of them turning the other way', () => {
+    expect(sampleLayout.pieces.filter((p) => p.kind === 'curve')).toHaveLength(6);
+    expect(byId.get('c-jog-n')).toEqual({ id: 'c-jog-n', kind: 'curve', col: 12, row: 8, rotation: 1 });
   });
 
   it('has no gap at any joint when walked in travel order', () => {
@@ -39,9 +48,35 @@ describe('sampleLayout', () => {
     });
   });
 
-  it('is 12 + π cells long', () => {
+  // 58 straights of 1 cell and six quarter circles of radius 1/2 (π/4 each).
+  it('is 58 + 3π/2 cells long', () => {
     const total = sampleLayout.pieces.reduce((sum, p) => sum + pieceLength(p), 0);
-    expect(total).toBeCloseTo(12 + Math.PI, 9);
+    expect(total).toBeCloseTo(58 + (3 * Math.PI) / 2, 9);
+  });
+
+  it('has every reserved piece, each a straight, and room for a station', () => {
+    for (const zone of Object.values(reservedZones)) {
+      expect(zone.pieceIds.length).toBeGreaterThan(0);
+      for (const id of zone.pieceIds) {
+        expect(byId.get(id)?.kind, id).toBe('straight');
+      }
+    }
+    expect(reservedZones.station.pieceIds.length).toBeGreaterThanOrEqual(6);
+    expect(reservedZones.crossing.pieceIds).toEqual(['s-southeast-17']);
+    expect(byId.get('s-southeast-17')?.rotation).toBe(0);
+  });
+
+  it('keeps every reserved cell clear of scenery and off the track', () => {
+    const key = (c: { col: number; row: number }): string => `${c.col},${c.row}`;
+    const reserved = new Set(Object.values(reservedZones).flatMap((z) => z.clearCells.map(key)));
+    const track = new Set(sampleLayout.pieces.map(key));
+    expect(reserved.size).toBeGreaterThan(0);
+    for (const item of sampleLayout.scenery) {
+      expect(reserved.has(key(item)), item.id).toBe(false);
+    }
+    for (const cell of reserved) {
+      expect(track.has(cell), cell).toBe(false);
+    }
   });
 
   it('holds at least three trees and two buildings, inside and outside the loop', () => {
@@ -49,7 +84,8 @@ describe('sampleLayout', () => {
     const buildings = sampleLayout.scenery.filter((s) => s.kind === 'building');
     expect(trees.length).toBeGreaterThanOrEqual(3);
     expect(buildings.length).toBeGreaterThanOrEqual(2);
-    const inside = (s: { col: number; row: number }): boolean => s.col >= 2 && s.col <= 5 && s.row >= 2 && s.row <= 3;
+    const inside = ({ col: c, row: r }: { col: number; row: number }): boolean =>
+      (c >= 2 && c <= 21 && r >= 2 && r <= 7) || (c >= 2 && c <= 11 && r >= 8 && r <= 11);
     expect(sampleLayout.scenery.some(inside)).toBe(true);
     expect(sampleLayout.scenery.some((s) => !inside(s))).toBe(true);
   });

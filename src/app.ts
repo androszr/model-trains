@@ -2,7 +2,7 @@ import { Color, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer }
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createLights } from './render/lights';
 import { PALETTE } from './render/palette';
-import { computeViewport, fitDistance, panLimit } from './render/viewport';
+import { computeViewport, farPlane, fitDistance, nearPlane, panLimit } from './render/viewport';
 import { buildWorld } from './render/world';
 import { boardSize } from './track/geometry';
 import type { Layout } from './track/types';
@@ -52,12 +52,17 @@ export function startApp(canvas: HTMLCanvasElement, layout: Layout): () => void 
     const view = computeViewport(window.innerWidth, window.innerHeight, window.devicePixelRatio);
     renderer.setPixelRatio(view.pixelRatio);
     renderer.setSize(view.width, view.height, false);
-    camera.aspect = view.aspect;
-    camera.updateProjectionMatrix();
 
     const fit = fitDistance(size.width, size.depth, FOV_DEGREES, view.aspect) * FRAME_PADDING;
     controls.minDistance = Math.max(0.6, boardRadius * 0.25);
     controls.maxDistance = fit * 2;
+    camera.aspect = view.aspect;
+    // Both clips follow the board: full zoom-out never cuts its far edge, and
+    // the near clip is pushed out as far as the closest zoom allows so the
+    // depth buffer can still separate the thin layers of the table far away.
+    camera.near = nearPlane(controls.minDistance);
+    camera.far = farPlane(controls.maxDistance, boardRadius);
+    camera.updateProjectionMatrix();
     const offset = camera.position.clone().sub(controls.target);
     if (framed === 0 || offset.lengthSq() === 0) {
       // First frame: from the south and above, the whole board in view.

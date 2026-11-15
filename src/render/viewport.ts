@@ -39,3 +39,26 @@ export function fitDistance(width: number, depth: number, fovDegrees: number, as
 export function panLimit(width: number, depth: number): number {
   return Math.max(0, Math.min(width, depth) / 2);
 }
+
+/**
+ * The far clip distance for a camera that may stand up to `maxDistance` from
+ * its orbit target, where that target can itself be panned (by `panLimit`)
+ * anywhere inside a board of bounding radius `boardRadius`: far enough that
+ * no part of the board is cut off at the furthest zoom-out.
+ */
+export function farPlane(maxDistance: number, boardRadius: number): number {
+  return maxDistance + 2 * boardRadius;
+}
+
+/**
+ * The near clip distance for a camera that never comes closer than
+ * `minDistance` to its orbit target. A fixed tiny near plane wastes the depth
+ * buffer: at full zoom-out on a big board the depth step (≈ z² / (near · 2²⁴))
+ * grows past the few-millimetre gaps between grass, slab and ballast and they
+ * flicker. An eighth of the closest zoom keeps the step under a hundredth of a
+ * cell for the 24 × 14 board while staying short of the table at the lowest
+ * camera angle; it never drops below 0.05.
+ */
+export function nearPlane(minDistance: number): number {
+  return Math.max(0.05, minDistance / 8);
+}

@@ -71,7 +71,10 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   shape), `constants.ts`, `pieces.ts` (headings, ports), `validate.ts`,
   `connectivity.ts` (`traceLoops`, `isSingleClosedLoop`), `geometry.ts`
   (centrelines, rails, sleepers), `issues.ts`.
-- `src/layouts/` — data: `sample.ts`, the 8 × 6 board with a 16-piece loop.
+- `src/layouts/` — data: `sample.ts`, the 24 × 14 board with a 64-piece bent
+  loop (plan `plans/2026-11-15-expand-map-bent-loop.md`); its `reservedZones`
+  export names the station, tunnel and level-crossing cells the follow-up
+  cards build on.
 - `src/render/` + `src/app.ts` — rendering. `src/render/*` builds the
   three.js scene graph (board, track, scenery, lights, viewport maths) and
   constructs in plain Node, which is the seam the tests use; only `src/app.ts`
