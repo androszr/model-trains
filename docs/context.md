@@ -74,7 +74,10 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   (centrelines, rails, sleepers, `pointAlong`), `issues.ts`, `path.ts`
   (`buildLoopPath`: the loop as one continuous path, `poseAt(distance)`),
   `motion.ts` (`advanceDistance`, `LOCOMOTIVE_SPEED`, `MAX_STEP_SECONDS`).
-- `src/layouts/` — data: `sample.ts`, the 8 × 6 board with a 16-piece loop.
+- `src/layouts/` — data: `sample.ts`, the 24 × 14 board with a 64-piece bent
+  loop (plan `plans/2026-11-15-expand-map-bent-loop.md`); its `reservedZones`
+  export names the station, tunnel and level-crossing cells the follow-up
+  cards build on.
 - `src/render/` + `src/app.ts` — rendering. `src/render/*` builds the
   three.js scene graph (board, track, scenery, lights, viewport maths, and
   `locomotive.ts`, the engine and its placement on a pose) and

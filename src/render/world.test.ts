@@ -144,4 +144,21 @@ describe('createLights', () => {
     expect(camera.top - camera.bottom).toBeGreaterThanOrEqual(2 * halfDiagonal);
     expect(camera.far).toBeGreaterThan(sun?.position.length() ?? Infinity);
   });
+
+  it('gives the shipped map one continuous path round its whole loop', () => {
+    const path = buildLoopPath(sampleLayout);
+    expect(path).not.toBeNull();
+    if (!path) return;
+    expect(path.pieceIds.length).toBe(sampleLayout.pieces.length);
+    const step = 0.01;
+    let prev = path.poseAt(0);
+    for (let d = step; d <= path.length; d += step) {
+      const pose = path.poseAt(d);
+      const gap = Math.hypot(pose.point.x - prev.point.x, pose.point.z - prev.point.z);
+      expect(gap).toBeLessThanOrEqual(step + 1e-9);
+      expect(gap).toBeGreaterThan(0.98 * step);
+      expect(pose.tangent.x * prev.tangent.x + pose.tangent.z * prev.tangent.z).toBeGreaterThan(0.99);
+      prev = pose;
+    }
+  });
 });
