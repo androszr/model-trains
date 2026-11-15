@@ -142,3 +142,37 @@ describe('wagonPoses', () => {
     expect(wagonPoses(path, 5, 5)).toHaveLength(5);
   });
 });
+
+describe('wagonPoses with stretched couplings', () => {
+  it('places every wagon exactly as before when no extra gap is given', () => {
+    const path = lineSampler(100);
+    expect(wagonPoses(path, 5, WAGON_COUNT, [])).toEqual(wagonPoses(path, 5));
+  });
+
+  it('moves every wagon back by a stretch of the front coupling', () => {
+    const path = lineSampler(100);
+    const rest = wagonPoses(path, 5);
+    const stretched = wagonPoses(path, 5, WAGON_COUNT, [0.03, 0, 0]);
+    stretched.forEach((pose, k) => {
+      expect(at(rest, k).position.x - pose.position.x).toBeCloseTo(0.03, 9);
+    });
+  });
+
+  it('adds the stretches up down the train, and never closes a gap below the rest gap', () => {
+    const path = lineSampler(100);
+    const extra = [0.01, 0.02, 0.03];
+    const rest = wagonPoses(path, 5);
+    const stretched = wagonPoses(path, 5, WAGON_COUNT, extra);
+    [0.01, 0.03, 0.06].forEach((shift, k) => {
+      expect(at(rest, k).position.x - at(stretched, k).position.x).toBeCloseTo(shift, 9);
+    });
+    expect(5 - (at(stretched, 0).frontBogie.x + overhang)).toBeCloseTo(COUPLING_GAP + 0.01, 9);
+    for (let k = 0; k + 1 < stretched.length; k += 1) {
+      const frontK = at(stretched, k).frontBogie.x + overhang;
+      const frontNext = at(stretched, k + 1).frontBogie.x + overhang;
+      const buffer = frontK - WAGON_LENGTH - frontNext;
+      expect(buffer).toBeCloseTo(COUPLING_GAP + at(extra, k + 1), 9);
+      expect(buffer).toBeGreaterThanOrEqual(COUPLING_GAP - 1e-12);
+    }
+  });
+});

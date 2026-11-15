@@ -2,11 +2,14 @@ import { BoxGeometry, CylinderGeometry, Group, Mesh, MeshStandardMaterial } from
 import { TRACK_GAUGE } from '../track/constants';
 import { BOGIE_SPAN, WAGON_COUNT, WAGON_LENGTH, WAGON_WIDTH, type WagonPose } from '../track/wagons';
 import { PALETTE } from './palette';
+import { addWheelMark } from './wheels';
 
 // Model dimensions of one goods wagon, in its own frame: modelled along +x,
 // origin at the midpoint between its bogie points at wheel-contact height.
 // Every position along the track comes from `src/track/wagons.ts`.
 const WHEEL_RADIUS = 0.035;
+/** A wagon's wheel radius; the wheels turn by distance over this. */
+export const WAGON_WHEEL_RADIUS = WHEEL_RADIUS;
 const WHEEL_WIDTH = 0.02;
 const CHASSIS_HEIGHT = 0.02;
 const FLOOR_HEIGHT = 0.02;
@@ -27,6 +30,7 @@ function shadowed(mesh: Mesh): Mesh {
 interface Parts {
   body: MeshStandardMaterial;
   iron: MeshStandardMaterial;
+  mark: MeshStandardMaterial;
   chassis: BoxGeometry;
   floor: BoxGeometry;
   sideWall: BoxGeometry;
@@ -65,6 +69,7 @@ function buildWagon(index: number, parts: Parts): Group {
       const wheel = mesh(`wheel-${end}-${side}`, parts.wheel, parts.iron, x, WHEEL_RADIUS, z);
       // A cylinder's axis is +y; turn it to lie across the track (along z).
       wheel.rotation.x = Math.PI / 2;
+      addWheelMark(wheel, WHEEL_RADIUS, WHEEL_WIDTH, parts.mark);
       wagon.add(wheel);
     }
   }
@@ -78,6 +83,7 @@ export function buildWagons(count = WAGON_COUNT): Group {
   const parts: Parts = {
     body: new MeshStandardMaterial({ color: PALETTE.wagonBody, roughness: 0.9 }),
     iron: new MeshStandardMaterial({ color: PALETTE.wheelIron, roughness: 0.7 }),
+    mark: new MeshStandardMaterial({ color: PALETTE.wheelMark, roughness: 0.6 }),
     chassis: new BoxGeometry(WAGON_LENGTH, CHASSIS_HEIGHT, WAGON_WIDTH * 0.8),
     floor: new BoxGeometry(INNER_LENGTH, FLOOR_HEIGHT, INNER_WIDTH),
     sideWall: new BoxGeometry(INNER_LENGTH, WALL_HEIGHT, WALL_THICKNESS),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { advanceDistance, LOCOMOTIVE_SPEED, MAX_STEP_SECONDS } from './motion';
+import { advanceDistance, LOCOMOTIVE_SPEED, MAX_STEP_SECONDS, signedStep } from './motion';
 
 describe('advanceDistance', () => {
   it('covers speed × time', () => {
@@ -53,5 +53,30 @@ describe('advanceDistance', () => {
     let d = 0;
     for (let i = 0; i < 8; i += 1) d = advanceDistance(d, LOCOMOTIVE_SPEED, 1 / 8, 100);
     expect(d).toBeCloseTo(LOCOMOTIVE_SPEED, 9);
+  });
+});
+
+describe('signedStep', () => {
+  it('is the plain difference for a forward step inside the lap', () => {
+    expect(signedStep(1, 1.3, 10)).toBeCloseTo(0.3, 12);
+  });
+
+  it('steps forward across the wrap', () => {
+    expect(signedStep(9.9, 0.1, 10)).toBeCloseTo(0.2, 9);
+  });
+
+  it('steps backward across the wrap', () => {
+    expect(signedStep(0.1, 9.9, 10)).toBeCloseTo(-0.2, 9);
+  });
+
+  it('is 0 for no movement', () => {
+    expect(signedStep(5, 5, 10)).toBe(0);
+  });
+
+  it('is 0 for a loop of no length or a distance that is not a number', () => {
+    expect(signedStep(1, 2, 0)).toBe(0);
+    expect(signedStep(1, 2, Number.POSITIVE_INFINITY)).toBe(0);
+    expect(signedStep(Number.NaN, 2, 10)).toBe(0);
+    expect(signedStep(1, Number.NaN, 10)).toBe(0);
   });
 });
