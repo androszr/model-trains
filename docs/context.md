@@ -75,6 +75,10 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   loop (plan `plans/2026-11-15-expand-map-bent-loop.md`); its `reservedZones`
   export names the station, tunnel and level-crossing cells the follow-up
   cards build on.
+  `Layout.structures` (optional, default none) holds stations:
+  `src/track/stations.ts` orders a station's pieces, lists its platform cells
+  and measures its span along the loop; `src/render/station.ts` draws it
+  (plan `plans/2026-11-15-railway-station.md`).
 - `src/render/` + `src/app.ts` — rendering. `src/render/*` builds the
   three.js scene graph (board, track, scenery, lights, viewport maths) and
   constructs in plain Node, which is the seam the tests use; only `src/app.ts`

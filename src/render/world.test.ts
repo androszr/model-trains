@@ -20,10 +20,15 @@ function built() {
 }
 
 describe('buildWorld', () => {
-  it('holds the board, the track and the scenery', () => {
+  it('holds the board, the track, the scenery and the stations', () => {
     const world = built();
     expect(world.name).toBe('world');
-    expect(world.children.map((c) => c.name)).toEqual(['board', 'track', 'scenery']);
+    expect(world.children.map((c) => c.name)).toEqual(['board', 'track', 'scenery', 'stations']);
+  });
+
+  it('builds an empty stations group for a layout without structures', () => {
+    const world = buildWorld({ ...sampleLayout, structures: undefined });
+    expect(find(world, 'stations').children).toHaveLength(0);
   });
 
   it('centres the board on the world origin', () => {
