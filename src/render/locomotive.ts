@@ -1,0 +1,102 @@
+import { BoxGeometry, CylinderGeometry, Group, Mesh, type Material, MeshStandardMaterial, type Object3D } from 'three';
+import { CELL_SIZE, TRACK_GAUGE } from '../track/constants';
+import type { Pose } from '../track/path';
+import { PALETTE } from './palette';
+import { RAIL_TOP } from './track';
+
+export const LOCOMOTIVE_NAME = 'locomotive';
+
+// Model dimensions, sized from the gauge and the cell. The model is built
+// nose along local +x, centred on x = 0 and z = 0, wheel bottoms at y = 0.
+const LENGTH = 0.5 * CELL_SIZE;
+const FRAME_WIDTH = 1.3 * TRACK_GAUGE;
+const FRAME_HEIGHT = 0.03;
+const WHEEL_RADIUS = 0.2 * TRACK_GAUGE;
+const WHEEL_WIDTH = 0.03;
+const FRAME_BOTTOM = WHEEL_RADIUS + 0.01;
+const FRAME_TOP = FRAME_BOTTOM + FRAME_HEIGHT;
+const BOILER_RADIUS = TRACK_GAUGE / 2;
+const BOILER_LENGTH = 0.6 * LENGTH;
+const BOILER_TOP = FRAME_TOP + 2 * BOILER_RADIUS;
+const CAB_LENGTH = 0.35 * LENGTH;
+const CAB_WIDTH = 1.2 * TRACK_GAUGE;
+const CAB_HEIGHT = 2 * BOILER_RADIUS + 0.08;
+const CHIMNEY_RADIUS = 0.035;
+const CHIMNEY_HEIGHT = 0.07;
+const CAP_HEIGHT = 0.02;
+const DOME_RADIUS = 0.04;
+/** Wheel centres along the length, three per side. */
+const WHEEL_X = [-0.34 * LENGTH, 0, 0.34 * LENGTH];
+
+function part(name: string, geometry: BoxGeometry | CylinderGeometry, material: Material): Mesh {
+  const mesh = new Mesh(geometry, material);
+  mesh.name = name;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+/**
+ * One simple engine: frame, boiler, cab, chimney with a brass cap, a dome and
+ * six wheels. One fixed model — no hashed variation, nothing random.
+ */
+export function buildLocomotive(): Group {
+  const body = new MeshStandardMaterial({ color: PALETTE.locoBody, roughness: 0.6 });
+  const cabPaint = new MeshStandardMaterial({ color: PALETTE.locoCab, roughness: 0.6 });
+  const black = new MeshStandardMaterial({ color: PALETTE.locoBoiler, roughness: 0.7 });
+  const wheelMetal = new MeshStandardMaterial({ color: PALETTE.locoWheel, roughness: 0.5, metalness: 0.4 });
+  const brass = new MeshStandardMaterial({ color: PALETTE.locoBrass, roughness: 0.4, metalness: 0.6 });
+
+  const loco = new Group();
+  loco.name = LOCOMOTIVE_NAME;
+
+  const frame = part('frame', new BoxGeometry(LENGTH, FRAME_HEIGHT, FRAME_WIDTH), black);
+  frame.position.set(0, FRAME_BOTTOM + FRAME_HEIGHT / 2, 0);
+
+  const frontX = LENGTH / 2;
+  const boiler = part('boiler', new CylinderGeometry(BOILER_RADIUS, BOILER_RADIUS, BOILER_LENGTH, 16), body);
+  boiler.rotation.z = Math.PI / 2;
+  boiler.position.set(frontX - BOILER_LENGTH / 2, FRAME_TOP + BOILER_RADIUS, 0);
+
+  const cab = part('cab', new BoxGeometry(CAB_LENGTH, CAB_HEIGHT, CAB_WIDTH), cabPaint);
+  cab.position.set(-LENGTH / 2 + CAB_LENGTH / 2, FRAME_TOP + CAB_HEIGHT / 2, 0);
+
+  const chimneyX = frontX - 0.06;
+  const chimney = part('chimney', new CylinderGeometry(CHIMNEY_RADIUS, CHIMNEY_RADIUS * 0.85, CHIMNEY_HEIGHT, 12), black);
+  chimney.position.set(chimneyX, BOILER_TOP - 0.01 + CHIMNEY_HEIGHT / 2, 0);
+  const cap = part('chimney-cap', new CylinderGeometry(CHIMNEY_RADIUS * 1.25, CHIMNEY_RADIUS * 1.25, CAP_HEIGHT, 12), brass);
+  cap.position.set(chimneyX, BOILER_TOP - 0.01 + CHIMNEY_HEIGHT + CAP_HEIGHT / 2, 0);
+
+  const dome = part('dome', new CylinderGeometry(DOME_RADIUS * 0.8, DOME_RADIUS, 0.04, 12), brass);
+  dome.position.set(frontX - BOILER_LENGTH * 0.6, BOILER_TOP + 0.01, 0);
+
+  loco.add(frame, boiler, cab, chimney, cap, dome);
+
+  let n = 0;
+  for (const side of [1, -1]) {
+    for (const x of WHEEL_X) {
+      const wheel = part(`wheel-${n}`, new CylinderGeometry(WHEEL_RADIUS, WHEEL_RADIUS, WHEEL_WIDTH, 16), wheelMetal);
+      wheel.rotation.x = Math.PI / 2;
+      wheel.position.set(x, WHEEL_RADIUS, (side * TRACK_GAUGE) / 2);
+      loco.add(wheel);
+      n += 1;
+    }
+  }
+  return loco;
+}
+
+/** Stands `loco` on the rails at `pose`, nose along the direction of travel; no roll, no pitch. */
+export function placeLocomotive(loco: Object3D, pose: Pose): Object3D {
+  loco.position.set(pose.point.x, RAIL_TOP, pose.point.z);
+  loco.rotation.set(0, pose.heading, 0);
+  return loco;
+}
+
+/**
+ * The engine among `root`'s direct children — where `buildWorld` puts it.
+ * Only direct children: scenery groups are named by layout id, so a deep
+ * search would find a tree whose id happens to be 'locomotive' first.
+ */
+export function findLocomotive(root: Object3D): Object3D | null {
+  return root.children.find((c) => c.name === LOCOMOTIVE_NAME) ?? null;
+}

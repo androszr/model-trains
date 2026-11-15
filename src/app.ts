@@ -1,10 +1,13 @@
 import { Color, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createLights } from './render/lights';
+import { findLocomotive, placeLocomotive } from './render/locomotive';
 import { PALETTE } from './render/palette';
 import { computeViewport, fitDistance, panLimit } from './render/viewport';
 import { buildWorld } from './render/world';
 import { boardSize } from './track/geometry';
+import { advanceDistance, LOCOMOTIVE_SPEED } from './track/motion';
+import { buildLoopPath } from './track/path';
 import type { Layout } from './track/types';
 
 const FOV_DEGREES = 45;
@@ -28,7 +31,10 @@ export function startApp(canvas: HTMLCanvasElement, layout: Layout): () => void 
   const scene = new Scene();
   scene.background = new Color(PALETTE.sky);
   const size = boardSize(layout);
-  scene.add(buildWorld(layout), ...createLights(size));
+  const path = buildLoopPath(layout);
+  const world = buildWorld(layout);
+  const locomotive = findLocomotive(world);
+  scene.add(world, ...createLights(size));
 
   const camera = new PerspectiveCamera(FOV_DEGREES, 1, 0.05, 200);
   const controls = new OrbitControls(camera, canvas);
@@ -75,8 +81,20 @@ export function startApp(canvas: HTMLCanvasElement, layout: Layout): () => void 
 
   resize();
   window.addEventListener('resize', resize);
-  // The browser suspends the animation loop while the tab is hidden.
-  renderer.setAnimationLoop(() => {
+  // The browser suspends the animation loop while the tab is hidden; on the
+  // way back `advanceDistance` caps the long gap at `MAX_STEP_SECONDS`, so the
+  // locomotive resumes where it was instead of jumping round the loop.
+  let lastTime: number | undefined;
+  let distance = 0;
+  renderer.setAnimationLoop((time) => {
+    if (path && locomotive) {
+      // three.js hands the frame time in milliseconds; the first frame has no
+      // previous one, so it counts as no time at all.
+      const elapsed = lastTime === undefined ? 0 : (time - lastTime) / 1000;
+      distance = advanceDistance(distance, LOCOMOTIVE_SPEED, elapsed, path.length);
+      placeLocomotive(locomotive, path.poseAt(distance));
+    }
+    lastTime = time;
     controls.update();
     renderer.render(scene, camera);
   });

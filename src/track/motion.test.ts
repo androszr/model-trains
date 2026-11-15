@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest';
+import { advanceDistance, LOCOMOTIVE_SPEED, MAX_STEP_SECONDS } from './motion';
+
+describe('advanceDistance', () => {
+  it('covers speed × time', () => {
+    expect(advanceDistance(0, 1.5, 0.1, 10)).toBeCloseTo(0.15, 12);
+    expect(advanceDistance(2, LOCOMOTIVE_SPEED, 0.05, 10)).toBeCloseTo(2 + LOCOMOTIVE_SPEED * 0.05, 12);
+  });
+
+  it('adds up ten short steps to exactly one long one, whatever the frame rate', () => {
+    let short = 0;
+    for (let i = 0; i < 10; i += 1) short = advanceDistance(short, 1.5, MAX_STEP_SECONDS / 10, 10);
+    expect(short).toBeCloseTo(advanceDistance(0, 1.5, MAX_STEP_SECONDS, 10), 9);
+    // One second at sixty and at thirty frames a second lands in the same place.
+    let sixty = 0;
+    let thirty = 0;
+    for (let i = 0; i < 60; i += 1) sixty = advanceDistance(sixty, 1.5, 1 / 60, 10);
+    for (let i = 0; i < 30; i += 1) thirty = advanceDistance(thirty, 1.5, 1 / 30, 10);
+    expect(sixty).toBeCloseTo(1.5, 9);
+    expect(thirty).toBeCloseTo(1.5, 9);
+  });
+
+  it('wraps past the loop length back to the start', () => {
+    expect(advanceDistance(9.95, 1.5, 0.1, 10)).toBeCloseTo(0.1, 9);
+    expect(advanceDistance(10, 1.5, 0, 10)).toBe(0);
+  });
+
+  it('holds one oversized step to the cap, so a returning tab does not teleport', () => {
+    expect(advanceDistance(2, 1.5, 5, 10)).toBe(advanceDistance(2, 1.5, MAX_STEP_SECONDS, 10));
+    expect(advanceDistance(2, 1.5, Number.POSITIVE_INFINITY, 10)).toBe(2);
+  });
+
+  it('leaves the distance unchanged for zero, negative or NaN elapsed time', () => {
+    for (const elapsed of [0, -1, Number.NaN]) expect(advanceDistance(3.25, 1.5, elapsed, 10)).toBe(3.25);
+  });
+
+  it('returns 0 for a loop of no length', () => {
+    expect(advanceDistance(3, 1.5, 0.1, 0)).toBe(0);
+    expect(advanceDistance(3, 1.5, 0.1, -2)).toBe(0);
+  });
+
+  it('always stays in [0, loopLength)', () => {
+    const length = 4 + Math.PI;
+    let d = 0;
+    for (let i = 0; i < 1000; i += 1) {
+      d = advanceDistance(d, LOCOMOTIVE_SPEED, ((i % 7) + 1) / 70, length);
+      expect(d).toBeGreaterThanOrEqual(0);
+      expect(d).toBeLessThan(length);
+    }
+  });
+
+  it('keeps full speed on a slow screen drawing eight frames a second', () => {
+    let d = 0;
+    for (let i = 0; i < 8; i += 1) d = advanceDistance(d, LOCOMOTIVE_SPEED, 1 / 8, 100);
+    expect(d).toBeCloseTo(LOCOMOTIVE_SPEED, 9);
+  });
+});

@@ -55,7 +55,7 @@ function curveArc(piece: PieceShape): Arc {
  * The point at fraction `t` (0…1) of the way along a piece from its first
  * port to its second, with the unit tangent in the direction of travel.
  */
-function pointAlong(piece: PieceShape, t: number): { point: Point2; tangent: Point2 } {
+export function pointAlong(piece: PieceShape, t: number): { point: Point2; tangent: Point2 } {
   if (piece.kind === 'straight') {
     const [from, to] = portsOf(piece);
     const a = portPoint(piece.col, piece.row, from);

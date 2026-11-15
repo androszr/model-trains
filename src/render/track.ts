@@ -14,6 +14,8 @@ const SLEEPER_WIDTH = 0.04;
 const SLEEPER_TOP = BALLAST_TOP + SLEEPER_HEIGHT;
 const RAIL_WIDTH = 0.025;
 const RAIL_HEIGHT = 0.03;
+/** Height of the top of the rails above the grass: where a wheel rests. */
+export const RAIL_TOP = SLEEPER_TOP + RAIL_HEIGHT;
 
 /** Accumulates quads into one non-indexed triangle soup. */
 class Soup {

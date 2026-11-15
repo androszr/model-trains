@@ -53,9 +53,10 @@ integration reviewer guards across versions.
 ## Architecture
 
 A browser game: a model railway on a tabletop, drawn with three.js. Milestone 1
-(plan `plans/2026-11-14-threejs-model-train-map.md`) is the map only — a
+(plan `plans/2026-11-14-threejs-model-train-map.md`) built the map — a
 baseboard, one closed loop of track and some scenery, viewed with an orbit
-camera. Nothing moves yet.
+camera. On it a locomotive now runs round the loop at a fixed speed (plan
+`plans/2026-11-15-locomotive-on-track.md`).
 
 **Entry chain.** `index.html` (a `<canvas id="scene">` and a hidden
 `<p id="message">`) → `src/main.ts` → `validateLayout(sampleLayout)` from
@@ -70,10 +71,13 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
 - `src/track/` — pure logic, no rendering types: `types.ts` (the `Layout`
   shape), `constants.ts`, `pieces.ts` (headings, ports), `validate.ts`,
   `connectivity.ts` (`traceLoops`, `isSingleClosedLoop`), `geometry.ts`
-  (centrelines, rails, sleepers), `issues.ts`.
+  (centrelines, rails, sleepers, `pointAlong`), `issues.ts`, `path.ts`
+  (`buildLoopPath`: the loop as one continuous path, `poseAt(distance)`),
+  `motion.ts` (`advanceDistance`, `LOCOMOTIVE_SPEED`, `MAX_STEP_SECONDS`).
 - `src/layouts/` — data: `sample.ts`, the 8 × 6 board with a 16-piece loop.
 - `src/render/` + `src/app.ts` — rendering. `src/render/*` builds the
-  three.js scene graph (board, track, scenery, lights, viewport maths) and
+  three.js scene graph (board, track, scenery, lights, viewport maths, and
+  `locomotive.ts`, the engine and its placement on a pose) and
   constructs in plain Node, which is the seam the tests use; only `src/app.ts`
   touches `WebGLRenderer` and `OrbitControls`, and no test imports it.
 - `src/render/` and `src/app.ts` may import `src/track/` and `src/layouts/`;
@@ -86,7 +90,9 @@ so the board's centre sits on the world origin with `y` up; the grass top is
 `y = 0`.
 
 **Pieces.** A port is the midpoint of a cell edge. Rotation is quarter-turns
-clockwise seen from above (N → E → S → W).
+clockwise seen from above (N → E → S → W). A pose's `heading` is the yaw
+about +y that turns +x onto the direction of travel,
+`atan2(−tangent.z, tangent.x)`; models are built nose along +x.
 
 | Kind | Rotation 0 | 1 | 2 | 3 |
 |---|---|---|---|---|

@@ -2,7 +2,8 @@
 
 A model railway game in the browser, built with three.js. The first milestone
 is the map itself: a tabletop baseboard carrying a closed loop of track and a
-little scenery, which you can orbit and zoom around. Trains come later.
+little scenery, which you can orbit and zoom around. A small locomotive runs
+round the loop; driving it comes later.
 
 - `pnpm install` — install dependencies (Node 24, pnpm 11)
 - `pnpm dev` — run it locally and open the address it prints
