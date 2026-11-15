@@ -84,7 +84,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   each wagon really rolled, which turns its wheels).
   `types.ts` also carries the optional `road` key (`RoadPiece[]`, the track's
   straight/curve grid pieces drawn as road; read as `[]` when absent),
-  `connectivity.ts` has `roadRoute` (the road's ids in driving order), and
+  `connectivity.ts` has `roadRoute` (the road's ids in driving order), the checker refuses a road with a gap in it (`'road-disconnected'`, one issue per sound road piece `roadRoute` never reaches; skipped while a road piece is unreadable or shares a square, so one mistake is reported once), and
   `geometry.ts` has `roadCenterline`/`roadEdges`/`scatterInCell`.
   `hill.ts` holds the tunnel's span ordering (`orderedTunnelSpan`,
   `tunnelAxis`), the hill's height profile (`hillBounds`, `hillHeightAt`)
