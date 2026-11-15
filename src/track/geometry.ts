@@ -126,3 +126,55 @@ export function sleeperPlacements(piece: PieceShape): SleeperPlacement[] {
   }
   return placements;
 }
+
+/**
+ * `+1` when `side` lies to the left of the piece's direction of travel (first
+ * port to second), `-1` otherwise — the sign `offsetCenterline` needs to put
+ * a line on that side. Left is `(tangent.z, −tangent.x)`, as there.
+ */
+export function sideSign(piece: PieceShape, side: Heading): 1 | -1 {
+  const [from, to] = portsOf(piece);
+  const a = portPoint(piece.col, piece.row, from);
+  const b = portPoint(piece.col, piece.row, to);
+  const tangent = { x: b.x - a.x, z: b.z - a.z };
+  const left = { x: tangent.z, z: -tangent.x };
+  const step = headingStep(side);
+  return left.x * step.dcol + left.z * step.drow > 0 ? 1 : -1;
+}
+
+/**
+ * The rectangle beside a straight run between the lines `near` and `far`
+ * from its centreline on the `side` side. `angle` is the rotation about +y
+ * that lays a box's +x along the run and turns its +z towards `side`, away
+ * from the track: 0 for a run with the platform to the south, π/2 to the east.
+ */
+export function platformFootprint(
+  run: PieceShape[],
+  side: Heading,
+  near: number,
+  far: number,
+): { centre: Point2; length: number; width: number; angle: number } {
+  const ends: Point2[] = [];
+  let length = 0;
+  for (const piece of run) {
+    const sign = sideSign(piece, side);
+    const inner = offsetCenterline(piece, sign * near);
+    const outer = offsetCenterline(piece, sign * far);
+    for (const line of [inner, outer]) {
+      const first = line[0];
+      const last = line[line.length - 1];
+      if (first && last) ends.push(first, last);
+    }
+    length += pieceLength(piece);
+  }
+  // Every piece contributes both ends of both lines, so their mean is the rectangle's centre.
+  const count = Math.max(1, ends.length);
+  const centre = {
+    x: ends.reduce((sum, p) => sum + p.x, 0) / count,
+    z: ends.reduce((sum, p) => sum + p.z, 0) / count,
+  };
+  const away = headingStep(side);
+  // Rotating +z about +y by `angle` gives (sin angle, cos angle); make it point away.
+  const angle = Math.atan2(away.dcol, away.drow);
+  return { centre, length, width: far - near, angle };
+}

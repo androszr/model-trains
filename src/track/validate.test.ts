@@ -1,9 +1,37 @@
 import { describe, expect, it } from 'vitest';
 import { circle, makeLayout } from './testLayouts';
-import type { IssueCode, Layout, TrackPiece } from './types';
+import type { IssueCode, Layout, Station, TrackPiece } from './types';
 import { validateLayout } from './validate';
 
 const codes = (layout: Layout): IssueCode[] => validateLayout(layout).map((issue) => issue.code);
+
+/**
+ * A closed loop `width` × `height` from the north-west corner: curves at the
+ * corners, straights `n-<col>` along row 0, `s-<col>` along the bottom row and
+ * `w-<row>`/`e-<row>` down the sides.
+ */
+function ring(width: number, height: number): TrackPiece[] {
+  const last = width - 1;
+  const bottom = height - 1;
+  const pieces: TrackPiece[] = [
+    { id: 'c-nw', kind: 'curve', col: 0, row: 0, rotation: 1 },
+    { id: 'c-ne', kind: 'curve', col: last, row: 0, rotation: 2 },
+    { id: 'c-se', kind: 'curve', col: last, row: bottom, rotation: 3 },
+    { id: 'c-sw', kind: 'curve', col: 0, row: bottom, rotation: 0 },
+  ];
+  for (let col = 1; col < last; col += 1) {
+    pieces.push({ id: `n-${col}`, kind: 'straight', col, row: 0, rotation: 0 });
+    pieces.push({ id: `s-${col}`, kind: 'straight', col, row: bottom, rotation: 0 });
+  }
+  for (let row = 1; row < bottom; row += 1) {
+    pieces.push({ id: `w-${row}`, kind: 'straight', col: 0, row, rotation: 1 });
+    pieces.push({ id: `e-${row}`, kind: 'straight', col: last, row, rotation: 1 });
+  }
+  return pieces;
+}
+
+const station = (pieceIds: string[], side: Station['side'], id = 'st'): Station => ({ id, kind: 'station', name: 'Test', pieceIds, side });
+const stationCodes = (layout: Layout): IssueCode[] => codes(layout).filter((c) => c.startsWith('station-'));
 
 describe('validateLayout', () => {
   it('returns nothing for an empty but sound layout', () => {
@@ -94,5 +122,69 @@ describe('validateLayout', () => {
     const broken = { version: 1, name: 'x', board: null, pieces: 'nope', scenery: undefined } as unknown as Layout;
     expect(() => validateLayout(broken)).not.toThrow();
     expect(codes(broken)).toEqual(['board-size']);
+  });
+
+  describe('stations', () => {
+    it('accepts a sound station beside a straight run', () => {
+      expect(validateLayout(makeLayout(ring(4, 3), 4, 4, [], [station(['n-1', 'n-2'], 'S')]))).toEqual([]);
+    });
+
+    it('accepts a layout with no structures key at all', () => {
+      const layout = makeLayout(ring(4, 3), 4, 4);
+      expect('structures' in layout).toBe(false);
+      expect(validateLayout(layout)).toEqual([]);
+    });
+
+    it('reports a station naming a missing piece', () => {
+      const issues = validateLayout(makeLayout(ring(4, 3), 4, 4, [], [station(['n-1', 'nope'], 'S')]));
+      expect(issues).toEqual([expect.objectContaining({ code: 'station-piece', id: 'st' })]);
+      expect(issues[0]?.message).toContain('"nope"');
+    });
+
+    it('reports a station naming a curve', () => {
+      expect(codes(makeLayout(ring(4, 3), 4, 4, [], [station(['c-nw', 'n-1'], 'S')]))).toEqual(['station-piece']);
+    });
+
+    it('reports a run with a gap in it', () => {
+      expect(codes(makeLayout(ring(5, 3), 5, 4, [], [station(['n-1', 'n-3'], 'S')]))).toEqual(['station-run']);
+    });
+
+    it('reports a platform side that runs along the track', () => {
+      const issues = validateLayout(makeLayout(ring(4, 3), 4, 4, [], [station(['n-1', 'n-2'], 'E')]));
+      expect(issues).toEqual([expect.objectContaining({ code: 'station-run', id: 'st' })]);
+      expect(issues[0]?.message).toContain('along the track');
+    });
+
+    it('reports a platform square off the board', () => {
+      expect(stationCodes(makeLayout(ring(4, 3), 4, 4, [], [station(['n-1', 'n-2'], 'N')]))).toEqual([
+        'station-out-of-bounds',
+        'station-out-of-bounds',
+      ]);
+    });
+
+    it('reports a platform square on the track', () => {
+      expect(stationCodes(makeLayout(ring(4, 2), 4, 4, [], [station(['n-1', 'n-2'], 'S')]))).toEqual([
+        'station-on-track',
+        'station-on-track',
+      ]);
+    });
+
+    it('reports an unknown structure kind', () => {
+      const kiosk = { ...station(['n-1'], 'S', 'k'), kind: 'kiosk' as never };
+      expect(validateLayout(makeLayout(ring(4, 3), 4, 4, [], [kiosk]))).toEqual([
+        expect.objectContaining({ code: 'unknown-kind', id: 'k' }),
+      ]);
+    });
+
+    it('reports a station id that clashes with a piece id', () => {
+      expect(validateLayout(makeLayout(ring(4, 3), 4, 4, [], [station(['n-1', 'n-2'], 'S', 'n-1')]))).toEqual([
+        expect.objectContaining({ code: 'duplicate-id', id: 'n-1' }),
+      ]);
+    });
+
+    it('does not throw on a malformed structure', () => {
+      const broken = { ...makeLayout(ring(4, 3)), structures: [null, { kind: 'station', pieceIds: 'x', side: 7 }] } as unknown as Layout;
+      expect(() => validateLayout(broken)).not.toThrow();
+    });
   });
 });

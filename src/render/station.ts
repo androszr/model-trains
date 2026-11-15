@@ -1,0 +1,189 @@
+import { BoxGeometry, CylinderGeometry, ExtrudeGeometry, Group, Mesh, MeshStandardMaterial, Shape } from 'three';
+import { PLATFORM_EDGE_OFFSET } from '../track/constants';
+import { platformFootprint } from '../track/geometry';
+import { stationRun, stationsOf } from '../track/stations';
+import type { Layout } from '../track/types';
+import { PALETTE } from './palette';
+
+// Model dimensions of a station, in its local frame: +x runs along the track,
+// +z points away from it, the origin is the platform's centre on the grass.
+// Where the platform sits beside the track comes from `src/track/geometry.ts`.
+const PLATFORM_DEPTH = 1.1;
+const PLATFORM_TOP = 0.12;
+const EDGE_STRIP_WIDTH = 0.04;
+const EDGE_STRIP_HEIGHT = 0.005;
+const BUILDING_LENGTH = 1.8;
+const BUILDING_DEPTH = 0.5;
+const WALL_HEIGHT = 0.35;
+const ROOF_HEIGHT = 0.18;
+const ROOF_OVERHANG = 0.02;
+const DOOR = { width: 0.12, height: 0.2, depth: 0.02 };
+const CANOPY = { length: 3.0, depth: 0.4, thickness: 0.03, height: 0.42, postRadius: 0.015, postInset: 0.05 };
+/** The canopy's track-side edge, measured from the platform's near edge. */
+const CANOPY_NEAR = 0.13;
+const SIGN = { width: 0.5, height: 0.16, thickness: 0.02, raise: 0.3, legRadius: 0.01, fromEnd: 1.5, across: 0.5 };
+const BENCH = { length: 0.3, height: 0.08, depth: 0.1, across: 0.4, spacing: 0.9 };
+const LAMP = { radius: 0.012, height: 0.4, head: 0.06, headHeight: 0.04, fromEnd: 0.6, across: 0.4 };
+
+interface Materials {
+  stone: MeshStandardMaterial;
+  edge: MeshStandardMaterial;
+  wall: MeshStandardMaterial;
+  roof: MeshStandardMaterial;
+  canopy: MeshStandardMaterial;
+  sign: MeshStandardMaterial;
+  bench: MeshStandardMaterial;
+  lamp: MeshStandardMaterial;
+}
+
+function shadowed(mesh: Mesh): Mesh {
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+function part(name: string, geometry: BoxGeometry | CylinderGeometry | ExtrudeGeometry, material: MeshStandardMaterial): Mesh {
+  const mesh = shadowed(new Mesh(geometry, material));
+  mesh.name = name;
+  return mesh;
+}
+
+function group(name: string, ...children: (Mesh | Group)[]): Group {
+  const holder = new Group();
+  holder.name = name;
+  holder.add(...children);
+  return holder;
+}
+
+/** A vertical post standing on the platform, its foot at `PLATFORM_TOP`. */
+function post(name: string, radius: number, height: number, x: number, z: number, material: MeshStandardMaterial): Mesh {
+  const mesh = part(name, new CylinderGeometry(radius, radius, height, 8), material);
+  mesh.position.set(x, PLATFORM_TOP + height / 2, z);
+  return mesh;
+}
+
+function buildBuilding(farEdge: number, materials: Materials): Group {
+  const z = farEdge - BUILDING_DEPTH / 2;
+  const walls = part('walls', new BoxGeometry(BUILDING_LENGTH, WALL_HEIGHT, BUILDING_DEPTH), materials.wall);
+  walls.position.set(0, PLATFORM_TOP + WALL_HEIGHT / 2, z);
+
+  // A triangular prism, as the scenery buildings are: the gable across the depth, run along the length.
+  const gable = new Shape();
+  gable.moveTo(-BUILDING_DEPTH / 2 - ROOF_OVERHANG, 0);
+  gable.lineTo(BUILDING_DEPTH / 2 + ROOF_OVERHANG, 0);
+  gable.lineTo(0, ROOF_HEIGHT);
+  gable.closePath();
+  const roofLength = BUILDING_LENGTH + 2 * ROOF_OVERHANG;
+  const roofGeometry = new ExtrudeGeometry(gable, { depth: roofLength, bevelEnabled: false });
+  roofGeometry.translate(0, 0, -roofLength / 2);
+  roofGeometry.rotateY(Math.PI / 2);
+  const roof = part('roof', roofGeometry, materials.roof);
+  roof.position.set(0, PLATFORM_TOP + WALL_HEIGHT, z);
+
+  // The street door, on the face away from the track.
+  const door = new Mesh(new BoxGeometry(DOOR.width, DOOR.height, DOOR.depth), materials.roof);
+  door.name = 'door';
+  shadowed(door);
+  door.position.set(0, PLATFORM_TOP + DOOR.height / 2, farEdge + DOOR.depth / 2);
+
+  const building = new Group();
+  building.name = 'building';
+  building.add(walls, roof, door);
+  return building;
+}
+
+function buildCanopy(nearEdge: number, materials: Materials): Group {
+  const near = nearEdge + CANOPY_NEAR;
+  const z = near + CANOPY.depth / 2;
+  const roof = part('canopy-roof', new BoxGeometry(CANOPY.length, CANOPY.thickness, CANOPY.depth), materials.canopy);
+  roof.position.set(0, PLATFORM_TOP + CANOPY.height + CANOPY.thickness / 2, z);
+  const dx = CANOPY.length / 2 - CANOPY.postInset;
+  const dz = CANOPY.depth / 2 - CANOPY.postInset;
+  const posts = [
+    [-dx, -dz],
+    [dx, -dz],
+    [dx, dz],
+    [-dx, dz],
+  ].map(([x = 0, offset = 0], i) => post(`post-${i + 1}`, CANOPY.postRadius, CANOPY.height, x, z + offset, materials.lamp));
+  const canopy = new Group();
+  canopy.name = 'canopy';
+  canopy.add(roof, ...posts);
+  return canopy;
+}
+
+function buildSign(length: number, nearEdge: number, materials: Materials): Group {
+  const x = length / 2 - SIGN.fromEnd;
+  const z = nearEdge + SIGN.across;
+  const board = part('board', new BoxGeometry(SIGN.width, SIGN.height, SIGN.thickness), materials.sign);
+  board.position.set(x, PLATFORM_TOP + SIGN.raise, z);
+  const legHeight = SIGN.raise - SIGN.height / 2;
+  const legs = [-1, 1].map((s, i) =>
+    post(`leg-${i + 1}`, SIGN.legRadius, legHeight, x + s * (SIGN.width / 2 - 0.04), z, materials.lamp),
+  );
+  const sign = new Group();
+  sign.name = 'sign';
+  sign.add(board, ...legs);
+  return sign;
+}
+
+function buildLamp(name: string, x: number, z: number, materials: Materials): Group {
+  const stem = post('post', LAMP.radius, LAMP.height, x, z, materials.lamp);
+  const head = part('head', new BoxGeometry(LAMP.head, LAMP.headHeight, LAMP.head), materials.lamp);
+  head.position.set(x, PLATFORM_TOP + LAMP.height + LAMP.headHeight / 2, z);
+  return group(name, stem, head);
+}
+
+/** One group, `'stations'`, with a child per station that stands beside one straight run, named by id. */
+export function buildStations(layout: Layout): Group {
+  const stations = new Group();
+  stations.name = 'stations';
+  const materials: Materials = {
+    stone: new MeshStandardMaterial({ color: PALETTE.platformStone, roughness: 1 }),
+    edge: new MeshStandardMaterial({ color: PALETTE.platformEdge, roughness: 0.9 }),
+    wall: new MeshStandardMaterial({ color: PALETTE.stationWall, roughness: 0.9 }),
+    roof: new MeshStandardMaterial({ color: PALETTE.stationRoof, roughness: 0.8 }),
+    canopy: new MeshStandardMaterial({ color: PALETTE.canopy, roughness: 0.7 }),
+    sign: new MeshStandardMaterial({ color: PALETTE.signBoard, roughness: 0.8 }),
+    bench: new MeshStandardMaterial({ color: PALETTE.bench, roughness: 0.9 }),
+    lamp: new MeshStandardMaterial({ color: PALETTE.lampPost, roughness: 0.6, metalness: 0.3 }),
+  };
+
+  for (const station of stationsOf(layout)) {
+    const run = stationRun(layout, station);
+    if (!run) continue;
+    const footprint = platformFootprint(run, station.side, PLATFORM_EDGE_OFFSET, PLATFORM_EDGE_OFFSET + PLATFORM_DEPTH);
+    const { length, width } = footprint;
+    const nearEdge = -width / 2;
+    const farEdge = width / 2;
+
+    const platform = new Mesh(new BoxGeometry(length, PLATFORM_TOP, width), materials.stone);
+    platform.name = 'platform';
+    shadowed(platform);
+    platform.position.y = PLATFORM_TOP / 2;
+    const edge = part('platform-edge', new BoxGeometry(length, EDGE_STRIP_HEIGHT, EDGE_STRIP_WIDTH), materials.edge);
+    edge.position.set(0, PLATFORM_TOP + EDGE_STRIP_HEIGHT / 2, nearEdge + EDGE_STRIP_WIDTH / 2);
+
+    const benches = [-1, 0, 1].map((k, i) => {
+      const bench = part(`bench-${i + 1}`, new BoxGeometry(BENCH.length, BENCH.height, BENCH.depth), materials.bench);
+      bench.position.set(k * BENCH.spacing, PLATFORM_TOP + BENCH.height / 2, nearEdge + BENCH.across);
+      return bench;
+    });
+    const lampX = length / 2 - LAMP.fromEnd;
+    const lamps = [-lampX, lampX].map((x, i) => buildLamp(`lamp-${i + 1}`, x, nearEdge + LAMP.across, materials));
+
+    const holder = group(
+      station.id,
+      platform,
+      edge,
+      buildBuilding(farEdge, materials),
+      buildCanopy(nearEdge, materials),
+      buildSign(length, nearEdge, materials),
+      ...benches,
+      ...lamps,
+    );
+    holder.position.set(footprint.centre.x, 0, footprint.centre.z);
+    holder.rotation.y = footprint.angle;
+    stations.add(holder);
+  }
+  return stations;
+}

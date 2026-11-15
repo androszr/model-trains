@@ -1,0 +1,98 @@
+/**
+ * Stations on a layout, as track logic: which pieces a station serves, in
+ * order, which cells its platform stands on and where along the loop its
+ * platform begins and ends. Renderer-free; the checker and the renderer both
+ * read the same rules from here.
+ */
+import { traceLoops } from './connectivity';
+import { pieceLength } from './geometry';
+import { headingStep } from './pieces';
+import type { Layout, Station, TrackPiece } from './types';
+
+/** The layout's stations; a layout without `structures` has none. */
+export function stationsOf(layout: Layout): Station[] {
+  return Array.isArray(layout.structures) ? layout.structures.filter((s) => s.kind === 'station') : [];
+}
+
+/**
+ * Straight pieces ordered along their shared axis (by col for W–E, by row for
+ * N–S), or `undefined` unless they are one unbroken straight line: all
+ * straights, one axis, one row or column, consecutive with no gap or repeat.
+ */
+export function orderRun(pieces: readonly TrackPiece[]): TrackPiece[] | undefined {
+  const first = pieces[0];
+  if (!first || pieces.some((p) => p.kind !== 'straight')) return undefined;
+  const westEast = first.rotation % 2 === 0;
+  if (pieces.some((p) => p.rotation % 2 !== first.rotation % 2)) return undefined;
+  if (pieces.some((p) => (westEast ? p.row !== first.row : p.col !== first.col))) return undefined;
+  const along = (p: TrackPiece): number => (westEast ? p.col : p.row);
+  const ordered = [...pieces].sort((a, b) => along(a) - along(b));
+  for (let i = 1; i < ordered.length; i += 1) {
+    const prev = ordered[i - 1];
+    const here = ordered[i];
+    if (!prev || !here || along(here) !== along(prev) + 1) return undefined;
+  }
+  return ordered;
+}
+
+/** The station's pieces in order along their axis, or `undefined` when any is missing or they are not one straight line. */
+export function stationRun(layout: Layout, station: Station): TrackPiece[] | undefined {
+  if (!Array.isArray(station.pieceIds)) return undefined;
+  const byId = new Map<string, TrackPiece>();
+  for (const piece of layout.pieces) if (!byId.has(piece.id)) byId.set(piece.id, piece);
+  const pieces: TrackPiece[] = [];
+  for (const id of station.pieceIds) {
+    const piece = byId.get(id);
+    if (!piece) return undefined;
+    pieces.push(piece);
+  }
+  return orderRun(pieces);
+}
+
+/** One platform cell per piece of the run, on the station's side, in run order; `[]` for a broken run. */
+export function stationCells(layout: Layout, station: Station): { col: number; row: number }[] {
+  const run = stationRun(layout, station);
+  if (!run) return [];
+  const step = headingStep(station.side);
+  return run.map((p) => ({ col: p.col + step.dcol, row: p.row + step.drow }));
+}
+
+/**
+ * Where the platform lies along the loop: its pieces in travel order, the
+ * distance along `traceLoops(layout)[0]` at which the first begins, where the
+ * last ends, and `end − start`. `undefined` when the layout is not one loop or
+ * the run is not a consecutive stretch of it.
+ */
+export function stationSpan(
+  layout: Layout,
+  station: Station,
+): { pieceIds: string[]; start: number; end: number; length: number } | undefined {
+  const run = stationRun(layout, station);
+  const loops = traceLoops(layout);
+  const loop = loops[0];
+  if (!run || loops.length !== 1 || !loop) return undefined;
+  const wanted = new Set(run.map((p) => p.id));
+  const byId = new Map<string, TrackPiece>();
+  for (const piece of layout.pieces) if (!byId.has(piece.id)) byId.set(piece.id, piece);
+  const size = loop.length;
+  if (run.length >= size) return undefined;
+
+  // The slice starts where a station piece follows a piece that is not one.
+  const first = loop.findIndex((id, i) => wanted.has(id) && !wanted.has(loop[(i - 1 + size) % size] ?? ''));
+  if (first < 0) return undefined;
+  const pieceIds: string[] = [];
+  for (let k = 0; k < run.length; k += 1) {
+    const id = loop[(first + k) % size];
+    if (id === undefined || !wanted.has(id)) return undefined;
+    pieceIds.push(id);
+  }
+
+  let start = 0;
+  for (let i = 0; i < first; i += 1) {
+    const piece = byId.get(loop[i] ?? '');
+    if (!piece) return undefined;
+    start += pieceLength(piece);
+  }
+  const length = run.reduce((sum, p) => sum + pieceLength(p), 0);
+  return { pieceIds, start, end: start + length, length };
+}
