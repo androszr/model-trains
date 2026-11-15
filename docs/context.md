@@ -55,8 +55,9 @@ integration reviewer guards across versions.
 A browser game: a model railway on a tabletop, drawn with three.js. Milestone 1
 (plan `plans/2026-11-14-threejs-model-train-map.md`) built the map — a
 baseboard, one closed loop of track and some scenery, viewed with an orbit
-camera. On it a locomotive now runs round the loop at a fixed speed (plan
-`plans/2026-11-15-locomotive-on-track.md`).
+camera. On it a locomotive runs round the loop (plan
+`plans/2026-11-15-locomotive-on-track.md`), driven by a throttle from the
+keyboard and on-screen buttons (plan `plans/2026-11-15-locomotive-throttle.md`).
 
 **Entry chain.** `index.html` (a `<canvas id="scene">` and a hidden
 `<p id="message">`) → `src/main.ts` → `validateLayout(sampleLayout)` from
@@ -107,8 +108,9 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   from `src/render/` or `three`; `src/app.ts` joins `throttle.speed` to the
   locomotive once per frame (plan `plans/2026-11-15-locomotive-throttle.md`).
   Per frame, `startApp` runs: `Timer` `dt` → `stepThrottle` →
-  `advanceDistance(distance, throttle.speed, dt, …)` → place engine and wagons
-  → paint the readout → `controls.update()` → render. The orbit controls
+  `advanceDistance(distance, throttle.speed, dt, …)` → `signedStep` → wheel
+  angles and `stepSlack(slack, step, dt)` → place engine and wagons, spin
+  their wheels → paint the readout → `controls.update()` → render. The orbit controls
   never get `listenToKeyEvents`: the keys drive the engine, never the view.
 - `src/render/` and `src/app.ts` may import `src/track/` and `src/layouts/`,
   and `src/app.ts` imports `src/drive/`; never the reverse (lint gate).

@@ -1,4 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { sampleLayout } from '../layouts/sample';
+import { advanceDistance, MAX_STEP_SECONDS as MOTION_MAX_STEP, signedStep } from '../track/motion';
+import { buildLoopPath } from '../track/path';
+import { createSlack, SLACK_MAX, stepSlack, wagonSteps } from '../track/slack';
 import {
   applyAction,
   createThrottle,
@@ -196,5 +200,48 @@ describe('throttle', () => {
     s = drive(s, 10);
     expect(s.speed).toBeCloseTo(-0.6 * topSpeed, 9);
     expect(describeThrottle(s)).toBe('Reverse · notch 3 of 5');
+  });
+});
+
+describe('the throttle driving the train (the per-frame chain in src/app.ts)', () => {
+  const path = buildLoopPath(sampleLayout);
+  if (!path) throw new Error('sample layout has no loop');
+
+  it('a top-speed frame is far below half a lap, so signedStep reads the true direction', () => {
+    expect(topSpeed * MOTION_MAX_STEP).toBeLessThan(path.length / 2);
+  });
+
+  it('drives forward, reverses and stops with the slack in bounds and the wagons rolling the right way', () => {
+    let throttle = repeat(createThrottle(), 3, notchUp);
+    let distance = 0;
+    let slack = createSlack();
+    let maxGap = 0;
+    const frame = (dt: number): number[] => {
+      throttle = stepThrottle(throttle, dt);
+      const previous = distance;
+      distance = advanceDistance(distance, throttle.speed, dt, path.length);
+      const step = signedStep(previous, distance, path.length);
+      const next = stepSlack(slack, step, dt);
+      const rolled = wagonSteps(step, slack.extraGaps, next.extraGaps);
+      slack = next;
+      for (const gap of slack.extraGaps) {
+        expect(gap).toBeGreaterThanOrEqual(0);
+        expect(gap).toBeLessThanOrEqual(SLACK_MAX);
+        maxGap = Math.max(maxGap, gap);
+      }
+      return rolled;
+    };
+    for (let i = 0; i < 300; i += 1) frame(1 / 60);
+    expect(maxGap).toBeGreaterThan(0); // the pull-away stretched the couplings
+    throttle = reverse(throttle);
+    let rolled: number[] = [];
+    for (let i = 0; i < 600; i += 1) rolled = frame(1 / 60);
+    expect(throttle.direction).toBe('reverse');
+    expect(throttle.speed).toBeLessThan(0);
+    for (const moved of rolled) expect(moved).toBeLessThan(0);
+    throttle = stop(throttle);
+    for (let i = 0; i < 600; i += 1) frame(1 / 60);
+    expect(throttle.speed).toBe(0);
+    for (const gap of slack.extraGaps) expect(gap).toBeLessThan(1e-6);
   });
 });

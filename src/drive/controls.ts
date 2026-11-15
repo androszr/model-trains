@@ -37,11 +37,16 @@ export function attachThrottleControls(
   };
   // A mouse click must not leave the button focused: the next Space would
   // then target the button, be left to it, and press it again instead of
-  // stopping. Keyboard focus (Tab) is untouched, and nothing is blurred.
+  // stopping. Tab-ing through the panel is untouched; but focus left on a
+  // panel button by an earlier Tab is dropped when the mouse takes over, or
+  // the next Space would press that button rather than stop.
   const onMouseDown = (event: MouseEvent): void => {
     if (!(event.target instanceof Element)) return;
     const button = event.target.closest('[data-action]');
-    if (button && panel?.contains(button)) event.preventDefault();
+    if (!button || !panel?.contains(button)) return;
+    event.preventDefault();
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && panel.contains(focused)) focused.blur();
   };
   const onKeyDown = (event: KeyboardEvent): void => {
     const action = throttleActionForKey(event);

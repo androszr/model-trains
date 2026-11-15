@@ -193,3 +193,7 @@ Each must be checkable by running something. Exactly one human-only check surviv
 - Criterion 3 wording: vitest 5's non-TTY default reporter prints totals only. The verifier passed it on `pnpm exec vitest list` (both files, 19 and 12 tests) and on a `--reporter=verbose` run. Future plans should name that command.
 - Verify: PASS-WITH-MANUAL. Security and integration reviews: CLEAN. The manual check is at manual-check/2026-11-15-locomotive-throttle/check.md.
 - Open minor (audit iteration 2): a Tab-focused button keeps focus when you mouse-click another button, so Space then presses the focused one. This only happens when keyboard and mouse are mixed.
+
+### 2026-11-15 — review run
+- Merged main (wheel spin and coupling slack) into the card branch. Both changes had rewritten the per-frame loop in `src/app.ts`. The merged loop now steps the throttle, advances by `throttle.speed`, then turns the wheels and steps the slack by the real signed step. A new test in `throttle.test.ts` drives forward, reverses and stops through that chain.
+- Fixed the open minor from audit iteration 2: a mouse press on the panel now drops focus that an earlier Tab left on a panel button, so Space stops the engine instead of pressing that button. Pinned by `src/drive/controls.test.ts`.
