@@ -82,7 +82,11 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   turn; `crankOffset`: where a pin on a wheel sits for a given roll and
   quartering phase), `slack.ts` (`stepSlack`: per-coupling extra gap from the signed step
   and the frame time, capped, rippling down the train; `wagonSteps`: how far
-  each wagon really rolled, which turns its wheels).
+  each wagon really rolled, which turns its wheels),
+  `beats.ts` (`BEATS_PER_TURN`, `beatsCrossed`, `beatFractions`: one beat per
+  quarter-turn of a wheel, shared by the smoke and the coming sounds),
+  `smoke.ts` (`createSmoke`, `stepSmoke`, `puffLook`: the chimney's puffs as
+  pure frame state, a fixed pool, no randomness).
   `types.ts` also carries the optional `road` key (`RoadPiece[]`, the track's
   straight/curve grid pieces drawn as road; read as `[]` when absent),
   `connectivity.ts` has `roadRoute` (the road's ids in driving order), the checker refuses a road with a gap in it (`'road-disconnected'`, one issue per sound road piece `roadRoute` never reaches; skipped while a road piece is unreadable or shares a square, so one mistake is reported once), and
@@ -113,7 +117,9 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   one place that knows the wheel spin sign); `road.ts` draws the
   road under the ballast, `sweep.ts` holds the profile sweep the road, track
   and tunnel lining share; `hill.ts` draws the mound, the two stone portals
-  and the unlit tunnel lining; `viewport.ts` also holds the camera's
+  and the unlit tunnel lining; `smoke.ts` (`buildSmoke`: a fixed pool of
+  sprites sharing one generated `DataTexture`; `placeSmoke`) and
+  `locomotive.ts`'s `chimneyTop` (the puffs' birthplace); `viewport.ts` also holds the camera's
   `polarLimit`, `closeLimits` and `liftOffset`, which keep it above the hill)
   and
   constructs in plain Node, which is the seam the tests use; only `src/app.ts`
@@ -126,9 +132,10 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `trainMass`, `loadedConfig(config, load)` returns a `ThrottleConfig` whose
   rates account for wagon count and gradient; `travelGradient` signs the slope
   by direction; the gradient input is 0 until a sloped stretch exists.
+  `throttle.ts` also has `throttleEffort` (how hard the engine works, 0 to 1).
   Per frame, `startApp` runs: `Timer` `dt` → `stepThrottle` →
   `advanceDistance(distance, throttle.speed, dt, …)` → `signedStep` → wheel
-  angles and `stepSlack(slack, step, dt)` → place engine and wagons, spin
+  angles and `stepSlack(slack, step, dt)` → place engine, `stepSmoke` → `placeSmoke`, place wagons, spin
   their wheels → paint the readout → `controls.update()` → render. The orbit controls
   never get `listenToKeyEvents`: the keys drive the engine, never the view.
 - `src/render/` and `src/app.ts` may import `src/track/` and `src/layouts/`,
@@ -183,6 +190,13 @@ four gates on every push and pull request.
 - Weight and gradient enter the throttle only through a per-frame
   `ThrottleConfig` from `loadedConfig`; the gradient input is 0 until a sloped
   stretch exists.
+
+**Decisions** (2026-11-15, plan `2026-11-15-smoke-and-steam`):
+
+- Smoke is a pure pooled simulation drawn with sprites and a generated
+  `DataTexture`, never a canvas texture or a point cloud (point size is clamped
+  on mobile GPUs). The wheel-beat module `src/track/beats.ts` is shared with
+  the sounds card.
 
 ## Conventions
 

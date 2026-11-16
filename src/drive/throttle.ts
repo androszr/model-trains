@@ -147,6 +147,29 @@ export function throttlePhase(s: ThrottleState): ThrottlePhase {
   return 'running';
 }
 
+/** Effort while coasting or braking: a wisp. */
+export const COASTING_EFFORT = 0.15;
+/** Effort while holding a notch (or slowing toward a lower one): steady, not straining. */
+export const CRUISING_EFFORT = 0.4;
+const EFFORT_EPSILON = 1e-6;
+
+/**
+ * How hard the engine is working, in `[0, 1]`: 0 when stopped, a wisp
+ * (`COASTING_EFFORT`) while braking, stopping to reverse or coasting with the
+ * notch at zero, 1 while its speed is still climbing toward the chosen notch,
+ * and a steady `CRUISING_EFFORT` otherwise. Reads the state; changes nothing.
+ */
+export function throttleEffort(s: ThrottleState, config: ThrottleConfig = DEFAULT_THROTTLE_CONFIG): number {
+  const phase = throttlePhase(s);
+  if (phase === 'stopped') return 0;
+  if (phase === 'braking' || phase === 'reversing') return COASTING_EFFORT;
+  if (s.speed !== 0 && s.notch === 0) return COASTING_EFFORT;
+  const target = targetSpeed(s, config);
+  const gaining =
+    Math.abs(target) - Math.abs(s.speed) > EFFORT_EPSILON && (s.speed === 0 || Math.sign(target) === Math.sign(s.speed));
+  return gaining ? 1 : CRUISING_EFFORT;
+}
+
 /** The readout's text: "Stopped", "Braking", "Stopping to reverse" or "Forward · notch 3 of 5". */
 export function describeThrottle(s: ThrottleState, config: ThrottleConfig = DEFAULT_THROTTLE_CONFIG): string {
   switch (throttlePhase(s)) {

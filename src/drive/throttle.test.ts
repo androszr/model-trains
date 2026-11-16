@@ -5,6 +5,8 @@ import { buildLoopPath } from '../track/path';
 import { createSlack, SLACK_MAX, stepSlack, wagonSteps } from '../track/slack';
 import {
   applyAction,
+  COASTING_EFFORT,
+  CRUISING_EFFORT,
   createThrottle,
   DEFAULT_THROTTLE_CONFIG,
   describeThrottle,
@@ -16,6 +18,7 @@ import {
   stepThrottle,
   stop,
   targetSpeed,
+  throttleEffort,
   throttlePhase,
   type ThrottleState,
 } from './throttle';
@@ -243,5 +246,43 @@ describe('the throttle driving the train (the per-frame chain in src/app.ts)', (
     for (let i = 0; i < 600; i += 1) frame(1 / 60);
     expect(throttle.speed).toBe(0);
     for (const gap of slack.extraGaps) expect(gap).toBeLessThan(1e-6);
+  });
+});
+
+describe('throttleEffort', () => {
+  const at = (notch: number, speed: number, extra: Partial<ThrottleState> = {}): ThrottleState => ({
+    ...createThrottle(),
+    notch,
+    speed,
+    ...extra,
+  });
+
+  it('is 0 for a fresh, standing throttle', () => {
+    expect(throttleEffort(createThrottle())).toBe(0);
+  });
+
+  it('is full while gaining speed from rest', () => {
+    expect(throttleEffort(at(3, 0))).toBe(1);
+  });
+
+  it('is steady once it holds its notch', () => {
+    expect(throttleEffort(at(3, targetSpeed(at(3, 0))))).toBe(CRUISING_EFFORT);
+    expect(CRUISING_EFFORT).toBe(0.4);
+  });
+
+  it('is a wisp coasting with the notch at zero', () => {
+    expect(throttleEffort(at(0, 1))).toBe(COASTING_EFFORT);
+  });
+
+  it('is a wisp while stopping to reverse', () => {
+    expect(throttleEffort(at(2, 1, { pendingReverse: true }))).toBe(COASTING_EFFORT);
+  });
+
+  it('is full gaining speed in reverse', () => {
+    expect(throttleEffort(at(2, -0.1, { direction: 'reverse' }))).toBe(1);
+  });
+
+  it('is steady, not full, when slowing toward a lower notch', () => {
+    expect(throttleEffort(at(1, topSpeed))).toBe(CRUISING_EFFORT);
   });
 });

@@ -2,7 +2,7 @@ import { Box3, Group, Mesh, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { CELL_SIZE, TRACK_GAUGE } from '../track/constants';
 import type { Pose } from '../track/path';
-import { buildLocomotive, findLocomotive, LOCOMOTIVE_NAME, placeLocomotive } from './locomotive';
+import { buildLocomotive, chimneyTop, findLocomotive, LOCOMOTIVE_NAME, placeLocomotive } from './locomotive';
 import { RAIL_TOP } from './track';
 
 const poseFacing = (x: number, z: number, tangent: { x: number; z: number }): Pose => ({
@@ -107,5 +107,23 @@ describe('findLocomotive', () => {
     holder.add(impostor);
     root.add(holder);
     expect(findLocomotive(root)).toBeNull();
+  });
+});
+
+describe('chimneyTop', () => {
+  it('sits ahead of the centre and above the cap for a nose-east pose', () => {
+    const top = chimneyTop(poseFacing(3, 4, { x: 1, z: 0 }));
+    const cap = buildLocomotive().children.find((c) => c.name === 'chimney-cap');
+    expect(cap).toBeDefined();
+    const capTop = new Box3().setFromObject(cap as NonNullable<typeof cap>).max.y;
+    expect(top.x).toBeCloseTo(3 + 0.19, 6);
+    expect(top.z).toBeCloseTo(4, 6);
+    expect(top.y).toBeCloseTo(RAIL_TOP + capTop, 6);
+  });
+
+  it('turns with the heading: facing south it is further along +z', () => {
+    const top = chimneyTop(poseFacing(3, 4, { x: 0, z: 1 }));
+    expect(top.x).toBeCloseTo(3, 6);
+    expect(top.z).toBeCloseTo(4 + 0.19, 6);
   });
 });

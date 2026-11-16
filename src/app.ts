@@ -3,10 +3,11 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { attachThrottleControls } from './drive/controls';
 import { applyCameraInput, blendOffset, ease, type Offset, RESET_SECONDS, startOffset } from './render/cameraInput';
 import { loadedConfig, type TrainLoad, travelGradient } from './drive/load';
-import { applyAction, createThrottle, DEFAULT_THROTTLE_CONFIG, stepThrottle } from './drive/throttle';
+import { applyAction, createThrottle, DEFAULT_THROTTLE_CONFIG, stepThrottle, throttleEffort } from './drive/throttle';
 import { createLights } from './render/lights';
-import { findLocomotive, LOCOMOTIVE_LENGTH, LOCOMOTIVE_WHEEL_RADIUS, placeLocomotive, placeRods } from './render/locomotive';
+import { chimneyTop, findLocomotive, LOCOMOTIVE_LENGTH, LOCOMOTIVE_WHEEL_RADIUS, placeLocomotive, placeRods } from './render/locomotive';
 import { PALETTE } from './render/palette';
+import { buildSmoke, placeSmoke } from './render/smoke';
 import { RAIL_TOP } from './render/track';
 import { closeLimits, computeViewport, farPlane, fitDistance, liftOffset, MAX_POLAR_ANGLE, panLimit, polarLimit } from './render/viewport';
 import { buildWagons, placeWagons, WAGON_WHEEL_RADIUS } from './render/wagons';
@@ -17,6 +18,7 @@ import { hillClearance } from './track/hill';
 import { advanceDistance, signedStep } from './track/motion';
 import { buildLoopPath } from './track/path';
 import { createSlack, stepSlack, wagonSteps } from './track/slack';
+import { createSmoke, stepSmoke } from './track/smoke';
 import type { Layout } from './track/types';
 import { WAGON_COUNT, wagonPoses } from './track/wagons';
 import { advanceWheelAngle } from './track/wheels';
@@ -55,7 +57,9 @@ export function startApp(
   // The wagons share the engine's parent, so their board-space poses line up.
   // No loop means no engine, and then no wagons either.
   const wagons = buildWagons();
-  if (path && locomotive) world.add(wagons);
+  // The chimney's puffs live in the same frame, so they stay where they were born.
+  const smoke = buildSmoke();
+  if (path && locomotive) world.add(wagons, smoke);
   scene.add(world, ...createLights(size));
 
   const camera = new PerspectiveCamera(FOV_DEGREES, 1, 0.05, 200);
@@ -151,7 +155,8 @@ export function startApp(
 
   // Each frame steps the throttle, moves the engine by its speed, turns every
   // wheel by the distance it rolled (and moves the engine's side rods on its
-  // wheel angle) and steps the coupling slack, then places
+  // wheel angle) and steps the coupling slack, puffs smoke from the chimney
+  // on the wheel's beats (`stepSmoke`, then `placeSmoke`), then places
   // the wagons on the stretched gaps. The browser suspends the animation loop
   // while the tab is hidden; on the way back `stepThrottle`, `advanceDistance`
   // and `stepSlack` each cap the long gap, so the engine neither lurches to a
@@ -163,6 +168,7 @@ export function startApp(
   // less than the engine, and their wheels turn only by what they rolled.
   let wagonWheelAngles = new Array<number>(WAGON_COUNT).fill(0);
   let slack = createSlack();
+  let smokeState = createSmoke();
   // The track is level everywhere today, so the slope under the engine is 0. The "climbing stretch" follow-up card replaces this constant with a lookup along the path at the engine's distance.
   const slopeUnderEngine = 0;
   renderer.setAnimationLoop((time) => {
@@ -176,15 +182,26 @@ export function startApp(
       distance = advanceDistance(distance, throttle.speed, dt, path.length);
       // The distance wraps once a lap; the signed step is what was really moved.
       const step = signedStep(previous, distance, path.length);
+      const angleBefore = locoWheelAngle;
       locoWheelAngle = advanceWheelAngle(locoWheelAngle, step, LOCOMOTIVE_WHEEL_RADIUS);
       // Uncapped on purpose: `stepSlack` caps it as `advanceDistance` does.
       const nextSlack = stepSlack(slack, step, dt);
       const rolled = wagonSteps(step, slack.extraGaps, nextSlack.extraGaps);
       wagonWheelAngles = rolled.map((moved, k) => advanceWheelAngle(wagonWheelAngles[k] ?? 0, moved, WAGON_WHEEL_RADIUS));
       slack = nextSlack;
-      placeLocomotive(locomotive, path.poseAt(distance));
+      const pose = path.poseAt(distance);
+      placeLocomotive(locomotive, pose);
       spinWheels(locomotive, locoWheelAngle);
       placeRods(locomotive, locoWheelAngle);
+      // Beats count from the wheel's angle before it wrapped, plus how far it turned.
+      smokeState = stepSmoke(smokeState, {
+        source: chimneyTop(pose),
+        wheelAngle: angleBefore,
+        turned: step / LOCOMOTIVE_WHEEL_RADIUS,
+        effort: throttleEffort(throttle, loadedConfig(DEFAULT_THROTTLE_CONFIG, load)),
+        dt,
+      });
+      placeSmoke(smoke, smokeState);
       // The engine is placed by its centre; the first coupling hangs off its
       // rear buffer. `wagonPoses` wraps the distance round the loop itself.
       const locoRearDistance = distance - LOCOMOTIVE_LENGTH / 2;
