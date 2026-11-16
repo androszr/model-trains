@@ -118,6 +118,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   and
   constructs in plain Node, which is the seam the tests use; only `src/app.ts`
   touches `WebGLRenderer` and `OrbitControls`, and no test imports it.
+  `follow.ts` (follow-the-train target maths and the F key; imports `isTypingTarget` from `src/drive/keys.ts` — the one render → drive import, pure).
 - `src/drive/` — pure driving logic (`throttle.ts` state + `stepThrottle(dt)`,
   `keys.ts` key → action, `controls.ts` the one DOM adapter); imports nothing
   from `src/render/` or `three`; `src/app.ts` joins `throttle.speed` to the
