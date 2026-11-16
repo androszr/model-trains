@@ -4,7 +4,7 @@ import { attachThrottleControls } from './drive/controls';
 import { applyCameraInput, blendOffset, ease, type Offset, RESET_SECONDS, startOffset } from './render/cameraInput';
 import { loadedConfig, type TrainLoad, travelGradient } from './drive/load';
 import { applyAction, createThrottle, DEFAULT_THROTTLE_CONFIG, stepThrottle } from './drive/throttle';
-import { carryCamera, engineWorldPoint, followKeyPressed, releaseRadius, rideTarget, targetMoved } from './render/follow';
+import { carryCamera, engineWorldPoint, followKeyPressed, followReleased, releaseRadius, rideTarget } from './render/follow';
 import { createLights } from './render/lights';
 import { findLocomotive, LOCOMOTIVE_LENGTH, LOCOMOTIVE_WHEEL_RADIUS, placeLocomotive, placeRods } from './render/locomotive';
 import { PALETTE } from './render/palette';
@@ -34,8 +34,8 @@ const FRAME_PADDING = 1.1;
  * map is `cameraInput.ts`) and in viewport, both handled here. A double-click
  * or the Reset view button glides back to the starting view.
  * Follow train (button or F) keeps the orbit target on the engine; a pan,
- * Reset view or a double-click lets go. A pan let go just before pressing F
- * still decays inside the controls and can drop follow at once.
+ * Reset view or a double-click lets go. Only a gesture begun after following
+ * started counts as a pan: the tail of an earlier one is ridden out.
  * Both shells also share the throttle panel; they differ only in whether a
  * tap or a click presses its buttons. The orbit controls never listen to the
  * keyboard: the keys drive the engine, never the view.
@@ -134,12 +134,16 @@ export function startApp(
   let followedTarget: Vector3 | null = null;
   // Where the engine was last followed frame; null on the first, so joining adds no jump.
   let previousEngine: Vector3 | null = null;
+  // Set by any drag, pinch or wheel begun while following; only then can a
+  // target that moved mean the person took over.
+  let gestureSinceFollow = false;
   const setFollowing = (on: boolean): void => {
     following = on;
     ui.followTrain?.setAttribute('aria-pressed', on ? 'true' : 'false');
     if (on) {
       glide = null;
       previousEngine = null;
+      gestureSinceFollow = false;
       controls.zoomToCursor = false;
       controls.maxTargetRadius = boardRadius;
     } else {
@@ -157,6 +161,10 @@ export function startApp(
     glide = null;
   };
   controls.addEventListener('start', cancelGlide);
+  const noteGesture = (): void => {
+    gestureSinceFollow = true;
+  };
+  controls.addEventListener('start', noteGesture);
   canvas.addEventListener('dblclick', resetView);
   // A mouse click must not leave the button focused: Space stops the engine,
   // and with the button focused it would press the button instead. A
@@ -259,8 +267,9 @@ export function startApp(
     }
     controls.maxPolarAngle = polarLimit(camera.position.distanceTo(controls.target), clearance);
     controls.update();
-    // With zoom-to-cursor off, only a pan moves the target: the person took over.
-    if (following && followedTarget && targetMoved(followedTarget, controls.target)) setFollowing(false);
+    // With zoom-to-cursor off, only a pan moves the target: a gesture begun
+    // while following that moved it means the person took over.
+    if (following && followedTarget && followReleased(gestureSinceFollow, followedTarget, controls.target)) setFollowing(false);
     // A zoom-in this frame may have brought the camera under the limit for
     // its new distance: lift it back before drawing, so no frame is rendered
     // inside the hill. The controls read the position afresh next update.
@@ -277,6 +286,7 @@ export function startApp(
     renderer.setAnimationLoop(null);
     window.removeEventListener('resize', resize);
     controls.removeEventListener('start', cancelGlide);
+    controls.removeEventListener('start', noteGesture);
     canvas.removeEventListener('dblclick', resetView);
     ui.resetView?.removeEventListener('click', onResetClick);
     ui.followTrain?.removeEventListener('click', onFollowClick);

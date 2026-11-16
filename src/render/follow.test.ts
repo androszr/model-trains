@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { carryCamera, engineWorldPoint, followKeyPressed, followTarget, releaseRadius, rideTarget, targetMoved } from './follow';
+import { carryCamera, engineWorldPoint, followKeyPressed, followReleased, followTarget, releaseRadius, rideTarget, targetMoved } from './follow';
 
 const key = (over: Partial<Parameters<typeof followKeyPressed>[0]> = {}): Parameters<typeof followKeyPressed>[0] => ({
   key: 'f',
@@ -84,6 +84,21 @@ describe('targetMoved', () => {
   });
   it('is true for a real shift', () => {
     expect(targetMoved({ x: 1, y: 1, z: 1 }, { x: 1.01, y: 1, z: 1 })).toBe(true);
+  });
+});
+
+describe('followReleased', () => {
+  const a = { x: 1, y: 0.1, z: 1 };
+  const b = { x: 1.2, y: 0.1, z: 1 };
+  it('lets go when a gesture since following moved the target', () => {
+    expect(followReleased(true, a, b)).toBe(true);
+  });
+  it('holds on when the target drifted with no gesture since following began', () => {
+    // The tail of a pan let go just before F: the controls still move the target.
+    expect(followReleased(false, a, b)).toBe(false);
+  });
+  it('holds on through a gesture that did not move the target (turn or zoom)', () => {
+    expect(followReleased(true, a, { ...a })).toBe(false);
   });
 });
 

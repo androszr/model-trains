@@ -68,6 +68,17 @@ export function targetMoved(before: Point3, after: Point3): boolean {
   return dx * dx + dy * dy + dz * dz > FOLLOW_PAN_EPSILON;
 }
 
+/**
+ * True when following should let go this frame: the person started a drag,
+ * pinch or wheel since following began, and the target moved under us. A pan
+ * let go just before following began still decays inside the controls and
+ * nudges the target; that drift is absorbed by `rideTarget`, not read as a
+ * take-over.
+ */
+export function followReleased(gestureSinceFollow: boolean, before: Point3, after: Point3): boolean {
+  return gestureSinceFollow && targetMoved(before, after);
+}
+
 /** The engine's world-space point: it is a direct child of the shifted world group. */
 export function engineWorldPoint(enginePosition: Point3, worldPosition: Point3): Point3 {
   return { x: enginePosition.x + worldPosition.x, y: enginePosition.y + worldPosition.y, z: enginePosition.z + worldPosition.z };

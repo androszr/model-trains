@@ -133,7 +133,9 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   their wheels → paint the readout → `controls.update()` → render. The orbit controls
   never get `listenToKeyEvents`: the keys drive the engine, never the view.
 - `src/render/` and `src/app.ts` may import `src/track/` and `src/layouts/`,
-  and `src/app.ts` imports `src/drive/`; never the reverse (lint gate).
+  and `src/app.ts` imports `src/drive/`; never the reverse (lint gate). The
+  one exception is `src/render/follow.ts`, which imports the pure
+  `isTypingTarget` from `src/drive/keys.ts`.
 
 **Board space.** Origin at the board's north-west corner; `x` grows east with
 `col`, `z` grows south with `row`; north is −z; `CELL_SIZE` is 1. Cell
