@@ -1,9 +1,10 @@
-import { Box3, Mesh, type Object3D, Vector3 } from 'three';
+import { Box3, Mesh, type MeshStandardMaterial, type Object3D, Scene, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { sampleLayout } from '../layouts/sample';
 import { PLATFORM_EDGE_OFFSET, TRACK_GAUGE } from '../track/constants';
 import { boardSize, cellCenter } from '../track/geometry';
 import type { Layout } from '../track/types';
+import { applyDaylight } from './daylight';
 import { buildStations } from './station';
 import { buildWorld } from './world';
 
@@ -50,9 +51,38 @@ describe('buildStations', () => {
       'lamp-1',
       'lamp-2',
     ]);
-    expect(find(stations, 'building').children.map((c) => c.name)).toEqual(['walls', 'roof', 'door']);
+    expect(find(stations, 'building').children.map((c) => c.name)).toEqual(['walls', 'roof', 'door', 'window-1', 'window-2']);
     expect(find(stations, 'canopy').children.map((c) => c.name)).toEqual(['canopy-roof', 'post-1', 'post-2', 'post-3', 'post-4']);
     expect(find(stations, 'sign').children.map((c) => c.name)).toEqual(['board', 'leg-1', 'leg-2']);
+  });
+
+  it('marks both lamp heads to glow at dusk and leaves the posts dark (glow)', () => {
+    const scene = new Scene();
+    const stations = buildStations(sampleLayout);
+    scene.add(stations);
+    applyDaylight(scene, stations, 1);
+    for (const lamp of ['lamp-1', 'lamp-2']) {
+      const head = find(stations, lamp).getObjectByName('head') as Mesh;
+      expect(head.userData.glow).toEqual({ day: 0, dusk: 1 });
+      expect((head.material as MeshStandardMaterial).emissiveIntensity).toBe(1);
+      const post = find(stations, lamp).getObjectByName('post') as Mesh;
+      expect(post.userData.glow).toBeUndefined();
+      expect((post.material as MeshStandardMaterial).emissive.getHex()).toBe(0);
+    }
+    applyDaylight(scene, stations, 0);
+    expect(((find(stations, 'head') as Mesh).material as MeshStandardMaterial).emissiveIntensity).toBe(0);
+  });
+
+  it('puts both building windows beyond the walls on the street face', () => {
+    const building = find(station(), 'building');
+    const walls = new Box3().setFromObject(find(building, 'walls'));
+    for (const name of ['window-1', 'window-2']) {
+      const window = find(building, name) as Mesh;
+      expect(window.userData.glow).toEqual({ day: 0, dusk: 1 });
+      const box = new Box3().setFromObject(window);
+      expect(box.min.z).toBeGreaterThanOrEqual(walls.max.z - 1e-9);
+      expect(box.max.z).toBeGreaterThan(walls.max.z);
+    }
   });
 
   it('keeps the platform a safe gap outside the near rail and just above rail height', () => {

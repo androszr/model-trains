@@ -32,4 +32,11 @@ export const PALETTE = {
   hillGrass: 0x4e7d35,
   stone: 0x8f8778,
   tunnelDark: 0x14110f,
+  duskSky: 0x25305a,
+  duskSun: 0xff9448,
+  duskGround: 0x2a2838,
+  lampGlass: 0xd8d2b8,
+  lampGlow: 0xffd27a,
+  windowGlass: 0x3a4a5a,
+  windowGlow: 0xffc46b,
 } as const;

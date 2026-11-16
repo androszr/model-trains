@@ -3,6 +3,7 @@ import { PLATFORM_EDGE_OFFSET } from '../track/constants';
 import { platformFootprint } from '../track/geometry';
 import { stationRun, stationsOf } from '../track/stations';
 import type { Layout } from '../track/types';
+import { markGlow } from './daylight';
 import { PALETTE } from './palette';
 
 // Model dimensions of a station, in its local frame: +x runs along the track,
@@ -23,6 +24,7 @@ const CANOPY = { length: 3.0, depth: 0.4, thickness: 0.03, height: 0.42, postRad
 const CANOPY_NEAR = 0.13;
 const SIGN = { width: 0.5, height: 0.16, thickness: 0.02, raise: 0.3, legRadius: 0.01, fromEnd: 1.5, across: 0.5 };
 const BENCH = { length: 0.3, height: 0.08, depth: 0.1, across: 0.4, spacing: 0.9 };
+const WINDOW = { width: 0.12, height: 0.1, depth: 0.01 };
 const LAMP = { radius: 0.012, height: 0.4, head: 0.06, headHeight: 0.04, fromEnd: 0.6, across: 0.4 };
 
 interface Materials {
@@ -34,6 +36,8 @@ interface Materials {
   sign: MeshStandardMaterial;
   bench: MeshStandardMaterial;
   lamp: MeshStandardMaterial;
+  lampHead: MeshStandardMaterial;
+  window: MeshStandardMaterial;
 }
 
 function shadowed(mesh: Mesh): Mesh {
@@ -86,9 +90,17 @@ function buildBuilding(farEdge: number, materials: Materials): Group {
   shadowed(door);
   door.position.set(0, PLATFORM_TOP + DOOR.height / 2, farEdge + DOOR.depth / 2);
 
+  // Two windows on the street face, either side of the door; dark by day, lit at dusk.
+  const windows = [-1, 1].map((side, i) => {
+    const window = part('window-' + (i + 1), new BoxGeometry(WINDOW.width, WINDOW.height, WINDOW.depth), materials.window);
+    window.position.set((side * BUILDING_LENGTH) / 4, PLATFORM_TOP + WALL_HEIGHT / 2, farEdge + WINDOW.depth / 2);
+    markGlow(window, { day: 0, dusk: 1 });
+    return window;
+  });
+
   const building = new Group();
   building.name = 'building';
-  building.add(walls, roof, door);
+  building.add(walls, roof, door, ...windows);
   return building;
 }
 
@@ -128,7 +140,8 @@ function buildSign(length: number, nearEdge: number, materials: Materials): Grou
 
 function buildLamp(name: string, x: number, z: number, materials: Materials): Group {
   const stem = post('post', LAMP.radius, LAMP.height, x, z, materials.lamp);
-  const head = part('head', new BoxGeometry(LAMP.head, LAMP.headHeight, LAMP.head), materials.lamp);
+  const head = part('head', new BoxGeometry(LAMP.head, LAMP.headHeight, LAMP.head), materials.lampHead);
+  markGlow(head, { day: 0, dusk: 1 });
   head.position.set(x, PLATFORM_TOP + LAMP.height + LAMP.headHeight / 2, z);
   return group(name, stem, head);
 }
@@ -146,6 +159,8 @@ export function buildStations(layout: Layout): Group {
     sign: new MeshStandardMaterial({ color: PALETTE.signBoard, roughness: 0.8 }),
     bench: new MeshStandardMaterial({ color: PALETTE.bench, roughness: 0.9 }),
     lamp: new MeshStandardMaterial({ color: PALETTE.lampPost, roughness: 0.6, metalness: 0.3 }),
+    lampHead: new MeshStandardMaterial({ color: PALETTE.lampGlass, emissive: PALETTE.lampGlow, emissiveIntensity: 0, roughness: 0.4 }),
+    window: new MeshStandardMaterial({ color: PALETTE.windowGlass, emissive: PALETTE.windowGlow, emissiveIntensity: 0, roughness: 0.3 }),
   };
 
   for (const station of stationsOf(layout)) {
