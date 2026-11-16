@@ -32,4 +32,12 @@ export const PALETTE = {
   hillGrass: 0x4e7d35,
   stone: 0x8f8778,
   tunnelDark: 0x14110f,
+  skin: 0xe0b48f,
+  trousersDark: 0x2b3345,
+  trousersLight: 0x8a7b62,
+  coatBlue: 0x2f5d9e,
+  coatRed: 0xb03a35,
+  coatYellow: 0xd9b030,
+  coatGreen: 0x3f8a52,
+  coatGrey: 0x7d8087,
 } as const;

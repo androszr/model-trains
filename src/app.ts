@@ -7,6 +7,7 @@ import { applyAction, createThrottle, DEFAULT_THROTTLE_CONFIG, stepThrottle } fr
 import { createLights } from './render/lights';
 import { findLocomotive, LOCOMOTIVE_LENGTH, LOCOMOTIVE_WHEEL_RADIUS, placeLocomotive, placeRods } from './render/locomotive';
 import { PALETTE } from './render/palette';
+import { buildPeople } from './render/people';
 import { RAIL_TOP } from './render/track';
 import { closeLimits, computeViewport, farPlane, fitDistance, liftOffset, MAX_POLAR_ANGLE, panLimit, polarLimit } from './render/viewport';
 import { buildWagons, placeWagons, WAGON_WHEEL_RADIUS } from './render/wagons';
@@ -56,6 +57,9 @@ export function startApp(
   // No loop means no engine, and then no wagons either.
   const wagons = buildWagons();
   if (path && locomotive) world.add(wagons);
+  // The people at the stations share the world's board space; they are posed each frame from the page's age.
+  const people = buildPeople(layout);
+  world.add(people.group);
   scene.add(world, ...createLights(size));
 
   const camera = new PerspectiveCamera(FOV_DEGREES, 1, 0.05, 200);
@@ -191,6 +195,7 @@ export function startApp(
       placeWagons(wagons, wagonPoses(path, locoRearDistance, WAGON_COUNT, slack.extraGaps), RAIL_TOP);
       wagons.children.forEach((wagon, k) => spinWheels(wagon, wagonWheelAngles[k] ?? 0));
     }
+    people.place(timer.getElapsed());
     throttleUi.render(throttle);
     if (glide) {
       glide.elapsed += dt;

@@ -8,22 +8,27 @@ import { PALETTE } from './palette';
 // Model dimensions of a station, in its local frame: +x runs along the track,
 // +z points away from it, the origin is the platform's centre on the grass.
 // Where the platform sits beside the track comes from `src/track/geometry.ts`.
-const PLATFORM_DEPTH = 1.1;
-const PLATFORM_TOP = 0.12;
+export const PLATFORM_DEPTH = 1.1;
+export const PLATFORM_TOP = 0.12;
 const EDGE_STRIP_WIDTH = 0.04;
 const EDGE_STRIP_HEIGHT = 0.005;
 const BUILDING_LENGTH = 1.8;
-const BUILDING_DEPTH = 0.5;
+export const BUILDING_DEPTH = 0.5;
 const WALL_HEIGHT = 0.35;
 const ROOF_HEIGHT = 0.18;
 const ROOF_OVERHANG = 0.02;
 const DOOR = { width: 0.12, height: 0.2, depth: 0.02 };
-const CANOPY = { length: 3.0, depth: 0.4, thickness: 0.03, height: 0.42, postRadius: 0.015, postInset: 0.05 };
+export const CANOPY = { length: 3.0, depth: 0.4, thickness: 0.03, height: 0.42, postRadius: 0.015, postInset: 0.05 };
 /** The canopy's track-side edge, measured from the platform's near edge. */
-const CANOPY_NEAR = 0.13;
-const SIGN = { width: 0.5, height: 0.16, thickness: 0.02, raise: 0.3, legRadius: 0.01, fromEnd: 1.5, across: 0.5 };
-const BENCH = { length: 0.3, height: 0.08, depth: 0.1, across: 0.4, spacing: 0.9 };
-const LAMP = { radius: 0.012, height: 0.4, head: 0.06, headHeight: 0.04, fromEnd: 0.6, across: 0.4 };
+export const CANOPY_NEAR = 0.13;
+export const SIGN = { width: 0.5, height: 0.16, thickness: 0.02, raise: 0.3, legRadius: 0.01, fromEnd: 1.5, across: 0.5 };
+export const BENCH = { length: 0.3, height: 0.08, depth: 0.1, across: 0.4, spacing: 0.9 };
+export const LAMP = { radius: 0.012, height: 0.4, head: 0.06, headHeight: 0.04, fromEnd: 0.6, across: 0.4 };
+
+/** The three bench centres in the station's local frame; the benches and the people on them share this. */
+export function benchPositions(nearEdge: number): { x: number; z: number }[] {
+  return [-1, 0, 1].map((k) => ({ x: k * BENCH.spacing, z: nearEdge + BENCH.across }));
+}
 
 interface Materials {
   stone: MeshStandardMaterial;
@@ -163,9 +168,9 @@ export function buildStations(layout: Layout): Group {
     const edge = part('platform-edge', new BoxGeometry(length, EDGE_STRIP_HEIGHT, EDGE_STRIP_WIDTH), materials.edge);
     edge.position.set(0, PLATFORM_TOP + EDGE_STRIP_HEIGHT / 2, nearEdge + EDGE_STRIP_WIDTH / 2);
 
-    const benches = [-1, 0, 1].map((k, i) => {
+    const benches = benchPositions(nearEdge).map((spot, i) => {
       const bench = part(`bench-${i + 1}`, new BoxGeometry(BENCH.length, BENCH.height, BENCH.depth), materials.bench);
-      bench.position.set(k * BENCH.spacing, PLATFORM_TOP + BENCH.height / 2, nearEdge + BENCH.across);
+      bench.position.set(spot.x, PLATFORM_TOP + BENCH.height / 2, spot.z);
       return bench;
     });
     const lampX = length / 2 - LAMP.fromEnd;

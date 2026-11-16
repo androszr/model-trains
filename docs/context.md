@@ -87,6 +87,9 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   straight/curve grid pieces drawn as road; read as `[]` when absent),
   `connectivity.ts` has `roadRoute` (the road's ids in driving order), the checker refuses a road with a gap in it (`'road-disconnected'`, one issue per sound road piece `roadRoute` never reaches; skipped while a road piece is unreadable or shares a square, so one mistake is reported once), and
   `geometry.ts` has `roadCenterline`/`roadEdges`/`scatterInCell`.
+  `hash.ts` is the FNV-1a `hashUnit` (moved from render; `src/render/hash.ts` re-exports it),
+  `people.ts` is pure people placement and motion (`planPeople`, `walkerPose`, `idleYaw`; plan
+  `plans/2026-11-15-people-at-the-station.md`), and `stations.ts` gains `forecourtCells`/`forecourtClear`.
   `hill.ts` holds the tunnel's span ordering (`orderedTunnelSpan`,
   `tunnelAxis`), the hill's height profile (`hillBounds`, `hillHeightAt`)
   and the camera's `hillClearance`; `geometry.ts` places the tunnel mouths
@@ -113,7 +116,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   one place that knows the wheel spin sign); `road.ts` draws the
   road under the ballast, `sweep.ts` holds the profile sweep the road, track
   and tunnel lining share; `hill.ts` draws the mound, the two stone portals
-  and the unlit tunnel lining; `viewport.ts` also holds the camera's
+  and the unlit tunnel lining; `people.ts` (`buildPeople`: three `InstancedMesh` per station for the people, `place(seconds)` each frame); `viewport.ts` also holds the camera's
   `polarLimit`, `closeLimits` and `liftOffset`, which keep it above the hill)
   and
   constructs in plain Node, which is the seam the tests use; only `src/app.ts`
