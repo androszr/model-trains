@@ -114,9 +114,14 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   road under the ballast, `sweep.ts` holds the profile sweep the road, track
   and tunnel lining share; `hill.ts` draws the mound, the two stone portals
   and the unlit tunnel lining; `viewport.ts` also holds the camera's
-  `polarLimit`, `closeLimits` and `liftOffset`, which keep it above the hill)
-  and
-  `daylight.ts` (plan `plans/2026-11-15-time-of-day-dusk.md`: the Day/Dusk fade state `stepDaylight`, `daylightAt(blend)` for every light value, `applyDaylight` which moves the sun and recolours the sky light and background and sets `emissiveIntensity` on any mesh tagged with `markGlow`; the station lamp heads and house and station windows are tagged; the Dusk button sits beside Reset view and `src/app.ts` steps the fade each frame)
+  `polarLimit`, `closeLimits` and `liftOffset`, which keep it above the hill;
+  `daylight.ts` (plan `plans/2026-11-15-time-of-day-dusk.md`) holds the
+  Day/Dusk fade state `stepDaylight`, `daylightAt(blend)` for every light
+  value, and `applyDaylight`, which moves the sun, recolours the sky light and
+  background and sets `emissiveIntensity` on any mesh tagged with `markGlow` —
+  the station lamp heads and the house and station windows are tagged; the
+  Dusk button sits beside Reset view and `src/app.ts` steps the fade each
+  frame)
   and
   constructs in plain Node, which is the seam the tests use; only `src/app.ts`
   touches `WebGLRenderer` and `OrbitControls`, and no test imports it.

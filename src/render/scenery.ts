@@ -91,7 +91,7 @@ function buildBuilding(item: SceneryItem, materials: Materials): Mesh[] {
   roof.name = 'roof';
   roof.position.y = height;
 
-  // Two windows on each long face, proud of the wall; dark by day, lit at dusk.
+  // Two windows on each eave face (front and back, ±z), proud of the wall; dark by day, lit at dusk.
   const windows = [1, -1].flatMap((face, f) =>
     [-1, 1].map((side, i) => {
       const window = shadowed(new Mesh(new BoxGeometry(WINDOW.width, WINDOW.height, WINDOW.depth), materials.window));

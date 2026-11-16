@@ -151,6 +151,8 @@ export function startApp(
     // As with Reset view: a mouse click hands focus back so Space still stops the engine.
     if (event.detail > 0 && event.currentTarget instanceof HTMLElement) event.currentTarget.blur();
   };
+  // The page survives a hot reload; the scene starts at day, so the button must too.
+  ui.timeOfDay?.setAttribute('aria-pressed', 'false');
   ui.timeOfDay?.addEventListener('click', onTimeOfDayClick);
 
   // The throttle starts stopped and facing forward on every visit; nothing is
