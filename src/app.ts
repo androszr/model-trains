@@ -5,6 +5,7 @@ import { applyCameraInput, blendOffset, ease, type Offset, RESET_SECONDS, startO
 import { loadedConfig, type TrainLoad, travelGradient } from './drive/load';
 import { applyAction, createThrottle, DEFAULT_THROTTLE_CONFIG, stepThrottle } from './drive/throttle';
 import { createLights } from './render/lights';
+import { setTrainLamps } from './render/lamps';
 import { findLocomotive, LOCOMOTIVE_LENGTH, LOCOMOTIVE_WHEEL_RADIUS, placeLocomotive, placeRods } from './render/locomotive';
 import { PALETTE } from './render/palette';
 import { RAIL_TOP } from './render/track';
@@ -190,6 +191,7 @@ export function startApp(
       const locoRearDistance = distance - LOCOMOTIVE_LENGTH / 2;
       placeWagons(wagons, wagonPoses(path, locoRearDistance, WAGON_COUNT, slack.extraGaps), RAIL_TOP);
       wagons.children.forEach((wagon, k) => spinWheels(wagon, wagonWheelAngles[k] ?? 0));
+      setTrainLamps(locomotive, wagons, throttle.direction);
     }
     throttleUi.render(throttle);
     if (glide) {

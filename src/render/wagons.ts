@@ -1,6 +1,7 @@
 import { BoxGeometry, CylinderGeometry, Group, Mesh, MeshStandardMaterial } from 'three';
 import { TRACK_GAUGE } from '../track/constants';
 import { BOGIE_SPAN, WAGON_COUNT, WAGON_LENGTH, WAGON_WIDTH, type WagonPose } from '../track/wagons';
+import { buildLamp, LAMP_PROUD } from './lamps';
 import { PALETTE } from './palette';
 import { addWheelMark } from './wheels';
 
@@ -64,6 +65,11 @@ function buildWagon(index: number, parts: Parts): Group {
   );
   wagon.add(body);
 
+  // A tail lamp at chassis level (not in `body`), lit only on the last visible wagon.
+  const tailLamp = buildLamp('tail', -1);
+  tailLamp.position.set(-WAGON_LENGTH / 2 - LAMP_PROUD, WALL_Y, 0);
+  wagon.add(tailLamp);
+
   for (const [end, x] of [['front', BOGIE_SPAN / 2], ['rear', -BOGIE_SPAN / 2]] as const) {
     for (const [side, z] of [['left', -TRACK_GAUGE / 2], ['right', TRACK_GAUGE / 2]] as const) {
       const wheel = mesh(`wheel-${end}-${side}`, parts.wheel, parts.iron, x, WHEEL_RADIUS, z);
@@ -76,7 +82,7 @@ function buildWagon(index: number, parts: Parts): Group {
   return wagon;
 }
 
-/** A group named `wagons` holding `count` identical goods wagons, `wagon-1 … wagon-N`. */
+/** A group named `wagons` holding `count` identical goods wagons, `wagon-1 … wagon-N`, each with a rear `lamp-tail` (lit only on the last visible one). */
 export function buildWagons(count = WAGON_COUNT): Group {
   const group = new Group();
   group.name = 'wagons';

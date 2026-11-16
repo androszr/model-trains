@@ -1,4 +1,4 @@
-import { Box3, Group, Mesh, Vector3 } from 'three';
+import { Box3, Group, Mesh, type Object3D, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { CELL_SIZE, TRACK_GAUGE } from '../track/constants';
 import type { Pose } from '../track/path';
@@ -13,11 +13,21 @@ const poseFacing = (x: number, z: number, tangent: { x: number; z: number }): Po
 
 const noseOf = (loco: ReturnType<typeof buildLocomotive>): Vector3 => new Vector3(1, 0, 0).applyQuaternion(loco.quaternion);
 
+/** The model's solid bounds: a lamp's translucent light cone is not part of its body. */
+function solidBounds(root: Object3D): Box3 {
+  const box = new Box3();
+  root.updateMatrixWorld(true);
+  root.traverse((o) => {
+    if (o instanceof Mesh && o.name !== 'glow') box.expandByObject(o);
+  });
+  return box;
+}
+
 describe('buildLocomotive', () => {
   it('is a little wider than the rails, longer than it is wide, and small beside a cell', () => {
     const loco = buildLocomotive();
     expect(loco.name).toBe(LOCOMOTIVE_NAME);
-    const size = new Box3().setFromObject(loco).getSize(new Vector3());
+    const size = solidBounds(loco).getSize(new Vector3());
     expect(size.z).toBeGreaterThan(TRACK_GAUGE);
     expect(size.z).toBeLessThan(2 * TRACK_GAUGE);
     expect(size.x).toBeGreaterThan(size.z);
@@ -26,7 +36,7 @@ describe('buildLocomotive', () => {
 
   it('rests its wheels on y = 0, the top of the rail once placed', () => {
     const loco = buildLocomotive();
-    const box = new Box3().setFromObject(loco);
+    const box = solidBounds(loco);
     expect(box.min.y).toBeCloseTo(0, 6);
     expect(box.max.y).toBeLessThan(CELL_SIZE / 2);
     const wheels = loco.children.filter((c) => c.name.startsWith('wheel-'));
@@ -44,6 +54,18 @@ describe('buildLocomotive', () => {
       expect(mesh.castShadow).toBe(true);
       expect(mesh.receiveShadow).toBe(true);
     }
+  });
+
+  it('carries a nose lamp at the front of the boiler', () => {
+    const loco = buildLocomotive();
+    const lamp = loco.children.find((c) => c.name === 'lamp-nose');
+    const boiler = loco.children.find((c) => c.name === 'boiler');
+    expect(lamp).toBeDefined();
+    expect(boiler).toBeDefined();
+    if (!lamp || !boiler) return;
+    expect(new Box3().setFromObject(lamp).max.x).toBeGreaterThanOrEqual(new Box3().setFromObject(boiler).max.x);
+    expect(lamp.position.y).toBeGreaterThan(0);
+    expect(lamp.position.y).toBeLessThan(CELL_SIZE / 2);
   });
 
   it('builds the same model every time (deterministic)', () => {

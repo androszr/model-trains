@@ -1,6 +1,7 @@
 import { BoxGeometry, CylinderGeometry, Group, Mesh, type Material, MeshStandardMaterial, type Object3D } from 'three';
 import { CELL_SIZE, TRACK_GAUGE } from '../track/constants';
 import type { Pose } from '../track/path';
+import { buildLamp, LAMP_PROUD } from './lamps';
 import { PALETTE } from './palette';
 import { RAIL_TOP } from './track';
 import { crankOffset, QUARTER_TURN } from '../track/wheels';
@@ -65,7 +66,7 @@ function part(name: string, geometry: BoxGeometry | CylinderGeometry, material: 
 
 /**
  * One simple engine: frame, boiler, cab, chimney with a brass cap, a dome and
- * six wheels, each with a brass mark, and two side rods. One fixed model — no hashed variation, nothing random.
+ * six wheels, each with a brass mark, two side rods and a nose lamp. One fixed model — no hashed variation, nothing random.
  */
 export function buildLocomotive(): Group {
   const body = new MeshStandardMaterial({ color: PALETTE.locoBody, roughness: 0.6 });
@@ -99,6 +100,11 @@ export function buildLocomotive(): Group {
   dome.position.set(frontX - BOILER_LENGTH * 0.6, BOILER_TOP + 0.01, 0);
 
   loco.add(frame, boiler, cab, chimney, cap, dome);
+
+  // The headlamp (or red tail lamp when reversing) on the smokebox front, clear of the chimney.
+  const noseLamp = buildLamp('nose', 1);
+  noseLamp.position.set(frontX + LAMP_PROUD, FRAME_TOP + 1.6 * BOILER_RADIUS, 0);
+  loco.add(noseLamp);
 
   let n = 0;
   for (const side of [1, -1] as const) {
