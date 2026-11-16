@@ -45,7 +45,11 @@ describe('stepSmoke', () => {
     const next = stepSmoke(createSmoke(), input({ turned: q, effort: 1, dt: 0.4 }));
     expect(next.puffs).toHaveLength(1);
     const puff = next.puffs[0];
-    expect(puff).toMatchObject({ x: source.x, y: source.y, z: source.z, serial: 0 });
+    // The beat lands on the frame's very end, so the puff is born right at the chimney.
+    expect(puff?.serial).toBe(0);
+    expect(puff?.x).toBeCloseTo(source.x, 9);
+    expect(puff?.y).toBeCloseTo(source.y, 9);
+    expect(puff?.z).toBeCloseTo(source.z, 9);
     expect(puff?.darkness).toBeCloseTo(next.effort, 12);
     expect(next.nextSerial).toBe(1);
   });
@@ -60,6 +64,19 @@ describe('stepSmoke', () => {
       expect(age).toBeGreaterThanOrEqual(0);
       expect(age).toBeLessThanOrEqual(dt);
     }
+  });
+
+  it('starts a puff born part-way through a frame already drifted and risen for its age', () => {
+    // Two quarter-turns over the frame: the first beat falls half-way, so that puff is half a frame old.
+    const dt = 0.2;
+    const next = stepSmoke(createSmoke(), input({ turned: 2 * q, effort: 0, dt }));
+    const early = next.puffs[0];
+    expect(early?.age).toBeCloseTo(dt / 2, 9);
+    const age = early?.age ?? 0;
+    expect(early?.x).toBeCloseTo(source.x + ((early?.vx ?? 0) + DEFAULT_SMOKE_CONFIG.wind.x) * age, 12);
+    expect(early?.y).toBeCloseTo(source.y + DEFAULT_SMOKE_CONFIG.rise * age, 12);
+    expect(early?.z).toBeCloseTo(source.z + ((early?.vz ?? 0) + DEFAULT_SMOKE_CONFIG.wind.z) * age, 12);
+    expect(early?.y).toBeGreaterThan(next.puffs[1]?.y ?? Infinity);
   });
 
   it('moves a puff by its drift and rise each frame', () => {

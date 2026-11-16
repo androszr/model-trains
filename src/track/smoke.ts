@@ -121,15 +121,19 @@ export function stepSmoke(state: SmokeState, input: SmokeInput, config: SmokeCon
   for (const fraction of beatFractions(input.wheelAngle, input.turned)) {
     const serial = nextSerial;
     nextSerial += 1;
+    // Born part-way through the frame, so it has already drifted and risen for its age.
+    const age = (1 - fraction) * step;
+    const vx = (frac(serial * GOLDEN) - 0.5) * 2 * config.scatter;
+    const vz = (frac(serial * GOLDEN + 0.5) - 0.5) * 2 * config.scatter;
     puffs.push({
       serial,
-      age: (1 - fraction) * step,
+      age,
       life: config.life + config.lifePerEffort * effort,
-      x: input.source.x,
-      y: input.source.y,
-      z: input.source.z,
-      vx: (frac(serial * GOLDEN) - 0.5) * 2 * config.scatter,
-      vz: (frac(serial * GOLDEN + 0.5) - 0.5) * 2 * config.scatter,
+      x: input.source.x + (vx + config.wind.x) * age,
+      y: input.source.y + config.rise * age,
+      z: input.source.z + (vz + config.wind.z) * age,
+      vx,
+      vz,
       size: config.size + config.sizePerEffort * effort,
       darkness: effort,
     });

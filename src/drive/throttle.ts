@@ -163,7 +163,6 @@ export function throttleEffort(s: ThrottleState, config: ThrottleConfig = DEFAUL
   const phase = throttlePhase(s);
   if (phase === 'stopped') return 0;
   if (phase === 'braking' || phase === 'reversing') return COASTING_EFFORT;
-  if (s.speed !== 0 && s.notch === 0) return COASTING_EFFORT;
   const target = targetSpeed(s, config);
   const gaining =
     Math.abs(target) - Math.abs(s.speed) > EFFORT_EPSILON && (s.speed === 0 || Math.sign(target) === Math.sign(s.speed));

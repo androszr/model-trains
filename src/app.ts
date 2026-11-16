@@ -176,7 +176,8 @@ export function startApp(
     // seconds since the previous frame.
     const dt = timer.update(time).getDelta();
     const load: TrainLoad = { wagonCount: WAGON_COUNT, gradient: travelGradient(slopeUnderEngine, throttle.direction) };
-    throttle = stepThrottle(throttle, dt, loadedConfig(DEFAULT_THROTTLE_CONFIG, load));
+    const config = loadedConfig(DEFAULT_THROTTLE_CONFIG, load);
+    throttle = stepThrottle(throttle, dt, config);
     if (path && locomotive) {
       const previous = distance;
       distance = advanceDistance(distance, throttle.speed, dt, path.length);
@@ -198,7 +199,7 @@ export function startApp(
         source: chimneyTop(pose),
         wheelAngle: angleBefore,
         turned: step / LOCOMOTIVE_WHEEL_RADIUS,
-        effort: throttleEffort(throttle, loadedConfig(DEFAULT_THROTTLE_CONFIG, load)),
+        effort: throttleEffort(throttle, config),
         dt,
       });
       placeSmoke(smoke, smokeState);
