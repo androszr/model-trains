@@ -2,8 +2,11 @@ import { Color, PCFShadowMap, PerspectiveCamera, Scene, Timer, Vector3, WebGLRen
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { attachThrottleControls } from './drive/controls';
 import { applyCameraInput, blendOffset, ease, type Offset, RESET_SECONDS, startOffset } from './render/cameraInput';
+import { createSoundCues, stepSoundCues } from './sound/cues';
+import { attachSoundControls } from './sound/controls';
+import { createSoundPlayer } from './sound/player';
 import { loadedConfig, type TrainLoad, travelGradient } from './drive/load';
-import { applyAction, createThrottle, DEFAULT_THROTTLE_CONFIG, stepThrottle } from './drive/throttle';
+import { applyAction, createThrottle, DEFAULT_THROTTLE_CONFIG, stepThrottle, throttlePhase } from './drive/throttle';
 import { createLights } from './render/lights';
 import { findLocomotive, LOCOMOTIVE_LENGTH, LOCOMOTIVE_WHEEL_RADIUS, placeLocomotive, placeRods } from './render/locomotive';
 import { PALETTE } from './render/palette';
@@ -16,7 +19,7 @@ import { boardSize } from './track/geometry';
 import { hillClearance } from './track/hill';
 import { advanceDistance, signedStep } from './track/motion';
 import { buildLoopPath } from './track/path';
-import { createSlack, stepSlack, wagonSteps } from './track/slack';
+import { createSlack, SLACK_MAX, stepSlack, wagonSteps } from './track/slack';
 import type { Layout } from './track/types';
 import { WAGON_COUNT, wagonPoses } from './track/wagons';
 import { advanceWheelAngle } from './track/wheels';
@@ -35,12 +38,15 @@ const FRAME_PADDING = 1.1;
  * Both shells also share the throttle panel; they differ only in whether a
  * tap or a click presses its buttons. The orbit controls never listen to the
  * keyboard: the keys drive the engine, never the view.
+ * The Whistle button (in the throttle panel) and the Mute button (in the view
+ * row) are the same elements for tap and click; sound stays silent until the
+ * first click, tap or key press anywhere on the page.
  * Throws when the browser cannot create a WebGL context. Returns `dispose`.
  */
 export function startApp(
   canvas: HTMLCanvasElement,
   layout: Layout,
-  ui: { throttle: HTMLElement | null; readout: HTMLElement | null; resetView?: HTMLElement | null } = { throttle: null, readout: null },
+  ui: { throttle: HTMLElement | null; readout: HTMLElement | null; resetView?: HTMLElement | null; mute?: HTMLElement | null } = { throttle: null, readout: null },
 ): () => void {
   const renderer = new WebGLRenderer({ canvas, antialias: true });
   renderer.shadowMap.enabled = true;
@@ -149,6 +155,28 @@ export function startApp(
   });
   throttleUi.render(throttle);
 
+  // Synthesized in the browser, silent until the first gesture. The mute flag
+  // lives in memory only and starts unmuted.
+  const player = createSoundPlayer(() => new AudioContext());
+  let muted = false;
+  let cueState = createSoundCues();
+  const soundUi = attachSoundControls(ui.throttle, ui.mute ?? null, {
+    onAction: (action) => {
+      if (action === 'whistle') {
+        player.whistle();
+        return;
+      }
+      muted = !muted;
+      player.setMuted(muted);
+      soundUi.render(muted);
+    },
+    onUnlock: () => player.unlock(),
+    isRunning: () => player.running,
+    onHidden: () => player.suspend(),
+    onVisible: () => player.resume(),
+  });
+  soundUi.render(muted);
+
   // Each frame steps the throttle, moves the engine by its speed, turns every
   // wheel by the distance it rolled (and moves the engine's side rods on its
   // wheel angle) and steps the coupling slack, then places
@@ -181,6 +209,20 @@ export function startApp(
       const nextSlack = stepSlack(slack, step, dt);
       const rolled = wagonSteps(step, slack.extraGaps, nextSlack.extraGaps);
       wagonWheelAngles = rolled.map((moved, k) => advanceWheelAngle(wagonWheelAngles[k] ?? 0, moved, WAGON_WHEEL_RADIUS));
+      // Cues read the previous slack and the new one, so this runs before the swap.
+      const sound = stepSoundCues(cueState, {
+        step,
+        dt,
+        speed: throttle.speed,
+        topSpeed: DEFAULT_THROTTLE_CONFIG.topSpeed,
+        phase: throttlePhase(throttle),
+        wheelRadius: LOCOMOTIVE_WHEEL_RADIUS,
+        gapsBefore: slack.extraGaps,
+        gapsAfter: nextSlack.extraGaps,
+        slackMax: SLACK_MAX,
+      });
+      cueState = sound.state;
+      player.play(sound.cues);
       slack = nextSlack;
       placeLocomotive(locomotive, path.poseAt(distance));
       spinWheels(locomotive, locoWheelAngle);
@@ -224,6 +266,8 @@ export function startApp(
     canvas.removeEventListener('dblclick', resetView);
     ui.resetView?.removeEventListener('click', onResetClick);
     throttleUi.dispose();
+    soundUi.dispose();
+    player.dispose();
     timer.dispose();
     controls.dispose();
     renderer.dispose();

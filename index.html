@@ -117,7 +117,8 @@
           display: inline;
         }
       }
-      #reset-view {
+      #reset-view,
+      #mute {
         flex: none;
         min-height: 2.5rem;
         padding: 0 0.85rem;
@@ -129,7 +130,8 @@
         touch-action: manipulation;
         cursor: pointer;
       }
-      #reset-view:focus-visible {
+      #reset-view:focus-visible,
+      #mute:focus-visible {
         outline: 2px solid Highlight;
       }
     </style>
@@ -144,6 +146,7 @@
         <button type="button" data-action="notch-down">Slower</button>
         <button type="button" data-action="stop">Stop</button>
         <button type="button" data-action="notch-up">Faster</button>
+        <button type="button" data-sound="whistle">Whistle</button>
       </div>
     </div>
     <div id="view" role="group" aria-label="View">
@@ -151,6 +154,7 @@
         <span class="mouse">Drag to move · Right-drag or Shift-drag to turn · Scroll to zoom</span
         ><span class="touch">One finger to move · Two fingers to turn and zoom</span>
       </p>
+      <button type="button" id="mute" aria-pressed="false">Mute</button>
       <button type="button" id="reset-view">Reset view</button>
     </div>
     <script type="module" src="/src/main.ts"></script>

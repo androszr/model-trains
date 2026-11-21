@@ -128,9 +128,17 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   by direction; the gradient input is 0 until a sloped stretch exists.
   Per frame, `startApp` runs: `Timer` `dt` → `stepThrottle` →
   `advanceDistance(distance, throttle.speed, dt, …)` → `signedStep` → wheel
-  angles and `stepSlack(slack, step, dt)` → place engine and wagons, spin
+  angles and `stepSlack(slack, step, dt)` → `stepSoundCues` → `player.play` → place engine and wagons, spin
   their wheels → paint the readout → `controls.update()` → render. The orbit controls
   never get `listenToKeyEvents`: the keys drive the engine, never the view.
+- `src/sound/` — sound, synthesized in the browser (no samples, nothing
+  fetched): `cues.ts` (`stepSoundCues`: chuffs per wheel turn, squeal, clanks
+  from the slack, pure), `synth.ts` (recipes as plain numbers, seeded noise),
+  `player.ts` (the one Web Audio adapter over `AudioContextLike`; silent and
+  context-free until `unlock()`), `keys.ts` (H, M), `controls.ts` (the DOM
+  adapter: Whistle and Mute buttons, first-gesture unlock, hidden-tab pause).
+  Imports `src/track/` and `src/drive/` only; never `three` or `src/render/`
+  (lint gate). `src/app.ts` is the one place that names `new AudioContext()`.
 - `src/render/` and `src/app.ts` may import `src/track/` and `src/layouts/`,
   and `src/app.ts` imports `src/drive/`; never the reverse (lint gate).
 
@@ -184,6 +192,13 @@ four gates on every push and pull request.
   `ThrottleConfig` from `loadedConfig`; the gradient input is 0 until a sloped
   stretch exists.
 
+**Decisions** (2026-11-15, plan `2026-11-15-train-sounds`):
+
+- Sound is synthesized with Web Audio, never recorded samples: nothing is
+  bundled or fetched. The audio context is created on the first click, tap or
+  key press. The mute flag is in memory only; the remember-session card may
+  persist it.
+
 ## Conventions
 
 The project's own non-negotiables. Each is enforced by a preflight check, a
@@ -192,7 +207,7 @@ not pass. The planner reads these before writing, the implementer before
 coding.
 
 1. **Track logic is renderer-free.** Nothing under `src/track/`,
-   `src/layouts/` or `src/drive/` imports `three`. *(lint gate, verifier grep)*
+   `src/layouts/`, `src/drive/` or `src/sound/` imports `three`. *(lint gate, verifier grep)*
 2. **Geometry has one source.** Every rail, sleeper and scenery position comes
    from `src/track/geometry.ts`; render code holds no track maths.
    *(bug auditor)*
@@ -231,6 +246,7 @@ frame. Green proves nothing about these surfaces:
 - **Pointer and touch input** on the orbit controls — drag, wheel, pinch.
 - **Frame rate on a real phone.**
 - **The built bundle running from a real static host.**
+- **Sound as it is heard.** No test opens an audio device; the recipes and the schedule are checked, the timbre is not.
 
 ## Interview branches
 

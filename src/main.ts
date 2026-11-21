@@ -38,7 +38,8 @@ function main(): void {
   let dispose: (() => void) | undefined;
   try {
     const resetView = document.querySelector<HTMLElement>('#reset-view');
-    dispose = startApp(canvas, sampleLayout, { throttle: throttlePanel, readout, resetView });
+    const mute = document.querySelector<HTMLElement>('#mute');
+    dispose = startApp(canvas, sampleLayout, { throttle: throttlePanel, readout, resetView, mute });
   } catch (error) {
     console.error(error);
     throttlePanel?.remove();
