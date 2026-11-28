@@ -1,6 +1,7 @@
 import { Color, PCFShadowMap, PerspectiveCamera, Scene, Timer, Vector3, WebGLRenderer } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { attachThrottleControls, attachTrainControls } from './drive/controls';
+import { canChangeWagons, changeWagons } from './drive/consist';
+import { attachThrottleControls, attachTrainControls, attachWagonControls } from './drive/controls';
 import {
   anyCameraKeyHeld,
   applyCameraKeyStep,
@@ -67,7 +68,7 @@ import { buildLoopPath } from './track/path';
 import { createSlack, SLACK_MAX, stepSlack, wagonSteps } from './track/slack';
 import { createSmoke, stepSmoke } from './track/smoke';
 import type { Layout } from './track/types';
-import { COUPLING_GAP, WAGON_COUNT, WAGON_LENGTH, wagonPoses } from './track/wagons';
+import { COUPLING_GAP, MAX_WAGON_COUNT, WAGON_COUNT, WAGON_LENGTH, wagonPoses } from './track/wagons';
 import { advanceWheelAngle } from './track/wheels';
 
 const FOV_DEGREES = 45;
@@ -85,7 +86,7 @@ const FRAME_PADDING = 1.1;
  * Reset view or a double-click lets go. Only a gesture begun after following
  * started, or one still held when it started, counts as a pan: the damped
  * tail of one already let go is ridden out.
- * Both shells also share the throttle panel; they differ only in whether a
+ * Both shells also share the throttle panel and its wagon row; they differ only in whether a
  * tap or a click presses its buttons. The orbit controls never listen to the
  * keyboard; the camera keys (`cameraKeys.ts`: + - zoom, Q E turn, I J K L
  * slide, 0 reset) are applied here by writing target and position, and the
@@ -107,6 +108,8 @@ export function startApp(
     followTrain?: HTMLElement | null;
     mute?: HTMLElement | null;
     train?: HTMLElement | null;
+    wagons?: HTMLElement | null;
+    wagonsReadout?: HTMLElement | null;
   } = { throttle: null, readout: null },
 ): () => void {
   const renderer = new WebGLRenderer({ canvas, antialias: true });
@@ -121,10 +124,11 @@ export function startApp(
   const locomotive = findLocomotive(world);
   // The wagons share the engine's parent, so their board-space poses line up.
   // No loop means no engine, and then no wagons either.
-  const wagons = buildWagons();
+  // Built at the longest train; the chosen length shows the first `wagonCount` and hides the rest.
+  const wagons = buildWagons(MAX_WAGON_COUNT);
   // The chimney's puffs live in the same frame, so they stay where they were born.
   const smoke = buildSmoke();
-  const coaches = buildCoaches();
+  const coaches = buildCoaches(MAX_WAGON_COUNT);
   if (path && locomotive) world.add(wagons, coaches, smoke);
   let trainKind: TrainKind = DEFAULT_TRAIN_KIND;
   const consistFor = (kind: TrainKind) => (kind === 'passenger' ? coaches : wagons);
@@ -372,6 +376,18 @@ export function startApp(
     trainUi.render(kind);
   });
   trainUi.render(trainKind);
+  // The train's length, chosen on screen and changed only while stopped, so
+  // every coupling is at rest. The wheel
+  // angles of wagons that stay are kept.
+  let wagonCount = WAGON_COUNT;
+  const wagonsUi = attachWagonControls(ui.wagons ?? null, ui.wagonsReadout ?? null, (change) => {
+    const next = changeWagons(wagonCount, change, throttle);
+    if (next === wagonCount) return;
+    wagonCount = next;
+    // Keep each coupling's gap (and the slack's speed and pull); a new last coupling starts at rest.
+    slack = { ...slack, extraGaps: Array.from({ length: next }, (_, k) => slack.extraGaps[k] ?? 0) };
+    wagonWheelAngles = Array.from({ length: next }, (_, k) => wagonWheelAngles[k] ?? 0);
+  }, ui.throttle);
 
   // Each frame steps the throttle, moves the engine by its speed, turns every
   // wheel by the distance it rolled (and moves the engine's side rods on its
@@ -386,8 +402,8 @@ export function startApp(
   let locoWheelAngle = 0;
   // One angle per wagon: while a coupling stretches, the wagons behind it roll
   // less than the engine, and their wheels turn only by what they rolled.
-  let wagonWheelAngles = new Array<number>(WAGON_COUNT).fill(0);
-  let slack = createSlack();
+  let wagonWheelAngles = new Array<number>(wagonCount).fill(0);
+  let slack = createSlack(wagonCount);
   let smokeState = createSmoke();
   let smokeBrightness = 1;
   // The track is level everywhere today, so the slope under the engine is 0. The "climbing stretch" follow-up card replaces this constant with a lookup along the path at the engine's distance.
@@ -396,7 +412,7 @@ export function startApp(
     // three.js hands the frame time in milliseconds; the timer turns it into
     // seconds since the previous frame.
     const dt = timer.update(time).getDelta();
-    const load: TrainLoad = { wagonCount: WAGON_COUNT, gradient: travelGradient(slopeUnderEngine, throttle.direction) };
+    const load: TrainLoad = { wagonCount, gradient: travelGradient(slopeUnderEngine, throttle.direction) };
     const config = loadedConfig(DEFAULT_THROTTLE_CONFIG, load);
     throttle = stepThrottle(throttle, dt, config);
     if (path && locomotive) {
@@ -427,7 +443,7 @@ export function startApp(
       slack = nextSlack;
       // Barriers follow the train's whole length and its direction of travel (not the signed
       // step, which is 0 while stopped: a train standing on the crossing keeps the arms down).
-      const extent = trainExtent(distance, LOCOMOTIVE_LENGTH, WAGON_COUNT, WAGON_LENGTH, COUPLING_GAP, slack.extraGaps);
+      const extent = trainExtent(distance, LOCOMOTIVE_LENGTH, wagonCount, WAGON_LENGTH, COUPLING_GAP, slack.extraGaps);
       const heading = throttle.direction === 'forward' ? 1 : -1;
       for (const crossing of crossings) {
         crossing.state = stepCrossing(crossing.state, barriersWanted(crossing.span, extent, heading, path.length), dt);
@@ -450,7 +466,7 @@ export function startApp(
       // rear buffer. `wagonPoses` wraps the distance round the loop itself.
       const locoRearDistance = distance - LOCOMOTIVE_LENGTH / 2;
       const consist = consistFor(trainKind);
-      placeWagons(consist, wagonPoses(path, locoRearDistance, WAGON_COUNT, slack.extraGaps), RAIL_TOP);
+      placeWagons(consist, wagonPoses(path, locoRearDistance, wagonCount, slack.extraGaps), RAIL_TOP);
       consist.children.forEach((wagon, k) => spinWheels(wagon, wagonWheelAngles[k] ?? 0));
       setTrainLamps(locomotive, consist, throttle.direction);
     }
@@ -491,6 +507,7 @@ export function startApp(
     // The firebox is the one glow part written every frame, after the fade so the fade never overwrites it.
     if (locomotive) flickerFirebox(locomotive, timer.getElapsed(), daylight.blend);
     if (shownTimeOfDay(daylight) !== paintedTimeOfDay) paintTimeOfDay();
+    wagonsUi.render(wagonCount, canChangeWagons(throttle), trainKind);
     if (glide) {
       glide.elapsed += dt;
       const t = ease(glide.elapsed / RESET_SECONDS);
@@ -553,6 +570,7 @@ export function startApp(
     soundUi.dispose();
     player.dispose();
     trainUi.dispose();
+    wagonsUi.dispose();
     timer.dispose();
     controls.dispose();
     renderer.dispose();

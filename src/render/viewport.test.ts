@@ -258,6 +258,7 @@ describe('the camera at its closest and flattest over the sample hill', () => {
   // An exhaustive sweep of about 1.6 million corners: a per-corner `expect`
   // made it take over 30 s, so misses are counted and asserted once.
   it('never puts a corner of the near clip below the hill top', () => {
+    const below: { aspect: number; tx: number; tz: number; step: number; d: number; cx: number; cy: number; y: number }[] = [];
     for (const aspect of [390 / 844, 0.3, 16 / 9, 3]) {
       const limits = closeLimits(Math.max(0.6, radius * 0.25), hillClearance(sampleLayout), 45, aspect, fitDistance(24, 14, 45, aspect) * 2.2);
       const camera = new PerspectiveCamera(45, aspect, limits.near, 100);
@@ -300,6 +301,7 @@ describe('the camera at its closest and flattest over the sample hill', () => {
       expect(lowest).toBeGreaterThan(0);
       expect(checked).toBeGreaterThan(1000);
     }
+    expect(below).toEqual([]);
   });
 });
 

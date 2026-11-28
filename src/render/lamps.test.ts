@@ -180,6 +180,19 @@ describe('setTrainLamps', () => {
     const loco = buildLocomotive();
     setTrainLamps(loco, buildWagons(0), 'reverse');
     expect(roleOf(loco, 'lamp-nose')).toBe('tail');
+    expect(roleOf(loco, 'lamp-rear')).toBe('head');
+    setTrainLamps(loco, buildWagons(0), 'forward');
+    expect(roleOf(loco, 'lamp-rear')).toBe('tail');
+  });
+
+  it('keeps the engine rear lamp dark while a wagon is coupled, and lights it once all are hidden', () => {
+    const loco = buildLocomotive();
+    const wagons = buildWagons(2);
+    setTrainLamps(loco, wagons, 'forward');
+    expect(roleOf(loco, 'lamp-rear')).toBe('off');
+    for (const w of wagons.children) w.visible = false;
+    setTrainLamps(loco, wagons, 'forward');
+    expect(roleOf(loco, 'lamp-rear')).toBe('tail');
   });
 
   it('does not throw when there are no lamps', () => {

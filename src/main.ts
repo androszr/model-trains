@@ -42,8 +42,10 @@ function main(): void {
     const followTrain = document.querySelector<HTMLElement>('#follow-train');
     const mute = document.querySelector<HTMLElement>('#mute');
     const train = document.querySelector<HTMLElement>('#train');
+    const wagons = document.querySelector<HTMLElement>('#wagons');
+    const wagonsReadout = document.querySelector<HTMLElement>('#wagons-readout');
     const runDay = document.querySelector<HTMLElement>('#run-day');
-    dispose = startApp(canvas, sampleLayout, { throttle: throttlePanel, readout, resetView, timeOfDay, runDay, followTrain, mute, train });
+    dispose = startApp(canvas, sampleLayout, { throttle: throttlePanel, readout, resetView, timeOfDay, runDay, followTrain, mute, train, wagons, wagonsReadout });
   } catch (error) {
     console.error(error);
     throttlePanel?.remove();

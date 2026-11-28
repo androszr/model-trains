@@ -127,6 +127,10 @@ export function buildLocomotive(): Group {
   const noseLamp = buildLamp('nose', 1);
   noseLamp.position.set(frontX + LAMP_PROUD, FRAME_TOP + 1.6 * BOILER_RADIUS, 0);
   loco.add(noseLamp);
+  // A lamp on the cab's back, lit only when no wagon or coach is coupled behind (a light engine).
+  const rearLamp = buildLamp('rear', -1);
+  rearLamp.position.set(-LENGTH / 2 - LAMP_PROUD, FRAME_TOP + CAB_HEIGHT / 2, 0);
+  loco.add(rearLamp);
 
   // Two warm cab panes that follow the dusk fade like the station windows.
   const paneGlass = new MeshStandardMaterial({

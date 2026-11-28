@@ -1,6 +1,6 @@
 import { Box3, Mesh, MeshStandardMaterial, type Object3D, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { type PathSampler, wagonPoses } from '../track/wagons';
+import { MAX_WAGON_COUNT, type PathSampler, wagonPoses } from '../track/wagons';
 import { PALETTE } from './palette';
 import { Group } from 'three';
 import { addUnderframe, buildWagons, placeWagons } from './wagons';
@@ -119,6 +119,13 @@ describe('placeWagons', () => {
     const group = buildWagons();
     placeWagons(group, wagonPoses(lineSampler(10), 5).slice(0, 2), railTop);
     expect(group.children.map((c) => c.visible)).toEqual([true, true, false]);
+  });
+
+  it('builds the most wagons and shows only the first few', () => {
+    const group = buildWagons(MAX_WAGON_COUNT);
+    expect(group.children.map((c) => c.name)).toEqual(['wagon-1', 'wagon-2', 'wagon-3', 'wagon-4', 'wagon-5', 'wagon-6', 'wagon-7', 'wagon-8']);
+    placeWagons(group, wagonPoses(lineSampler(10), 5, 3), railTop);
+    expect(group.children.map((c) => c.visible)).toEqual([true, true, true, false, false, false, false, false]);
   });
 });
 

@@ -35,6 +35,15 @@ describe('createSlack', () => {
     expect(createSlack()).toEqual({ speed: 0, pull: 0, extraGaps: [0, 0, 0] });
     expect(createSlack(2).extraGaps).toEqual([0, 0]);
   });
+
+  it('an empty train has no couplings, still tracks speed, and has no wagon steps', () => {
+    const empty = createSlack(0);
+    expect(empty.extraGaps).toEqual([]);
+    const next = stepSlack(empty, 1.5 * DT, DT);
+    expect(next.extraGaps).toEqual([]);
+    expect(next.speed).toBeGreaterThan(0);
+    expect(wagonSteps(0.025, [], [])).toEqual([]);
+  });
 });
 
 describe('stepSlack', () => {

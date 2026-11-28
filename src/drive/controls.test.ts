@@ -3,11 +3,17 @@
  * touches (the suite runs in plain Node with no DOM).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { attachThrottleControls, attachTrainControls } from './controls';
+import { attachThrottleControls, attachTrainControls, attachWagonControls } from './controls';
+import type { WagonChange } from './consist';
 import { createThrottle, notchUp, type ThrottleAction } from './throttle';
 import type { TrainKind } from './train';
 
 type Listener = (event: unknown) => void;
+
+/** `[data-wagons]` or `button[data-train]` → `wagons` / `train`. */
+function dataKey(selector: string): string {
+  return /data-(\w+)/.exec(selector)?.[1] ?? '';
+}
 
 class FakeElement {
   readonly listeners = new Map<string, Listener>();
@@ -16,18 +22,22 @@ class FakeElement {
   blurred = 0;
   parent: FakeElement | null = null;
   id = '';
+  disabled = false;
+  title = '';
   readonly attributes: Record<string, string> = {};
   readonly children: FakeElement[] = [];
-  constructor(readonly tagName: string, action?: string, train?: string) {
+  /** `data`: a train kind becomes `data-train`, anything else `data-wagons`. */
+  constructor(readonly tagName: string, action?: string, data?: string) {
     if (action) this.dataset.action = action;
-    if (train) this.dataset.train = train;
+    if (data === 'freight' || data === 'passenger') this.dataset.train = data;
+    else if (data) this.dataset.wagons = data;
   }
   setAttribute(name: string, value: string): void {
     this.attributes[name] = value;
   }
   querySelectorAll(selector: string): FakeElement[] {
-    const key = selector.includes('data-train') ? 'train' : 'action';
-    return this.children.filter((c) => c.dataset[key] !== undefined);
+    const key = dataKey(selector);
+    return this.children.filter((child) => key in child.dataset);
   }
   addEventListener(type: string, listener: Listener): void {
     this.listeners.set(type, listener);
@@ -39,11 +49,10 @@ class FakeElement {
     for (let node = other as FakeElement | null; node; node = node.parent) if (node === this) return true;
     return false;
   }
-  closest(selector: string): FakeElement | null {
+  closest(selector = '[data-action]'): FakeElement | null {
     if (selector === '#throttle') return this.id === 'throttle' ? this : this.parent ? this.parent.closest(selector) : null;
-    const key = selector.includes('data-train') ? 'train' : 'action';
     const tagOk = !selector.startsWith('button') || this.tagName === 'BUTTON';
-    if (tagOk && this.dataset[key] !== undefined) return this;
+    if (tagOk && dataKey(selector) in this.dataset) return this;
     return this.parent ? this.parent.closest(selector) : null;
   }
   blur(): void {
@@ -222,6 +231,153 @@ describe('attachTrainControls', () => {
     const ui = attachTrainControls(null, () => undefined);
     expect(() => {
       ui.render('passenger');
+      ui.dispose();
+    }).not.toThrow();
+    expect(windowListeners.size).toBe(0);
+  });
+});
+
+function wagonSetup() {
+  const panel = new FakeElement('DIV');
+  const readout = new FakeElement('OUTPUT');
+  const remove = new FakeElement('BUTTON', undefined, 'remove-wagon');
+  const add = new FakeElement('BUTTON', undefined, 'add-wagon');
+  const faster = new FakeElement('BUTTON', 'notch-up');
+  for (const b of [remove, add, faster]) {
+    b.parent = panel;
+    panel.children.push(b);
+  }
+  const changes: WagonChange[] = [];
+  const ui = attachWagonControls(panel as unknown as HTMLElement, readout as unknown as HTMLElement, (c) => changes.push(c));
+  return { panel, readout, remove, add, faster, changes, ui };
+}
+
+describe('attachWagonControls', () => {
+  it('a click on + or - sends its change', () => {
+    const { panel, add, remove, changes } = wagonSetup();
+    panel.listeners.get('click')?.({ target: add });
+    panel.listeners.get('click')?.({ target: remove });
+    expect(changes).toEqual(['add-wagon', 'remove-wagon']);
+  });
+
+  it('a click on a non-wagon button sends nothing', () => {
+    const { panel, faster, changes } = wagonSetup();
+    panel.listeners.get('click')?.({ target: faster });
+    expect(changes).toEqual([]);
+  });
+
+  it('paints the count and enables both buttons', () => {
+    const { panel, readout, add, remove, ui } = wagonSetup();
+    ui.render(3, true);
+    expect(readout.textContent).toBe('3 wagons');
+    expect(panel.dataset.count).toBe('3');
+    expect(add.disabled).toBe(false);
+    expect(remove.disabled).toBe(false);
+  });
+
+  it('greys both buttons out while the train moves', () => {
+    const { add, remove, ui } = wagonSetup();
+    ui.render(3, false);
+    expect(add.disabled).toBe(true);
+    expect(remove.disabled).toBe(true);
+  });
+
+  it('greys + out at eight and - out at none', () => {
+    const { add, remove, ui } = wagonSetup();
+    ui.render(8, true);
+    expect([add.disabled, remove.disabled]).toEqual([true, false]);
+    ui.render(0, true);
+    expect([add.disabled, remove.disabled]).toEqual([false, true]);
+  });
+
+  it('a mouse press on a wagon button keeps focus off it', () => {
+    const { panel, add, remove } = wagonSetup();
+    activeElement = remove;
+    const preventDefault = vi.fn();
+    panel.listeners.get('mousedown')?.({ target: add, preventDefault });
+    expect(preventDefault).toHaveBeenCalledOnce();
+    expect(remove.blurred).toBe(1);
+  });
+
+  it('buttons come back to life when the train stops again', () => {
+    const { add, remove, ui } = wagonSetup();
+    ui.render(3, false);
+    ui.render(3, true);
+    expect([add.disabled, remove.disabled]).toEqual([false, false]);
+  });
+
+  it('names coaches on a passenger train', () => {
+    const { readout, ui } = wagonSetup();
+    ui.render(3, true);
+    ui.render(3, true, 'passenger');
+    expect(readout.textContent).toBe('3 coaches');
+    ui.render(1, true, 'passenger');
+    expect(readout.textContent).toBe('1 coach');
+  });
+
+  it('repaints the readout when the count changes', () => {
+    const { readout, ui } = wagonSetup();
+    ui.render(1, true);
+    expect(readout.textContent).toBe('1 wagon');
+    ui.render(0, true);
+    expect(readout.textContent).toBe('No wagons');
+  });
+
+  it('ignores a click on a button whose wagon change is unknown', () => {
+    const { panel, changes } = wagonSetup();
+    const odd = new FakeElement('BUTTON', undefined, 'sideways');
+    odd.parent = panel;
+    panel.listeners.get('click')?.({ target: odd });
+    expect(changes).toEqual([]);
+  });
+
+  it('a mouse press on a wagon button also drops focus left on a throttle button', () => {
+    const outer = new FakeElement('DIV');
+    const faster = new FakeElement('BUTTON', 'notch-up');
+    faster.parent = outer;
+    const panel = new FakeElement('DIV');
+    panel.parent = outer;
+    const add = new FakeElement('BUTTON', undefined, 'add-wagon');
+    add.parent = panel;
+    panel.children.push(add);
+    attachWagonControls(panel as unknown as HTMLElement, null, () => undefined, outer as unknown as HTMLElement);
+    activeElement = faster;
+    panel.listeners.get('mousedown')?.({ target: add, preventDefault: () => undefined });
+    expect(faster.blurred).toBe(1);
+  });
+
+  it('the row itself and its readout are not buttons, even after a render', () => {
+    const { panel, readout, ui, changes } = wagonSetup();
+    ui.render(3, true);
+    readout.parent = panel;
+    const preventDefault = vi.fn();
+    panel.listeners.get('mousedown')?.({ target: readout, preventDefault });
+    panel.listeners.get('mousedown')?.({ target: panel, preventDefault });
+    panel.listeners.get('click')?.({ target: panel });
+    expect(preventDefault).not.toHaveBeenCalled();
+    expect(changes).toEqual([]);
+  });
+
+  it('titles say why a button is greyed out, and are empty when it works', () => {
+    const { add, remove, ui } = wagonSetup();
+    ui.render(3, false);
+    expect(add.title).toBe('Stop the train to change its length');
+    ui.render(8, true);
+    expect([add.title, remove.title]).toEqual(['At most eight wagons', '']);
+    ui.render(0, true);
+    expect([add.title, remove.title]).toEqual(['', 'No wagons left to take off']);
+  });
+
+  it('dispose removes click and mousedown', () => {
+    const { panel, ui } = wagonSetup();
+    ui.dispose();
+    expect(panel.listeners.size).toBe(0);
+  });
+
+  it('a null panel neither throws nor registers listeners', () => {
+    const ui = attachWagonControls(null, null, () => undefined);
+    expect(() => {
+      ui.render(3, true);
       ui.dispose();
     }).not.toThrow();
     expect(windowListeners.size).toBe(0);

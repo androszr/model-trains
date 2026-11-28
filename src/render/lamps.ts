@@ -133,13 +133,19 @@ export function lampRoles(direction: LampDirection): { nose: LampRole; tail: Lam
   return direction === 'forward' ? { nose: 'head', tail: 'tail' } : { nose: 'tail', tail: 'head' };
 }
 
-/** Assign every lamp on the train once per frame. Missing lamps are skipped. */
+/**
+ * Assign every lamp on the train once per frame. Missing lamps are skipped.
+ * With no wagon visible (a light engine, or a hidden consist) the engine's own
+ * rear lamp takes the tail's role.
+ */
 export function setTrainLamps(locomotive: Object3D, wagons: Object3D, direction: LampDirection, strength = 1): void {
   const roles = lampRoles(direction);
   const nose = locomotive.getObjectByName(`${LAMP_NAME_PREFIX}nose`);
   if (nose) setLampRole(nose, roles.nose, strength);
   let last: Object3D | undefined;
   for (const wagon of wagons.children) if (wagon.visible) last = wagon;
+  const rear = locomotive.getObjectByName(`${LAMP_NAME_PREFIX}rear`);
+  if (rear) setLampRole(rear, last ? 'off' : roles.tail, strength);
   for (const wagon of wagons.children) {
     const tail = wagon.getObjectByName(`${LAMP_NAME_PREFIX}tail`);
     if (tail) setLampRole(tail, wagon === last ? roles.tail : 'off', strength);

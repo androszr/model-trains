@@ -79,6 +79,13 @@ describe('trainExtent', () => {
     expect(front - rear).toBeCloseTo(0.5 + 3 * 0.08 + 3 * 0.5, 9);
   });
 
+  it('follows the chosen train length: none to eight wagons', () => {
+    const none = trainExtent(10, 0.5, 0, 0.5, 0.08, []);
+    expect(none.front - none.rear).toBeCloseTo(0.5, 9);
+    const eight = trainExtent(10, 0.5, 8, 0.5, 0.08, []);
+    expect(eight.front - eight.rear).toBeCloseTo(0.5 + 8 * 0.08 + 8 * 0.5, 9);
+  });
+
   it('adds slack gaps and counts missing ones as 0', () => {
     const { front, rear } = trainExtent(10, 0.5, 3, 0.5, 0.08, [0.1, 0.2]);
     expect(front - rear).toBeCloseTo(0.5 + 3 * 0.08 + 3 * 0.5 + 0.3, 9);
