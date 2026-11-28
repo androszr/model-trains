@@ -171,7 +171,8 @@ export function startApp(
       soundUi.render(muted);
     },
     onUnlock: () => player.unlock(),
-    isRunning: () => player.running,
+    // A browser with no Web Audio counts as settled, so the unlock listeners go.
+    isRunning: () => player.running || player.unavailable,
     onHidden: () => player.suspend(),
     onVisible: () => player.resume(),
   });

@@ -65,6 +65,8 @@ export interface SoundPlayer {
   readonly unlocked: boolean;
   /** True once the context exists and the browser lets it run. */
   readonly running: boolean;
+  /** True once the browser has refused to make a context at all: sound stays off for good. */
+  readonly unavailable: boolean;
   setMuted(flag: boolean): void;
   readonly muted: boolean;
   play(cues: SoundCues): void;
@@ -89,6 +91,7 @@ export function createSoundPlayer(makeContext: () => AudioContextLike): SoundPla
   let squealOsc: OscillatorNodeLike | null = null;
   let squealGain: GainNodeLike | null = null;
   let muted = false;
+  let unavailable = false;
 
   const clank = (soft: boolean): void => {
     if (!ctx || !master) return;
@@ -134,23 +137,41 @@ export function createSoundPlayer(makeContext: () => AudioContextLike): SoundPla
         if (ctx.state !== 'running') swallow(ctx.resume());
         return;
       }
-      const made = makeContext();
-      ctx = made;
-      master = made.createGain();
-      master.gain.value = muted ? 0 : MASTER_GAIN;
-      master.connect(made.destination);
-      const length = Math.floor(made.sampleRate * NOISE_SECONDS);
-      noise = made.createBuffer(1, length, made.sampleRate);
-      noise.getChannelData(0).set(noiseSamples(length, 1));
-      squealGain = made.createGain();
-      squealGain.gain.value = 0;
-      squealGain.connect(master);
-      squealOsc = made.createOscillator();
-      squealOsc.type = 'sawtooth';
-      squealOsc.frequency.value = squealRecipe(0).hz;
-      squealOsc.connect(squealGain);
-      squealOsc.start();
-      swallow(made.resume());
+      if (unavailable) return;
+      // No Web Audio, or the browser refuses another context: stay silent
+      // rather than throw out of every click, and never try again.
+      let made: AudioContextLike | null = null;
+      try {
+        made = makeContext();
+        ctx = made;
+        master = made.createGain();
+        master.gain.value = muted ? 0 : MASTER_GAIN;
+        master.connect(made.destination);
+        const length = Math.floor(made.sampleRate * NOISE_SECONDS);
+        noise = made.createBuffer(1, length, made.sampleRate);
+        noise.getChannelData(0).set(noiseSamples(length, 1));
+        squealGain = made.createGain();
+        squealGain.gain.value = 0;
+        squealGain.connect(master);
+        squealOsc = made.createOscillator();
+        squealOsc.type = 'sawtooth';
+        squealOsc.frequency.value = squealRecipe(0).hz;
+        squealOsc.connect(squealGain);
+        squealOsc.start();
+        swallow(made.resume());
+      } catch {
+        unavailable = true;
+        try {
+          if (made) swallow(made.close());
+        } catch {
+          // Already broken; nothing left to release.
+        }
+        ctx = null;
+        master = null;
+        noise = null;
+        squealOsc = null;
+        squealGain = null;
+      }
     },
     get unlocked() {
       return ctx !== null;
@@ -161,6 +182,9 @@ export function createSoundPlayer(makeContext: () => AudioContextLike): SoundPla
     },
     get running() {
       return ctx !== null && ctx.state === 'running';
+    },
+    get unavailable() {
+      return unavailable;
     },
     get muted() {
       return muted;

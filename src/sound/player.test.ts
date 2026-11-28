@@ -194,6 +194,34 @@ describe('createSoundPlayer', () => {
     await Promise.resolve();
   });
 
+  it('stays silent, without throwing, when the browser cannot make a context', () => {
+    const make = vi.fn((): AudioContextLike => {
+      throw new ReferenceError('AudioContext is not defined');
+    });
+    const player = createSoundPlayer(make);
+    expect(() => player.unlock()).not.toThrow();
+    expect(player.unavailable).toBe(true);
+    expect(player.unlocked).toBe(false);
+    expect(player.running).toBe(false);
+    expect(() => {
+      player.unlock();
+      player.whistle();
+      player.play({ ...CUES, chuffs: 2, clanks: 1 });
+    }).not.toThrow();
+    expect(make).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes a half-built context and stays silent when setting it up fails', () => {
+    const { ctx, player } = setup();
+    ctx.createBuffer = () => {
+      throw new Error('no buffer');
+    };
+    expect(() => player.unlock()).not.toThrow();
+    expect(player.unavailable).toBe(true);
+    expect(player.unlocked).toBe(false);
+    expect(ctx.closed).toBe(1);
+  });
+
   it('closes the context on dispose', () => {
     const { ctx, player } = setup();
     player.unlock();
