@@ -4,6 +4,7 @@ import { attachThrottleControls } from './drive/controls';
 import { applyCameraInput, blendOffset, ease, type Offset, RESET_SECONDS, startOffset } from './render/cameraInput';
 import { loadedConfig, type TrainLoad, travelGradient } from './drive/load';
 import { applyAction, createThrottle, DEFAULT_THROTTLE_CONFIG, stepThrottle } from './drive/throttle';
+import { findCrossings, placeCrossing } from './render/crossing';
 import { createLights } from './render/lights';
 import { findLocomotive, LOCOMOTIVE_LENGTH, LOCOMOTIVE_WHEEL_RADIUS, placeLocomotive, placeRods } from './render/locomotive';
 import { PALETTE } from './render/palette';
@@ -12,13 +13,14 @@ import { closeLimits, closestZoom, computeViewport, farPlane, fitDistance, liftO
 import { buildWagons, placeWagons, WAGON_WHEEL_RADIUS } from './render/wagons';
 import { spinWheels } from './render/wheels';
 import { buildWorld } from './render/world';
+import { barriersWanted, createCrossingState, crossingSpan, levelCrossings, stepCrossing, trainExtent } from './track/crossings';
 import { boardSize } from './track/geometry';
 import { hillClearance } from './track/hill';
 import { advanceDistance, signedStep } from './track/motion';
 import { buildLoopPath } from './track/path';
 import { createSlack, stepSlack, wagonSteps } from './track/slack';
 import type { Layout } from './track/types';
-import { WAGON_COUNT, wagonPoses } from './track/wagons';
+import { COUPLING_GAP, WAGON_COUNT, WAGON_LENGTH, wagonPoses } from './track/wagons';
 import { advanceWheelAngle } from './track/wheels';
 
 const FOV_DEGREES = 45;
@@ -56,6 +58,13 @@ export function startApp(
   // No loop means no engine, and then no wagons either.
   const wagons = buildWagons();
   if (path && locomotive) world.add(wagons);
+  // Each level crossing keeps its own barrier state; one the loop does not reach is left alone.
+  const crossingInfo = levelCrossings(layout);
+  const crossings = findCrossings(world).flatMap((group) => {
+    const info = crossingInfo.find((c) => c.id === group.name);
+    const span = info ? crossingSpan(layout, info) : undefined;
+    return span ? [{ group, span, state: createCrossingState() }] : [];
+  });
   scene.add(world, ...createLights(size));
 
   const camera = new PerspectiveCamera(FOV_DEGREES, 1, 0.05, 200);
@@ -182,6 +191,14 @@ export function startApp(
       const rolled = wagonSteps(step, slack.extraGaps, nextSlack.extraGaps);
       wagonWheelAngles = rolled.map((moved, k) => advanceWheelAngle(wagonWheelAngles[k] ?? 0, moved, WAGON_WHEEL_RADIUS));
       slack = nextSlack;
+      // Barriers follow the train's whole length and its direction of travel (not the signed
+      // step, which is 0 while stopped: a train standing on the crossing keeps the arms down).
+      const extent = trainExtent(distance, LOCOMOTIVE_LENGTH, WAGON_COUNT, WAGON_LENGTH, COUPLING_GAP, slack.extraGaps);
+      const heading = throttle.direction === 'forward' ? 1 : -1;
+      for (const crossing of crossings) {
+        crossing.state = stepCrossing(crossing.state, barriersWanted(crossing.span, extent, heading, path.length), dt);
+        placeCrossing(crossing.group, crossing.state);
+      }
       placeLocomotive(locomotive, path.poseAt(distance));
       spinWheels(locomotive, locoWheelAngle);
       placeRods(locomotive, locoWheelAngle);

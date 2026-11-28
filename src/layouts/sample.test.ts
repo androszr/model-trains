@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LAYOUT_VERSION } from '../track/constants';
 import { roadRoute, traceLoops, traceSiding } from '../track/connectivity';
+import { levelCrossings } from '../track/crossings';
 import { pieceCenterline, pieceLength } from '../track/geometry';
 import { stationCells, stationsOf } from '../track/stations';
 import type { Point2, TrackPiece } from '../track/types';
@@ -148,6 +149,13 @@ describe('sampleLayout', () => {
     // The south end leaves the board through its S port.
     const last = road.find((p) => p.id === 'r-south-18');
     expect(last).toMatchObject({ col: 17 + O.col, row: sampleLayout.board.rows - 1, kind: 'straight' });
+  });
+
+  it('has exactly one level crossing, on the reserved piece', () => {
+    const found = levelCrossings(sampleLayout);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ col: 17 + O.col, row: 8 + O.row, roadPieceId: 'r-south-8' });
+    expect(found[0]?.trackPieceId).toBe(reservedZones.crossing.pieceIds[0]);
   });
 
   it('the road meets the track only at the reserved crossing', () => {
