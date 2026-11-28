@@ -135,7 +135,7 @@ describe('sampleLayout', () => {
   it('has exactly one level crossing, on the reserved piece', () => {
     const found = levelCrossings(sampleLayout);
     expect(found).toHaveLength(1);
-    expect(found[0]).toMatchObject({ col: 17, row: 8, roadPieceId: 'r-south-8' });
+    expect(found[0]).toMatchObject({ col: 17 + O.col, row: 8 + O.row, roadPieceId: 'r-south-8' });
     expect(found[0]?.trackPieceId).toBe(reservedZones.crossing.pieceIds[0]);
   });
 
