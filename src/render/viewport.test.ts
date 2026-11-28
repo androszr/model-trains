@@ -254,6 +254,7 @@ describe('the camera at its closest and flattest over the sample hill', () => {
   // little further, lying as flat as the limit allows — including a camera a
   // fast zoom left too low, lifted back by `liftOffset`.
   it('never puts a corner of the near clip below the hill top', () => {
+    const below: { aspect: number; tx: number; tz: number; step: number; d: number; cx: number; cy: number; y: number }[] = [];
     for (const aspect of [390 / 844, 0.3, 16 / 9, 3]) {
       const limits = closeLimits(Math.max(0.6, radius * 0.25), hillClearance(sampleLayout), 45, aspect, fitDistance(24, 14, 45, aspect) * 2.2);
       const camera = new PerspectiveCamera(45, aspect, limits.near, 100);
@@ -283,8 +284,10 @@ describe('the camera at its closest and flattest over the sample hill', () => {
                 ] as const) {
                   const corner = new Vector3(cx, cy, -1).unproject(camera);
                   // Above the peak, so above the mound wherever the corner is.
-                  expect(corner.y).toBeGreaterThan(hill.height);
-                  expect(corner.y).toBeGreaterThan(hillHeightAt(hill, 'ns', corner.x, corner.z));
+                  // Collected and asserted once: an expect per corner made
+                  // this test outlast the 5 s timeout on a loaded machine.
+                  const margin = Math.min(corner.y - hill.height, corner.y - hillHeightAt(hill, 'ns', corner.x, corner.z));
+                  if (margin <= 0) below.push({ aspect, tx, tz, step, d, cx, cy, y: corner.y });
                   checked += 1;
                 }
               }
@@ -294,5 +297,6 @@ describe('the camera at its closest and flattest over the sample hill', () => {
       }
       expect(checked).toBeGreaterThan(1000);
     }
+    expect(below).toEqual([]);
   });
 });
