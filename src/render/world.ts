@@ -3,6 +3,7 @@ import { boardSize } from '../track/geometry';
 import { buildLoopPath } from '../track/path';
 import type { Layout } from '../track/types';
 import { buildBoard } from './board';
+import { buildCrossings } from './crossing';
 import { buildHill } from './hill';
 import { buildLocomotive, placeLocomotive } from './locomotive';
 import { buildRoad } from './road';
@@ -20,7 +21,7 @@ export function buildWorld(layout: Layout): Group {
   const world = new Group();
   world.name = 'world';
   world.position.set(-width / 2, 0, -depth / 2);
-  world.add(buildBoard(layout), buildRoad(layout), buildTrack(layout), buildHill(layout), buildScenery(layout), buildStations(layout));
+  world.add(buildBoard(layout), buildRoad(layout), buildTrack(layout), buildHill(layout), buildScenery(layout), buildStations(layout), buildCrossings(layout));
   const path = buildLoopPath(layout);
   if (path) world.add(placeLocomotive(buildLocomotive(), path.poseAt(0)));
   return world;
