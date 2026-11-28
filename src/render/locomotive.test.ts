@@ -4,7 +4,7 @@ import { CELL_SIZE, TRACK_GAUGE } from '../track/constants';
 import type { Pose } from '../track/path';
 import { applyDaylight } from './daylight';
 import { CAB_GLOW, CAB_PANE_NAME_PREFIX, FIREBOX_NAME } from './engineGlow';
-import { buildLocomotive, findLocomotive, LOCOMOTIVE_NAME, placeLocomotive } from './locomotive';
+import { buildLocomotive, chimneyTop, findLocomotive, LOCOMOTIVE_NAME, placeLocomotive } from './locomotive';
 import { RAIL_TOP } from './track';
 
 const poseFacing = (x: number, z: number, tangent: { x: number; z: number }): Pose => ({
@@ -186,5 +186,23 @@ describe('the engine glow parts', () => {
     const geometry = (firebox as Mesh).geometry as BoxGeometry;
     expect(geometry.parameters.width).toBeCloseTo(boilerBox.min.x - cabBox.max.x, 6);
     expect(geometry.parameters.width).toBeGreaterThan(0);
+  });
+});
+
+describe('chimneyTop', () => {
+  it('sits ahead of the centre and above the cap for a nose-east pose', () => {
+    const top = chimneyTop(poseFacing(3, 4, { x: 1, z: 0 }));
+    const cap = buildLocomotive().children.find((c) => c.name === 'chimney-cap');
+    expect(cap).toBeDefined();
+    const capTop = new Box3().setFromObject(cap as NonNullable<typeof cap>).max.y;
+    expect(top.x).toBeCloseTo(3 + 0.19, 6);
+    expect(top.z).toBeCloseTo(4, 6);
+    expect(top.y).toBeCloseTo(RAIL_TOP + capTop, 6);
+  });
+
+  it('turns with the heading: facing south it is further along +z', () => {
+    const top = chimneyTop(poseFacing(3, 4, { x: 0, z: 1 }));
+    expect(top.x).toBeCloseTo(3, 6);
+    expect(top.z).toBeCloseTo(4 + 0.19, 6);
   });
 });

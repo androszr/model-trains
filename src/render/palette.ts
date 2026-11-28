@@ -52,4 +52,6 @@ export const PALETTE = {
   cabGlass: 0x2b2420,
   cabGlow: 0xffc86a,
   fireGlow: 0xff6a1a,
+  smokeDark: 0x3a3a40,
+  smokeLight: 0xe6e9ec,
 } as const;

@@ -4,6 +4,7 @@ import type { Pose } from '../track/path';
 import { markGlow } from './daylight';
 import { CAB_GLOW, CAB_PANE_NAME_PREFIX, FIREBOX_GLOW, FIREBOX_NAME } from './engineGlow';
 import { buildLamp, LAMP_PROUD } from './lamps';
+import type { Vec3 } from '../track/smoke';
 import { PALETTE } from './palette';
 import { RAIL_TOP } from './track';
 import { crankOffset, QUARTER_TURN } from '../track/wheels';
@@ -35,6 +36,13 @@ const CHIMNEY_RADIUS = 0.035;
 const CHIMNEY_HEIGHT = 0.07;
 const CAP_HEIGHT = 0.02;
 const DOME_RADIUS = 0.04;
+/** Where the chimney stands along the nose (the model is centred on x = 0). */
+const CHIMNEY_X = LENGTH / 2 - 0.06;
+/** The top of the chimney cap in the model's own frame: `x` along the nose, `y` up from the wheel bottoms. */
+export const CHIMNEY_TOP: { readonly x: number; readonly y: number } = {
+  x: CHIMNEY_X,
+  y: BOILER_TOP - 0.01 + CHIMNEY_HEIGHT + CAP_HEIGHT,
+};
 /** Wheel centres along the length, three per side. */
 const WHEEL_X = [-0.34 * LENGTH, 0, 0.34 * LENGTH];
 
@@ -105,11 +113,10 @@ export function buildLocomotive(): Group {
   const cab = part('cab', new BoxGeometry(CAB_LENGTH, CAB_HEIGHT, CAB_WIDTH), cabPaint);
   cab.position.set(-LENGTH / 2 + CAB_LENGTH / 2, FRAME_TOP + CAB_HEIGHT / 2, 0);
 
-  const chimneyX = frontX - 0.06;
   const chimney = part('chimney', new CylinderGeometry(CHIMNEY_RADIUS, CHIMNEY_RADIUS * 0.85, CHIMNEY_HEIGHT, 12), black);
-  chimney.position.set(chimneyX, BOILER_TOP - 0.01 + CHIMNEY_HEIGHT / 2, 0);
+  chimney.position.set(CHIMNEY_X, BOILER_TOP - 0.01 + CHIMNEY_HEIGHT / 2, 0);
   const cap = part('chimney-cap', new CylinderGeometry(CHIMNEY_RADIUS * 1.25, CHIMNEY_RADIUS * 1.25, CAP_HEIGHT, 12), brass);
-  cap.position.set(chimneyX, BOILER_TOP - 0.01 + CHIMNEY_HEIGHT + CAP_HEIGHT / 2, 0);
+  cap.position.set(CHIMNEY_X, BOILER_TOP - 0.01 + CHIMNEY_HEIGHT + CAP_HEIGHT / 2, 0);
 
   const dome = part('dome', new CylinderGeometry(DOME_RADIUS * 0.8, DOME_RADIUS, 0.04, 12), brass);
   dome.position.set(frontX - BOILER_LENGTH * 0.6, BOILER_TOP + 0.01, 0);
@@ -207,4 +214,13 @@ export function placeLocomotive(loco: Object3D, pose: Pose): Object3D {
  */
 export function findLocomotive(root: Object3D): Object3D | null {
   return root.children.find((c) => c.name === LOCOMOTIVE_NAME) ?? null;
+}
+
+/** The chimney's top in the engine's parent frame, for a locomotive standing at `pose`. */
+export function chimneyTop(pose: Pose): Vec3 {
+  return {
+    x: pose.point.x + CHIMNEY_TOP.x * Math.cos(pose.heading),
+    y: RAIL_TOP + CHIMNEY_TOP.y,
+    z: pose.point.z - CHIMNEY_TOP.x * Math.sin(pose.heading),
+  };
 }

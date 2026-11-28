@@ -197,6 +197,13 @@ export function daylightAt(position: number): Daylight {
   };
 }
 
+/** How bright unlit things (smoke sprites) should draw at `position`: 1 by day, less as the light goes. */
+export function unlitBrightness(position: number): number {
+  const day = daylightAt(0);
+  const now = daylightAt(position);
+  return (now.sun.intensity + now.skyIntensity) / (day.sun.intensity + day.skyIntensity);
+}
+
 interface GlowMark {
   day: number;
   dusk: number;
