@@ -21,10 +21,10 @@ describe('applyCameraInput', () => {
     expect(controls.mouseButtons).toEqual({ LEFT: MOUSE.PAN, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.ROTATE });
   });
 
-  it('makes one finger slide and two fingers pinch and turn', () => {
+  it('makes one finger slide and leaves two fingers to the app', () => {
     const controls = defaults();
     applyCameraInput(controls);
-    expect(controls.touches).toEqual({ ONE: TOUCH.PAN, TWO: TOUCH.DOLLY_ROTATE });
+    expect(controls.touches).toEqual({ ONE: TOUCH.PAN, TWO: null });
   });
 
   it('zooms toward the pointer, pans on the table plane and settles quickly', () => {

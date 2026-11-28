@@ -14,6 +14,22 @@ import {
   releasesAllHeldKeys,
 } from './render/cameraKeys';
 import { applyCameraInput, blendOffset, ease, type Offset, RESET_SECONDS, startOffset } from './render/cameraInput';
+import {
+  addSteps,
+  classifyWheel,
+  createWheelMemory,
+  emptyStep,
+  gestureStep,
+  isEmptyStep,
+  rememberWheel,
+  type Finger,
+  midpoint,
+  pinchStep,
+  slidPastRelease,
+  startGesture,
+  touchpadStep,
+  twoFingerStep,
+} from './render/trackpad';
 import { createSoundCues, stepSoundCues } from './sound/cues';
 import { attachSoundControls } from './sound/controls';
 import { createSoundPlayer } from './sound/player';
@@ -99,7 +115,12 @@ const FRAME_PADDING = 1.1;
  * tap or a click presses its buttons. The orbit controls never listen to the
  * keyboard; the camera keys (`cameraKeys.ts`: + - zoom, Q E turn, I J K L
  * slide, 0 focus board) are applied here by writing target and position, and the
- * throttle's keys drive the engine — the two sets are disjoint.
+ * throttle's keys drive the engine — the two sets are disjoint. The touchpad
+ * works alongside them with no keys (`trackpad.ts`): two-finger scroll
+ * slides, pinch zooms, and a Safari twist turns (Shift or Option with a
+ * scroll also turns, for Chrome and Firefox, which never send the twist).
+ * On a touch screen two fingers pinch, twist and slide, as on a phone. Both
+ * go through the same per-frame step as the keys.
  * The Whistle button (in the throttle panel) and the Mute button (in the view
  * row) are the same elements for tap and click; sound stays silent until the
  * first click, tap or key press anywhere on the page.
@@ -382,6 +403,131 @@ export function startApp(
   window.addEventListener('keyup', onCameraKeyUp);
   window.addEventListener('blur', onWindowBlur);
 
+  // Touchpad: what it asked for since the last frame, applied in the frame
+  // loop through the camera keys' step. Listened for on the window in the
+  // capture phase, so a touchpad scroll is taken before the orbit controls
+  // (which would zoom on it) and before the browser (whose sideways swipe
+  // goes back a page). A mouse wheel and a Chrome or Firefox pinch are left
+  // to the orbit controls, which zoom toward the pointer.
+  let touchpadPending = emptyStep();
+  let wheelMemory = createWheelMemory();
+  let safariGesture: ReturnType<typeof startGesture> | null = null;
+  // Touch-screen fingers down on the canvas, by pointer id (see the two-finger block below).
+  const touchFingers = new Map<number, Finger>();
+  const takeTouchpadStep = (step: ReturnType<typeof emptyStep>): void => {
+    cancelGlide();
+    // A slide is the person taking the view, as with a key pan; turning and zooming keep following.
+    if (step.forward !== 0 || step.right !== 0) setFollowing(false);
+    // The person moved the view, so a resize no longer refits the desk view over it.
+    deskPristine = false;
+    // A zoom past a wall settles back inside the room at once, as an orbit-controls zoom does.
+    if (step.zoom !== 1) settleWanted = true;
+    touchpadPending = addSteps(touchpadPending, step);
+  };
+  // Whether the Control key itself is down: a pinch arrives as a Control-wheel without it.
+  let controlKeyDown = false;
+  const onControlKey = (event: KeyboardEvent): void => {
+    if (event.key === 'Control') controlKeyDown = event.type === 'keydown';
+  };
+  const onControlBlur = (): void => {
+    controlKeyDown = false;
+  };
+  const onWheel = (event: WheelEvent): void => {
+    if (event.target !== canvas) return;
+    const now = performance.now();
+    const source = classifyWheel(event, wheelMemory, now);
+    wheelMemory = rememberWheel(source, now);
+    if (source === 'pinch') {
+      // A Control key really held with a mouse wheel is left to the orbit controls' gentle zoom.
+      if (controlKeyDown) return;
+      event.preventDefault();
+      event.stopPropagation();
+      // Safari may send a pinch both ways; its gesture events already zoom.
+      if (!safariGesture) takeTouchpadStep(pinchStep(event));
+      return;
+    }
+    if (source !== 'touchpad') return;
+    event.preventDefault();
+    event.stopPropagation();
+    takeTouchpadStep(touchpadStep(event, canvas.clientHeight, FOV_DEGREES));
+  };
+  // Safari's own pinch and twist (non-standard `scale` and `rotation`); the
+  // default would zoom the whole page.
+  const gestureValues = (event: Event): { scale: number; rotation: number } => {
+    const g = event as Event & { scale?: number; rotation?: number };
+    return { scale: g.scale ?? 1, rotation: g.rotation ?? 0 };
+  };
+  const onGestureStart = (event: Event): void => {
+    event.preventDefault();
+    safariGesture = startGesture();
+  };
+  const onGestureChange = (event: Event): void => {
+    event.preventDefault();
+    // On an iPhone or iPad the same pinch also arrives as two touch pointers, which already move the view.
+    if (touchFingers.size >= 2) return;
+    if (!safariGesture) safariGesture = startGesture();
+    const { scale, rotation } = gestureValues(event);
+    const next = gestureStep(safariGesture, scale, rotation);
+    safariGesture = next.memory;
+    takeTouchpadStep(next.step);
+  };
+  const onGestureEnd = (event: Event): void => {
+    event.preventDefault();
+    safariGesture = null;
+    settleWanted = true;
+  };
+  window.addEventListener('wheel', onWheel, { capture: true, passive: false });
+  window.addEventListener('keydown', onControlKey);
+  window.addEventListener('keyup', onControlKey);
+  window.addEventListener('blur', onControlBlur);
+  canvas.addEventListener('gesturestart', onGestureStart);
+  canvas.addEventListener('gesturechange', onGestureChange);
+  canvas.addEventListener('gestureend', onGestureEnd);
+
+  // Two fingers on a touch screen, as on a phone: pinch zooms, twist turns,
+  // and moving both slides the table under them (`twoFingerStep`). The orbit
+  // controls keep one finger (slide) and leave two alone. While following,
+  // only a midpoint that ends up FOLLOW_RELEASE_PX from where it started lets
+  // go, since a pinch or twist always wobbles it; until then the slide is dropped.
+  // Where the two fingers' midpoint started; a slide past FOLLOW_RELEASE_PX from it lets go of Follow train.
+  let twoFingerStart: Finger | null = null;
+  const fingerAt = (event: PointerEvent): Finger => {
+    const box = canvas.getBoundingClientRect();
+    return { x: event.clientX - box.left, y: event.clientY - box.top };
+  };
+  const firstTwo = (): [Finger, Finger] | null => {
+    const [a, b] = [...touchFingers.values()];
+    return a && b ? [a, b] : null;
+  };
+  const onTouchDown = (event: PointerEvent): void => {
+    if (event.pointerType !== 'touch') return;
+    touchFingers.set(event.pointerId, fingerAt(event));
+    const two = firstTwo();
+    if (touchFingers.size === 2 && two) {
+      twoFingerStart = midpoint(two);
+      cancelGlide();
+    }
+  };
+  const onTouchMove = (event: PointerEvent): void => {
+    if (event.pointerType !== 'touch' || !touchFingers.has(event.pointerId)) return;
+    const before = firstTwo();
+    touchFingers.set(event.pointerId, fingerAt(event));
+    const after = firstTwo();
+    if (!before || !after || touchFingers.size !== 2) return;
+    const step = twoFingerStep(before, after, canvas.clientHeight, FOV_DEGREES);
+    if (following && twoFingerStart && !slidPastRelease(twoFingerStart, midpoint(after))) {
+      takeTouchpadStep({ ...step, forward: 0, right: 0 });
+      return;
+    }
+    takeTouchpadStep(step);
+  };
+  const onTouchUp = (event: PointerEvent): void => {
+    touchFingers.delete(event.pointerId);
+  };
+  canvas.addEventListener('pointerdown', onTouchDown);
+  canvas.addEventListener('pointermove', onTouchMove);
+  canvas.addEventListener('pointerup', onTouchUp);
+  canvas.addEventListener('pointercancel', onTouchUp);
 
   // Day, dusk or night, each step fading over DUSK_SECONDS; Run the day moves
   // the light by itself. Nothing is remembered between visits. The first frame
@@ -573,10 +719,12 @@ export function startApp(
     people.place(timer.getElapsed());
     waitingFigures.place(timer.getElapsed());
     throttleUi.render(throttle);
-    if (anyCameraKeyHeld(heldKeys)) {
-      const step = cameraKeyStep(heldKeys, dt);
+    const keyStep = anyCameraKeyHeld(heldKeys) ? cameraKeyStep(heldKeys, dt) : emptyStep();
+    const viewStep = addSteps(keyStep, touchpadPending);
+    touchpadPending = emptyStep();
+    if (!isEmptyStep(viewStep)) {
       const keyOffset = camera.position.clone().sub(controls.target);
-      const next = applyCameraKeyStep(step, controls.target, keyOffset, {
+      const next = applyCameraKeyStep(viewStep, controls.target, keyOffset, {
         minDistance: controls.minDistance,
         maxDistance: controls.maxDistance,
         targetRadius: controls.maxTargetRadius,
@@ -682,6 +830,17 @@ export function startApp(
     window.removeEventListener('keydown', onCameraKeyDown);
     window.removeEventListener('keyup', onCameraKeyUp);
     window.removeEventListener('blur', onWindowBlur);
+    window.removeEventListener('wheel', onWheel, { capture: true });
+    window.removeEventListener('keydown', onControlKey);
+    window.removeEventListener('keyup', onControlKey);
+    window.removeEventListener('blur', onControlBlur);
+    canvas.removeEventListener('gesturestart', onGestureStart);
+    canvas.removeEventListener('gesturechange', onGestureChange);
+    canvas.removeEventListener('gestureend', onGestureEnd);
+    canvas.removeEventListener('pointerdown', onTouchDown);
+    canvas.removeEventListener('pointermove', onTouchMove);
+    canvas.removeEventListener('pointerup', onTouchUp);
+    canvas.removeEventListener('pointercancel', onTouchUp);
     controls.removeEventListener('start', cancelGlide);
     controls.removeEventListener('start', noteGestureStart);
     controls.removeEventListener('end', noteGestureEnd);

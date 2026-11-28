@@ -3,8 +3,9 @@
  * to the starting view. Map-style, like a tabletop: drag the table to slide
  * it, turn it with the other button (or Shift / Ctrl / Command and drag, for
  * a trackpad with no right button), and zoom toward whatever is under the
- * pointer. On a touch screen one finger slides the table and two fingers
- * turn and pinch-zoom it.
+ * pointer. On a touch screen one finger slides the table; two fingers pinch
+ * to zoom, twist to turn and slide it, as on a phone (handled in `app.ts`,
+ * so the orbit controls leave two fingers alone).
  */
 import { MOUSE, TOUCH } from 'three';
 
@@ -40,12 +41,13 @@ export const START_ELEVATION = (50 * Math.PI) / 180;
 /**
  * Applies the gesture map. Left-drag pans (the controls turn it into a
  * rotate while Shift, Ctrl or Command is held), right-drag rotates, the
- * middle button and the wheel zoom; one finger pans, two fingers pinch and
- * rotate. Pans stay on the table plane, and zooming follows the pointer.
+ * middle button and the wheel zoom; one finger pans, and two fingers are
+ * left to the app. Pans stay on the table plane, and zooming follows the pointer.
  */
 export function applyCameraInput(controls: CameraInputTarget): void {
   controls.mouseButtons = { LEFT: MOUSE.PAN, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.ROTATE };
-  controls.touches = { ONE: TOUCH.PAN, TWO: TOUCH.DOLLY_ROTATE };
+  // Two fingers are the app's own (`twoFingerStep` in `trackpad.ts`): pinch, twist and slide, as on a phone.
+  controls.touches = { ONE: TOUCH.PAN, TWO: null };
   controls.zoomToCursor = true;
   controls.enableDamping = true;
   controls.dampingFactor = DAMPING_FACTOR;
