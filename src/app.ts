@@ -16,6 +16,7 @@ import { applyCameraInput, blendOffset, ease, type Offset, RESET_SECONDS, startO
 import { loadedConfig, type TrainLoad, travelGradient } from './drive/load';
 import { applyAction, createThrottle, DEFAULT_THROTTLE_CONFIG, stepThrottle } from './drive/throttle';
 import { findCrossings, placeCrossing } from './render/crossing';
+import { applyDaylight, createDaylight, stepDaylight, toggleTimeOfDay } from './render/daylight';
 import { createLights } from './render/lights';
 import { setTrainLamps } from './render/lamps';
 import { findLocomotive, LOCOMOTIVE_LENGTH, LOCOMOTIVE_WHEEL_RADIUS, placeLocomotive, placeRods } from './render/locomotive';
@@ -56,7 +57,7 @@ const FRAME_PADDING = 1.1;
 export function startApp(
   canvas: HTMLCanvasElement,
   layout: Layout,
-  ui: { throttle: HTMLElement | null; readout: HTMLElement | null; resetView?: HTMLElement | null } = { throttle: null, readout: null },
+  ui: { throttle: HTMLElement | null; readout: HTMLElement | null; resetView?: HTMLElement | null; timeOfDay?: HTMLElement | null } = { throttle: null, readout: null },
 ): () => void {
   const renderer = new WebGLRenderer({ canvas, antialias: true });
   renderer.shadowMap.enabled = true;
@@ -190,6 +191,20 @@ export function startApp(
   window.addEventListener('keyup', onCameraKeyUp);
   window.addEventListener('blur', onWindowBlur);
 
+  // Day or dusk, fading over DUSK_SECONDS; not remembered between visits. The
+  // first frame is drawn at day, which is the picture the scene is built with.
+  let daylight = createDaylight();
+  let shownBlend = Number.NaN;
+  const onTimeOfDayClick = (event: MouseEvent): void => {
+    daylight = toggleTimeOfDay(daylight);
+    ui.timeOfDay?.setAttribute('aria-pressed', String(daylight.target === 'dusk'));
+    // As with Reset view: a mouse click hands focus back so Space still stops the engine.
+    if (event.detail > 0 && event.currentTarget instanceof HTMLElement) event.currentTarget.blur();
+  };
+  // The page survives a hot reload; the scene starts at day, so the button must too.
+  ui.timeOfDay?.setAttribute('aria-pressed', 'false');
+  ui.timeOfDay?.addEventListener('click', onTimeOfDayClick);
+
   // The throttle starts stopped and facing forward on every visit; nothing is
   // saved. Its one output is the signed speed, in cells per second.
   let throttle = createThrottle();
@@ -251,6 +266,11 @@ export function startApp(
       setTrainLamps(locomotive, wagons, throttle.direction);
     }
     throttleUi.render(throttle);
+    daylight = stepDaylight(daylight, dt);
+    if (daylight.blend !== shownBlend) {
+      shownBlend = daylight.blend;
+      applyDaylight(scene, world, daylight.blend);
+    }
     if (anyCameraKeyHeld(heldKeys)) {
       const step = cameraKeyStep(heldKeys, dt);
       const keyOffset = camera.position.clone().sub(controls.target);
@@ -300,6 +320,7 @@ export function startApp(
     controls.removeEventListener('start', cancelGlide);
     canvas.removeEventListener('dblclick', resetView);
     ui.resetView?.removeEventListener('click', onResetClick);
+    ui.timeOfDay?.removeEventListener('click', onTimeOfDayClick);
     throttleUi.dispose();
     timer.dispose();
     controls.dispose();

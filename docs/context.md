@@ -133,7 +133,15 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   and the unlit tunnel lining; `crossing.ts` draws the level crossing (deck, two barriers with
   lamps; `placeCrossing` moves the arms and lamps each frame);
   `viewport.ts` also holds the camera's
-  `polarLimit`, `closeLimits` and `liftOffset`, which keep it above the hill)
+  `polarLimit`, `closeLimits` and `liftOffset`, which keep it above the hill;
+  `daylight.ts` (plan `plans/2026-11-15-time-of-day-dusk.md`) holds the
+  Day/Dusk fade state `stepDaylight`, `daylightAt(blend)` for every light
+  value, and `applyDaylight`, which moves the sun, recolours the sky light and
+  background and sets `emissiveIntensity` on any mesh tagged with `markGlow` —
+  the station lamp heads and the house and station windows are tagged; the
+  Dusk button sits beside Reset view and `src/app.ts` steps the fade each
+  frame; the station lamp heads glow `stationLampGlow`, kept apart from the
+  engine headlamp's `lampGlow`)
   and
   constructs in plain Node, which is the seam the tests use; only `src/app.ts`
   touches `WebGLRenderer` and `OrbitControls`, and no test imports it.
@@ -220,6 +228,12 @@ four gates on every push and pull request.
 - Weight and gradient enter the throttle only through a per-frame
   `ThrottleConfig` from `loadedConfig`; the gradient input is 0 until a sloped
   stretch exists.
+
+**Decisions** (2026-11-15, plan `2026-11-15-time-of-day-dusk`):
+
+- Lamps and windows glow by emissive materials only, no point lights. The fade
+  lasts 1.5 s (`DUSK_SECONDS`), eased with `ease`. The sun moves on a sphere of
+  constant radius so its shadow camera stays valid. Nothing is persisted.
 
 ## Conventions
 

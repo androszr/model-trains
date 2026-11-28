@@ -117,7 +117,8 @@
           display: inline;
         }
       }
-      #reset-view {
+      #reset-view,
+      #time-of-day {
         flex: none;
         min-height: 2.5rem;
         padding: 0 0.85rem;
@@ -129,8 +130,13 @@
         touch-action: manipulation;
         cursor: pointer;
       }
-      #reset-view:focus-visible {
+      #reset-view:focus-visible,
+      #time-of-day:focus-visible {
         outline: 2px solid Highlight;
+      }
+      #time-of-day[aria-pressed='true'] {
+        background: Highlight;
+        color: HighlightText;
       }
     </style>
   </head>
@@ -152,6 +158,7 @@
         ><span class="touch">One finger to move · Two fingers to turn and zoom</span>
       </p>
       <button type="button" id="reset-view">Reset view</button>
+      <button type="button" id="time-of-day" aria-pressed="false">Dusk</button>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
