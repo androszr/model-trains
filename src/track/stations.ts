@@ -6,7 +6,7 @@
  */
 import { traceLoops } from './connectivity';
 import { pieceLength } from './geometry';
-import { headingStep } from './pieces';
+import { headingStep, roadPortsOf } from './pieces';
 import type { Layout, Station, TrackPiece } from './types';
 
 /** The layout's stations; a layout without `structures` has none. */
@@ -68,13 +68,17 @@ export function forecourtCells(layout: Layout, station: Station): { col: number;
 
 /**
  * True when the forecourt exists, lies on the board and holds no piece,
- * scenery, road, hill square or another station's platform square.
+ * scenery, road, hill square or another station's platform square. A street
+ * (`forecourtHasStreet`) is a road people may walk beside, so it does not
+ * block; any other road on the forecourt does, sidewalks or not.
  */
 export function forecourtClear(layout: Layout, station: Station): boolean {
   const cells = forecourtCells(layout, station);
   if (cells.length === 0) return false;
   const taken = new Set<string>();
-  for (const item of [...layout.pieces, ...layout.scenery, ...(layout.road ?? [])]) taken.add(`${item.col},${item.row}`);
+  const street = forecourtHasStreet(layout, station);
+  const roads = (layout.road ?? []).filter((piece) => !(street && piece.sidewalks === true));
+  for (const item of [...layout.pieces, ...layout.scenery, ...roads]) taken.add(`${item.col},${item.row}`);
   const fp = layout.hill?.footprint;
   if (fp) {
     for (let col = fp.col; col < fp.col + fp.cols; col += 1) {
@@ -88,6 +92,30 @@ export function forecourtClear(layout: Layout, station: Station): boolean {
   return cells.every(
     (c) => c.col >= 0 && c.row >= 0 && c.col < layout.board.cols && c.row < layout.board.rows && !taken.has(`${c.col},${c.row}`),
   );
+}
+
+/**
+ * True when a street runs the whole length of the station's front: every
+ * forecourt square holds exactly one road piece, a straight with sidewalks
+ * running along the platform. Walkers then belong on its station-side
+ * pavement. Anything less — a gap, a curve, a tee, a road across the
+ * forecourt — is not a street, so the walkers are never put on a pavement
+ * that is not there (fail closed).
+ */
+export function forecourtHasStreet(layout: Layout, station: Station): boolean {
+  const cells = forecourtCells(layout, station);
+  if (cells.length === 0) return false;
+  const road = Array.isArray(layout.road) ? layout.road : [];
+  return cells.every((c) => {
+    const here = road.filter((piece) => piece.col === c.col && piece.row === c.row);
+    const piece = here.length === 1 ? here[0] : undefined;
+    return (
+      piece !== undefined &&
+      piece.sidewalks === true &&
+      piece.kind === 'straight' &&
+      !roadPortsOf(piece).includes(station.side)
+    );
+  });
 }
 
 /**

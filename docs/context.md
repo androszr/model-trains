@@ -37,7 +37,7 @@ them hardcodes one. `pnpm test` is `vitest run` (Node environment, files
 
 ## Reviewers
 
-One row per domain reviewer. `/ship` Phase 6.8 greps the changed-file list
+One row per domain reviewer. `/buildidea` Phase 6.8 greps the changed-file list
 against each regex and spawns every reviewer that matches; `/review --deep`
 hands the diff to the first one. The regex is a floor — a reviewer is also
 spawned on judgment when the diff touches its domain through other files.
@@ -87,10 +87,11 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   quarter-turn of a wheel, shared by the smoke and the coming sounds),
   `smoke.ts` (`createSmoke`, `stepSmoke`, `puffLook`: the chimney's puffs as
   pure frame state, a fixed pool, no randomness).
-  `types.ts` also carries the optional `road` key (`RoadPiece[]`, the track's
-  straight/curve grid pieces drawn as road; read as `[]` when absent),
-  `connectivity.ts` has `roadRoute` (the road's ids in driving order), the checker refuses a road with a gap in it (`'road-disconnected'`, one issue per sound road piece `roadRoute` never reaches; skipped while a road piece is unreadable or shares a square, so one mistake is reported once), and
-  `geometry.ts` has `roadCenterline`/`roadEdges`/`scatterInCell`.
+  `types.ts` also carries the optional `road` key (`RoadPiece[]`, read as `[]` when absent): `RoadPiece` is its own shape,
+  a `straight`, `curve` or road-only `tee` (three ports: through pair, then stem; `roadPortsOf`, `teeStem`, `isRoadKind` in
+  `pieces.ts`) with an optional `sidewalks` mark (absent or not `true` = plain road),
+  `connectivity.ts` has `roadRoute` (the road's ids in driving order, through a tee) and `roadConnected` (every piece reachable by port-to-port joins in any direction), the checker refuses a road with a gap in it (`'road-disconnected'`, one issue per sound road piece `roadConnected` never reaches, so a side road off a tee is fine; skipped while a road piece is unreadable or shares a square, so one mistake is reported once) and sidewalks or a tee on the track (`'road-on-track'`), and
+  `geometry.ts` has `roadCenterline`/`roadEdges`/`scatterInCell`, `roadSurface` (a tee's two strips) and `sidewalkStrips` (two strips, or five on a tee); `src/render/road.ts` draws `asphalt`, `road-line` and, when any piece has sidewalks, a third `sidewalk` mesh. A street — every forecourt square one sidewalked straight running along the platform (`forecourtHasStreet` in `stations.ts`; anything less is not a street, so it blocks) — does not block a station's forecourt (`forecourtClear`): the station street runs along row 3 and the walkers keep to its station-side pavement (`pavementForecourt`, standing at `SIDEWALK_TOP`).
   `connectivity.ts` also has `traceSiding` (a turnout's branch walked to where
   it ends: `rejoins`, `main-port`, `self`, `loose`, `repeat`). `validate.ts`
   adds three issue codes for layouts holding a turnout — `main-route`,
@@ -110,8 +111,8 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `tunnelAxis`), the hill's height profile (`hillBounds`, `hillHeightAt`)
   and the camera's `hillClearance`; `geometry.ts` places the tunnel mouths
   (`portalPlacements`) and the lining's walls (`tunnelLiningLines`).
-- `src/layouts/` — data: `sample.ts`, the 24 × 14 board with a 64-piece bent
-  loop and a 17-piece N–S road (plan `plans/2026-11-15-expand-map-bent-loop.md`) plus a six-piece
+- `src/layouts/` — data: `sample.ts`, the 40 × 24 board (`BOARD` in `src/layouts/sample.ts`; the 24 × 14 layout sits on it at `LAYOUT_OFFSET`) with a 64-piece bent
+  loop and a 27-piece road (a sidewalked station street, a T-junction, the village street as a side road and the N–S country road) (plan `plans/2026-11-15-expand-map-bent-loop.md`) plus a six-piece
   passing loop in column 21 beside the east run, whose end straights are the
   turnouts `t-east-n` and `t-east-s` — 70 pieces in all (plan
   `plans/2026-11-15-add-turnout-track-pieces.md`; ids in the `passingLoop`
@@ -345,7 +346,7 @@ coding.
    variation comes from a hash of an id. *(bug auditor)*
 10. **Never commit or push** unless explicitly asked.
 
-The pack's preflight profile (`.claude/skills/ship/PREFLIGHT-web.md`) and the
+The pack's preflight profile (`.claude/skills/buildidea/PREFLIGHT-web.md`) and the
 verifier's standing greps are still written for a generic web app with a
 server; conventions 4 and 6 are worded so that those checks come back empty
 here.
@@ -364,7 +365,7 @@ frame. Green proves nothing about these surfaces:
 
 ## Interview branches
 
-`/ship` asks at most three questions from `.claude/skills/ship/templates/questions.md`.
+`/buildidea` asks at most three questions from `.claude/skills/buildidea/templates/questions.md`.
 Branches that the architecture above already settles should be answered from
 this file rather than asked.
 <!-- END DARK ARMY PACK -->
