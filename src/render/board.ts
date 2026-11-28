@@ -4,9 +4,11 @@ import type { Layout } from '../track/types';
 import { PALETTE } from './palette';
 
 /** Timber frame margin around the grass, in board units. */
-const FRAME_MARGIN = 0.25;
-const SLAB_THICKNESS = 0.3;
-const GRASS_THICKNESS = 0.02;
+export const FRAME_MARGIN = 0.25;
+export const SLAB_THICKNESS = 0.3;
+export const GRASS_THICKNESS = 0.02;
+/** The slab's underside, in board space and world `y` alike: where a table leg meets it. */
+export const SLAB_BOTTOM = -GRASS_THICKNESS - SLAB_THICKNESS + 0.01;
 
 /**
  * The baseboard in board space: a timber slab with a small frame margin,

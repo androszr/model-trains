@@ -5,6 +5,7 @@ import { boardSize } from '../track/geometry';
 import {
   applyDaylight,
   collectGlow,
+  collectSkyPanes,
   CYCLE_SECONDS,
   NIGHT_SUN_DIRECTION,
   nearestTimeOfDay,
@@ -24,6 +25,11 @@ import {
   isSettled,
   sunDistance,
   markGlow,
+  markSkyPane,
+  collectRoomSurfaces,
+  ROOM_FILL_NIGHT,
+  roomFillAt,
+  PANE_DIFFUSE,
   stepDaylight,
   cycleTimeOfDay,
   type DaylightState,
@@ -31,6 +37,7 @@ import {
 } from './daylight';
 import { createLights, SKY_LIGHT_NAME, SUN_NAME } from './lights';
 import { PALETTE } from './palette';
+import { buildRoom } from './room';
 import { buildWorld } from './world';
 
 function at(target: TimeOfDay, blend: number): DaylightState {
@@ -503,5 +510,70 @@ describe('paintDaylightButtons', () => {
 
   it('tolerates missing buttons', () => {
     expect(paintDaylightButtons(createDaylight(), null, undefined)).toBe('day');
+  });
+});
+
+describe('sky panes', () => {
+  function paneScene() {
+    const { scene, world } = sampleScene();
+    const pane = new Mesh(new BoxGeometry(1, 1, 1), new MeshStandardMaterial({ color: PALETTE.sky, emissive: PALETTE.sky }));
+    markSkyPane(pane);
+    const plain = new Mesh(new BoxGeometry(1, 1, 1), new MeshStandardMaterial({ color: PALETTE.grass, emissive: PALETTE.grass }));
+    scene.add(pane, plain);
+    return { scene, world, pane, plain };
+  }
+
+  it('takes the dusk sky at dusk and the night sky at night, in colour and emissive', () => {
+    const { scene, world, pane } = paneScene();
+    const panes = collectSkyPanes(scene);
+    expect(panes).toEqual([pane]);
+    const material = pane.material as MeshStandardMaterial;
+    applyDaylight(scene, world, 1, [], panes);
+    expect(material.color.getHex()).toBe(new Color(PALETTE.duskSky).multiplyScalar(PANE_DIFFUSE).getHex());
+    expect(material.emissive.getHex()).toBe(PALETTE.duskSky);
+    applyDaylight(scene, world, 2, [], panes);
+    expect(material.color.getHex()).toBe(new Color(PALETTE.nightSky).multiplyScalar(PANE_DIFFUSE).getHex());
+    expect(material.emissive.getHex()).toBe(PALETTE.nightSky);
+  });
+
+  it('leaves a mesh that is not a pane alone', () => {
+    const { scene, world, plain } = paneScene();
+    applyDaylight(scene, world, 2, [], collectSkyPanes(scene));
+    expect((plain.material as MeshStandardMaterial).color.getHex()).toBe(PALETTE.grass);
+  });
+});
+
+describe('room fill at night', () => {
+  it('rises from nothing by day to a dim moonlit level at night', () => {
+    expect(roomFillAt(0)).toBe(0);
+    expect(roomFillAt(1)).toBeGreaterThan(0);
+    expect(roomFillAt(1)).toBeLessThan(roomFillAt(2));
+    expect(roomFillAt(2)).toBe(ROOM_FILL_NIGHT);
+  });
+
+  it('gives room surfaces a non-zero emissive at night and leaves the board alone', () => {
+    const { scene, world } = sampleScene();
+    const room = buildRoom(boardSize(sampleLayout));
+    scene.add(room);
+    const surfaces = collectRoomSurfaces(room);
+    const wall = surfaces.find((m) => m.name === 'wall-north');
+    expect(wall).toBeDefined();
+    const board = world.getObjectByName('timber') as Mesh;
+    const boardMaterial = board.material as MeshStandardMaterial;
+    const before = { intensity: boardMaterial.emissiveIntensity, emissive: boardMaterial.emissive.getHex() };
+    applyDaylight(scene, world, 2, [], [], surfaces);
+    const material = (wall as Mesh).material as MeshStandardMaterial;
+    expect(material.emissiveIntensity).toBe(ROOM_FILL_NIGHT);
+    expect(material.emissive.getHex()).not.toBe(0);
+    expect(boardMaterial.emissiveIntensity).toBe(before.intensity);
+    expect(boardMaterial.emissive.getHex()).toBe(before.emissive);
+    applyDaylight(scene, world, 0, [], [], surfaces);
+    expect(material.emissiveIntensity).toBe(0);
+  });
+
+  it('leaves the laptop, the lamp and the sky pane out of the fill', () => {
+    const surfaces = collectRoomSurfaces(buildRoom(boardSize(sampleLayout))).map((m) => m.name);
+    for (const name of ['laptop-screen', 'lamp-head', 'window-pane']) expect(surfaces).not.toContain(name);
+    expect(surfaces).toContain('floor');
   });
 });

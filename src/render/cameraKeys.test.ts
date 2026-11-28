@@ -52,6 +52,11 @@ describe('cameraKeyOf', () => {
     for (const key of ['j', 'J']) expect(cameraKeyOf(press(key))).toBe('pan-left');
     for (const key of ['l', 'L']) expect(cameraKeyOf(press(key))).toBe('pan-right');
   });
+  it('maps 9 and the keypad 9 to look-desk', () => {
+    expect(cameraKeyOf(press('9'))).toBe('look-desk');
+    expect(cameraKeyOf(press('x', { code: 'Numpad9' }))).toBe('look-desk');
+  });
+
   it('maps 0 and the keypad 0 to reset', () => {
     expect(cameraKeyOf(press('0'))).toBe('reset');
     expect(cameraKeyOf(press('x', { code: 'Numpad0' }))).toBe('reset');

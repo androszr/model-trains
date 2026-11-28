@@ -241,3 +241,11 @@ describe('createLights', () => {
     }
   });
 });
+
+describe('buildWorld and the room', () => {
+  it('has no room inside it: the room is a sibling in the scene', () => {
+    const names = built().children.map((c) => c.name);
+    expect(names).toEqual(['board', 'road', 'track', 'hill', 'scenery', 'stations', 'crossings', 'locomotive']);
+    expect(names).not.toContain('room');
+  });
+});

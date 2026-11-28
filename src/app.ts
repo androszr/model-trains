@@ -1,4 +1,4 @@
-import { Color, PCFShadowMap, PerspectiveCamera, Scene, Timer, Vector3, WebGLRenderer } from 'three';
+import { Color, Group, PCFShadowMap, PerspectiveCamera, Scene, Timer, Vector3, WebGLRenderer } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { canChangeWagons, changeWagons } from './drive/consist';
 import { attachThrottleControls, attachTrainControls, attachWagonControls } from './drive/controls';
@@ -26,6 +26,8 @@ import { findCrossings, placeCrossing } from './render/crossing';
 import {
   applyDaylight,
   collectGlow,
+  collectRoomSurfaces,
+  collectSkyPanes,
   createDaylight,
   cycleTimeOfDay,
   paintDaylightButtons,
@@ -39,7 +41,6 @@ import {
 import { flickerFirebox } from './render/engineGlow';
 import {
   carryCamera,
-  clampToBoard,
   engineWorldPoint,
   followKeyPressed,
   followReleased,
@@ -57,6 +58,9 @@ import { PALETTE } from './render/palette';
 import { buildSmoke, placeSmoke } from './render/smoke';
 import { buildPeople } from './render/people';
 import { buildWaiting } from './render/waiting';
+import { animatePerson, PERSON_NAME } from './render/person';
+import { buildRoom } from './render/room';
+import { CAMERA_MARGIN, clampInsideRoom, clampViewTarget, deskView, refitOffset, roomBox, roomReach } from './render/roomCamera';
 import { RAIL_TOP } from './render/track';
 import { closeLimits, closestZoom, computeViewport, farPlane, fitDistance, liftOffset, MAX_POLAR_ANGLE, panLimit, polarLimit } from './render/viewport';
 import { buildCoaches } from './render/coaches';
@@ -85,15 +89,16 @@ const FRAME_PADDING = 1.1;
  * slide the table, right-drag or Shift-drag to turn it, wheel to zoom toward
  * the pointer; or one finger to slide, two to turn and pinch — the gesture
  * map is `cameraInput.ts`) and in viewport, both handled here. A double-click
- * or the Reset view button glides back to the starting view.
+ * or the Focus board button glides back to the board. The board stands on a
+ * table in a pixel-art room (`room.ts`); the camera never leaves it.
  * Follow train (button or F) keeps the orbit target on the engine; a pan,
- * Reset view or a double-click lets go. Only a gesture begun after following
+ * Focus board or a double-click lets go. Only a gesture begun after following
  * started, or one still held when it started, counts as a pan: the damped
  * tail of one already let go is ridden out.
  * Both shells also share the throttle panel and its wagon row; they differ only in whether a
  * tap or a click presses its buttons. The orbit controls never listen to the
  * keyboard; the camera keys (`cameraKeys.ts`: + - zoom, Q E turn, I J K L
- * slide, 0 reset) are applied here by writing target and position, and the
+ * slide, 0 focus board) are applied here by writing target and position, and the
  * throttle's keys drive the engine — the two sets are disjoint.
  * The Whistle button (in the throttle panel) and the Mute button (in the view
  * row) are the same elements for tap and click; sound stays silent until the
@@ -110,6 +115,7 @@ export function startApp(
     timeOfDay?: HTMLElement | null;
     runDay?: HTMLElement | null;
     followTrain?: HTMLElement | null;
+    lookDesk?: HTMLElement | null;
     mute?: HTMLElement | null;
     train?: HTMLElement | null;
     wagons?: HTMLElement | null;
@@ -142,8 +148,6 @@ export function startApp(
     coaches.visible = kind === 'passenger';
   };
   showConsist(trainKind);
-  // Every glow part, found once: the running day relights them every frame without searching the scene.
-  const glow = collectGlow(world);
   // Each level crossing keeps its own barrier state; one the loop does not reach is left alone.
   const crossingInfo = levelCrossings(layout);
   const crossings = findCrossings(world).flatMap((group) => {
@@ -157,7 +161,16 @@ export function startApp(
   // The people the timetable says are waiting: a pool per station of which the first `waiting` show.
   const waitingFigures = buildWaiting(layout, DEFAULT_TIMETABLE_CONFIG.platformCapacity);
   world.add(waitingFigures.group);
-  scene.add(world, ...createLights(size));
+  // The room is a sibling of the world, in world space: the board keeps its place on the table.
+  const room = buildRoom(size);
+  scene.add(world, room, ...createLights(size));
+  // Every glow part (the room's laptop screen and lamp included) and sky pane, found once:
+  // the running day relights them every frame without searching the scene.
+  const glow = collectGlow(scene);
+  const skyPanes = collectSkyPanes(room);
+  const roomSurfaces = collectRoomSurfaces(room);
+  const person = room.getObjectByName(PERSON_NAME);
+  const bounds = roomBox(size);
 
   const camera = new PerspectiveCamera(FOV_DEGREES, 1, 0.05, 200);
   const controls = new OrbitControls(camera, canvas);
@@ -181,6 +194,29 @@ export function startApp(
   const hillTop = hillClearance(layout);
   let clearance = 0;
   let framed = 0;
+  // After Look at desk, until Focus board, 0 or Follow train: the screen's centre may rest anywhere over the room's floor.
+  let deskMode = false;
+  // True from the end of the desk glide until the person moves the view: only then does a resize refit the desk view.
+  let deskPristine = false;
+
+  // The offset from the target the person chose (orbit, zoom, pan, the start
+  // view, Focus board). Everything works on it: resize scales it, follow
+  // carries it. Only the drawn camera is slid inside the room's walls, floor
+  // and ceiling (`keepInsideRoom`), and that never writes back into it, so a
+  // wall can neither shrink the view for good nor lose where the person was.
+  const wanted = new Vector3();
+  // A gesture ended: the next frame pulls `wanted` back inside the room, so
+  // zooming back in responds at once instead of first undoing the overshoot.
+  let settleWanted = false;
+  const takeWanted = (): void => {
+    wanted.copy(camera.position).sub(controls.target);
+  };
+  // The last word on the camera: draws it at the wanted offset, slid back inside the room.
+  const keepInsideRoom = (): void => {
+    const kept = clampInsideRoom(controls.target, wanted, bounds, MAX_POLAR_ANGLE, CAMERA_MARGIN);
+    camera.position.set(controls.target.x + kept.x, controls.target.y + kept.y, controls.target.z + kept.z);
+    camera.lookAt(controls.target);
+  };
 
   const resize = (): void => {
     const view = computeViewport(window.innerWidth, window.innerHeight, window.devicePixelRatio);
@@ -188,7 +224,8 @@ export function startApp(
     renderer.setSize(view.width, view.height, false);
 
     const fit = fitDistance(size.width, size.depth, FOV_DEGREES, view.aspect) * FRAME_PADDING;
-    controls.maxDistance = fit * 2;
+    // The board's own framing, or far enough to pull back and see most of the room.
+    controls.maxDistance = Math.max(fit * 2, roomReach(bounds));
     // Never closer than the floor, so `polarLimit` can always hold the height,
     // and the floor high enough that the near clip never cuts into the hill.
     const close = closeLimits(closestZoom(boardRadius, controls.maxDistance), hillTop, FOV_DEGREES, view.aspect, controls.maxDistance);
@@ -201,20 +238,22 @@ export function startApp(
     camera.near = close.near;
     camera.far = farPlane(controls.maxDistance, boardRadius);
     camera.updateProjectionMatrix();
-    const offset = camera.position.clone().sub(controls.target);
-    if (framed === 0 || offset.lengthSq() === 0) {
-      // First frame: from the south and above, the whole board in view.
-      const start = startOffset(fit);
-      offset.set(start.x, start.y, start.z);
-    } else {
-      // Keep the person's zoom relative to the new framing, so a phone
-      // turning to portrait still shows the whole board.
-      offset.multiplyScalar(fit / framed);
+    // First frame: from the south and above, the whole board in view. After
+    // that, keep the person's zoom relative to the new framing, so a phone
+    // turning to portrait still shows the whole board.
+    const first = framed === 0 || wanted.lengthSq() === 0;
+    const next = refitOffset(first ? startOffset(fit) : wanted, fit, first ? fit : framed, controls.minDistance, controls.maxDistance);
+    wanted.set(next.x, next.y, next.z);
+    // The desk view is fitted to the screen's shape, so turning a phone refits it, unless the person has moved the view.
+    if (deskMode && deskPristine) {
+      const desk = deskView(bounds, view.aspect, FOV_DEGREES).offset;
+      wanted.set(desk.x, desk.y, desk.z);
     }
-    const distance = Math.min(controls.maxDistance, Math.max(controls.minDistance, offset.length()));
-    camera.position.copy(controls.target).add(offset.setLength(distance));
+    camera.position.copy(controls.target).add(wanted);
     framed = fit;
     controls.update();
+    takeWanted();
+    keepInsideRoom();
   };
 
   resize();
@@ -222,7 +261,8 @@ export function startApp(
 
   // Back to the starting view, gliding rather than jumping so the person can
   // see where they were. Any new drag, pinch or wheel cancels the glide.
-  let glide: { fromTarget: Vector3; fromOffset: Offset; elapsed: number } | null = null;
+  // `to` is where it ends: the board's start view or the desk view.
+  let glide: { fromTarget: Vector3; fromOffset: Offset; elapsed: number; to: 'board' | 'desk' } | null = null;
   // Follow train: while on, the target rides the engine; the camera keeps its
   // offset so turning and zooming still work. Zoom-to-cursor is off (it moves
   // the target, which would read as a pan) and the target radius is lifted so
@@ -240,14 +280,17 @@ export function startApp(
     ui.followTrain?.setAttribute('aria-pressed', on ? 'true' : 'false');
     if (on) {
       glide = null;
+      deskMode = false;
       previousEngine = null;
       gesture = followStarted(gesture);
       controls.zoomToCursor = false;
-      controls.maxTargetRadius = boardRadius;
+      // From the desk the target starts far off the board: the limit starts wide and shrinks
+      // each frame as the target rides in, so the controls never snap it inward.
+      controls.maxTargetRadius = Math.max(boardRadius, controls.target.distanceTo(controls.cursor));
     } else {
       followedTarget = null;
       controls.zoomToCursor = true;
-      controls.maxTargetRadius = releaseRadius(controls.maxTargetRadius, panLimit(size.width, size.depth), controls.target.distanceTo(controls.cursor));
+      if (!deskMode) controls.maxTargetRadius = releaseRadius(controls.maxTargetRadius, panLimit(size.width, size.depth), controls.target.distanceTo(controls.cursor));
     }
   };
   const heldKeys = createHeldCameraKeys();
@@ -255,17 +298,29 @@ export function startApp(
     // A reset stops any held movement, or it would resume when the glide ends.
     releaseAllCameraKeys(heldKeys);
     setFollowing(false);
-    const offset = camera.position.clone().sub(controls.target);
-    glide = { fromTarget: controls.target.clone(), fromOffset: { x: offset.x, y: offset.y, z: offset.z }, elapsed: 0 };
+    // Desk mode (its wide radius and room-wide target clamp) stays on until the glide lands
+    // on the board, or the board-only clamp would yank the target home on the first frame.
+    glide = { fromTarget: controls.target.clone(), fromOffset: { x: wanted.x, y: wanted.y, z: wanted.z }, elapsed: 0, to: 'board' };
+  };
+  // Look at desk: the same glide, to a fixed three-quarter view of the person at the laptop.
+  const lookAtDesk = (): void => {
+    releaseAllCameraKeys(heldKeys);
+    setFollowing(false);
+    deskMode = true;
+    deskPristine = false;
+    controls.maxTargetRadius = roomReach(bounds);
+    glide = { fromTarget: controls.target.clone(), fromOffset: { x: wanted.x, y: wanted.y, z: wanted.z }, elapsed: 0, to: 'desk' };
   };
   const cancelGlide = (): void => {
     glide = null;
   };
   controls.addEventListener('start', cancelGlide);
   const noteGestureStart = (): void => {
+    deskPristine = false;
     gesture = gestureStarted();
   };
   const noteGestureEnd = (): void => {
+    settleWanted = true;
     gesture = gestureEnded(gesture);
   };
   controls.addEventListener('start', noteGestureStart);
@@ -279,6 +334,11 @@ export function startApp(
     if (event.detail > 0 && event.currentTarget instanceof HTMLElement) event.currentTarget.blur();
   };
   ui.resetView?.addEventListener('click', onResetClick);
+  const onLookDeskClick = (event: MouseEvent): void => {
+    lookAtDesk();
+    if (event.detail > 0 && event.currentTarget instanceof HTMLElement) event.currentTarget.blur();
+  };
+  ui.lookDesk?.addEventListener('click', onLookDeskClick);
   const onFollowClick = (event: MouseEvent): void => {
     setFollowing(!following);
     if (event.detail > 0 && event.currentTarget instanceof HTMLElement) event.currentTarget.blur();
@@ -292,7 +352,7 @@ export function startApp(
   window.addEventListener('keydown', onViewKeyDown);
 
   // Camera keys: a held key moves the view steadily every frame. A press
-  // cancels a glide, like a drag does; 0 is the Reset view button's glide.
+  // cancels a glide, like a drag does; 0 is the Focus board button's glide.
   const onCameraKeyDown = (event: KeyboardEvent): void => {
     if (releasesAllHeldKeys(event, 'keydown')) releaseAllCameraKeys(heldKeys);
     const action = cameraActionForKey(event);
@@ -302,7 +362,12 @@ export function startApp(
       resetView();
       return;
     }
+    if (action === 'look-desk') {
+      lookAtDesk();
+      return;
+    }
     cancelGlide();
+    deskPristine = false;
     // A key pan is the person taking the view, the same as a drag; turning and zooming keep following.
     if (action.startsWith('pan-')) setFollowing(false);
     pressCameraKey(heldKeys, action, event.code);
@@ -317,6 +382,7 @@ export function startApp(
   window.addEventListener('keyup', onCameraKeyUp);
   window.addEventListener('blur', onWindowBlur);
 
+
   // Day, dusk or night, each step fading over DUSK_SECONDS; Run the day moves
   // the light by itself. Nothing is remembered between visits. The first frame
   // is drawn at day, which is the picture the scene is built with.
@@ -330,7 +396,7 @@ export function startApp(
   const onTimeOfDayClick = (event: MouseEvent): void => {
     daylight = cycleTimeOfDay(daylight);
     paintTimeOfDay();
-    // As with Reset view: a mouse click hands focus back so Space still stops the engine.
+    // As with Focus board: a mouse click hands focus back so Space still stops the engine.
     if (event.detail > 0 && event.currentTarget instanceof HTMLElement) event.currentTarget.blur();
   };
   const onRunDayClick = (event: MouseEvent): void => {
@@ -427,6 +493,8 @@ export function startApp(
     // three.js hands the frame time in milliseconds; the timer turns it into
     // seconds since the previous frame.
     const dt = timer.update(time).getDelta();
+    // Last frame drew the camera inside the room; work from the offset the person chose.
+    camera.position.copy(controls.target).add(wanted);
     const load: TrainLoad = { wagonCount, gradient: travelGradient(slopeUnderEngine, throttle.direction) };
     const config = loadedConfig(DEFAULT_THROTTLE_CONFIG, load);
     throttle = stepThrottle(throttle, dt, config);
@@ -534,28 +602,45 @@ export function startApp(
     daylight = stepDaylight(daylight, dt);
     if (daylight.blend !== shownBlend) {
       shownBlend = daylight.blend;
-      applyDaylight(scene, world, daylight.blend, glow);
+      applyDaylight(scene, world, daylight.blend, glow, skyPanes, roomSurfaces);
       smokeBrightness = unlitBrightness(daylight.blend);
     }
     // The firebox is the one glow part written every frame, after the fade so the fade never overwrites it.
     if (locomotive) flickerFirebox(locomotive, timer.getElapsed(), daylight.blend);
+    if (person && person instanceof Group) animatePerson(person, timer.getElapsed());
     if (shownTimeOfDay(daylight) !== paintedTimeOfDay) paintTimeOfDay();
     wagonsUi.render(wagonCount, canChangeWagons(throttle), trainKind);
     if (glide) {
       glide.elapsed += dt;
       const t = ease(glide.elapsed / RESET_SECONDS);
-      const offset = blendOffset(glide.fromOffset, startOffset(framed), t);
-      controls.target.copy(glide.fromTarget).multiplyScalar(1 - t);
+      const desk = glide.to === 'desk' ? deskView(bounds, camera.aspect, FOV_DEGREES) : null;
+      const toTarget = desk ? desk.target : { x: 0, y: 0, z: 0 };
+      const home = desk ? desk.offset : clampInsideRoom(toTarget, startOffset(framed), bounds, MAX_POLAR_ANGLE, CAMERA_MARGIN);
+      const offset = blendOffset(glide.fromOffset, home, t);
+      controls.target.set(
+        glide.fromTarget.x + (toTarget.x - glide.fromTarget.x) * t,
+        glide.fromTarget.y + (toTarget.y - glide.fromTarget.y) * t,
+        glide.fromTarget.z + (toTarget.z - glide.fromTarget.z) * t,
+      );
       camera.position.set(controls.target.x + offset.x, controls.target.y + offset.y, controls.target.z + offset.z);
-      if (t >= 1) glide = null;
+      if (t >= 1) {
+        // The wanted offset is the plain start view (or the desk view); the room slides the drawn camera onto the same spot.
+        const start = desk ? desk.offset : startOffset(framed);
+        if (desk) deskPristine = true;
+        else deskMode = false;
+        glide = null;
+        camera.position.set(controls.target.x + start.x, controls.target.y + start.y, controls.target.z + start.z);
+      }
     }
     // The controls clamp the polar angle to this limit, but before they apply
     // the frame's zoom, so the limit set here is for last frame's distance.
     // Far out it is the plain limit.
     // After following lets go the radius shrinks back to the pan limit as the
     // target comes inside it, so the controls never snap the target inward.
-    if (!following) {
+    if (!following && !deskMode) {
       controls.maxTargetRadius = releaseRadius(controls.maxTargetRadius, panLimit(size.width, size.depth), controls.target.distanceTo(controls.cursor));
+    } else if (following) {
+      controls.maxTargetRadius = releaseRadius(controls.maxTargetRadius, boardRadius, controls.target.distanceTo(controls.cursor));
     }
     controls.maxPolarAngle = polarLimit(camera.position.distanceTo(controls.target), clearance);
     controls.update();
@@ -565,7 +650,7 @@ export function startApp(
     // Once following lets go the radius limit may still be wider than the
     // board's short side: keep the centre of the screen over the table.
     if (!following) {
-      const inside = clampToBoard(controls.target, size.width / 2, size.depth / 2);
+      const inside = clampViewTarget(controls.target, deskMode, size.width / 2, size.depth / 2, bounds, CAMERA_MARGIN);
       if (inside.x !== controls.target.x || inside.z !== controls.target.z) {
         const cam = carryCamera(camera.position, controls.target, inside);
         camera.position.set(cam.x, cam.y, cam.z);
@@ -581,6 +666,13 @@ export function startApp(
       camera.position.set(controls.target.x + lifted.x, controls.target.y + lifted.y, controls.target.z + lifted.z);
       camera.lookAt(controls.target);
     }
+    takeWanted();
+    if (settleWanted) {
+      settleWanted = false;
+      const inside = clampInsideRoom(controls.target, wanted, bounds, MAX_POLAR_ANGLE, CAMERA_MARGIN);
+      wanted.set(inside.x, inside.y, inside.z);
+    }
+    keepInsideRoom();
     renderer.render(scene, camera);
   });
 
@@ -595,6 +687,7 @@ export function startApp(
     controls.removeEventListener('end', noteGestureEnd);
     canvas.removeEventListener('dblclick', resetView);
     ui.resetView?.removeEventListener('click', onResetClick);
+    ui.lookDesk?.removeEventListener('click', onLookDeskClick);
     ui.timeOfDay?.removeEventListener('click', onTimeOfDayClick);
     ui.runDay?.removeEventListener('click', onRunDayClick);
     ui.followTrain?.removeEventListener('click', onFollowClick);

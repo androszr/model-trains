@@ -110,7 +110,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `tunnelAxis`), the hill's height profile (`hillBounds`, `hillHeightAt`)
   and the camera's `hillClearance`; `geometry.ts` places the tunnel mouths
   (`portalPlacements`) and the lining's walls (`tunnelLiningLines`).
-- `src/layouts/` — data: `sample.ts`, the 24 × 14 board with a 64-piece bent
+- `src/layouts/` — data: `sample.ts`, the 40 × 24 board (`BOARD` in `src/layouts/sample.ts`; the 24 × 14 layout sits on it at `LAYOUT_OFFSET`) with a 64-piece bent
   loop and a 17-piece N–S road (plan `plans/2026-11-15-expand-map-bent-loop.md`) plus a six-piece
   passing loop in column 21 beside the east run, whose end straights are the
   turnouts `t-east-n` and `t-east-s` — 70 pieces in all (plan
@@ -154,7 +154,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   and station windows are tagged, and `collectGlow` lists them once at
   start-up so the per-frame loop never walks the scene. The time-of-day
   button (label = the setting shown) and Run the day (`aria-pressed`) sit
-  beside Reset view; `src/app.ts` steps the state each frame;
+  beside Focus board; `src/app.ts` steps the state each frame;
   the station lamp heads glow `stationLampGlow`, kept apart from the engine
   headlamp's `lampGlow`; `engineGlow.ts` holds the engine's glow levels, the
   deterministic `fireboxFlicker(seconds)` and `flickerFirebox`, the one glow
@@ -164,8 +164,27 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `DataTexture`; `placeSmoke`) and `locomotive.ts`'s `chimneyTop` (the puffs'
   birthplace);
   `people.ts` (`buildPeople`: three `InstancedMesh` per station for the people,
-  `place(seconds)` each frame))
-  and
+  `place(seconds)` each frame));
+  the room (plan `plans/2026-11-28-pixel-art-room-around-board.md`), at toy
+  scale (a cell is about 4 cm): `room.ts` builds a closed room 130 × 110 × 65
+  around the board in world space, a sibling of the world — the board's table
+  stands near the north-west corner (17 units of floor to the west and north,
+  floor 19 below the grass) and the open east end has a desk against the east
+  wall under a window, an office chair, a person typing at a laptop, a lamp, a
+  rug, a door, a shelf and a poster, with striped wallpaper, a skirting board
+  and a cornice. `person.ts` is the seated figure at real size and
+  `animatePerson`, `idle.ts` its pure idle pose, `pixelTexture.ts` the tiny
+  `DataTexture`s every room surface wears, `roomCamera.ts` the pure room maths:
+  `clampInsideRoom` keeps the camera inside the walls, floor and ceiling;
+  `deskView(room, aspect, fov)` is the Look at desk view (a button beside Focus
+  board, and key 9), lengthened on a narrow screen until the seated group fits;
+  `clampViewTarget` lets the screen's centre rest anywhere over the room's
+  floor in desk mode (until Focus board, 0 or Follow train) and holds it over
+  the board otherwise. `daylight.ts` also has `markSkyPane`/`collectSkyPanes`,
+  so the window pane takes the sky colour, and `markRoomSurface`/
+  `collectRoomSurfaces`/`roomFillAt`, a dim moonlit emissive on every room
+  surface so no wall goes black at night (the board is not lit by it).
+  All of `src/render/*`
   constructs in plain Node, which is the seam the tests use; only `src/app.ts`
   touches `WebGLRenderer` and `OrbitControls`, and no test imports it.
   `follow.ts` (follow-the-train target maths and the F key; imports `isTypingTarget` from `src/drive/keys.ts`, pure, as `cameraKeys.ts` does — the only render → drive imports).
@@ -313,6 +332,18 @@ four gates on every push and pull request.
 - The waiting people are a separate pool (`buildWaiting`), planned by `planWaiting` clear of the people `buildPeople` always draws; `buildPeople` and its tests are untouched. A train longer than the platform (many coaches on the eight-cell platform) never counts as at the platform and so boards nobody.
 - The coach count for the seat limit is `wagonCount`, the length chosen on screen.
 
+**Decisions** (2026-11-28, plan `2026-11-28-pixel-art-room-around-board`):
+
+- The room bounds the camera: `clampInsideRoom` keeps it inside, and
+  `controls.maxDistance` is `max(fit * 2, roomReach)` so the whole room can be
+  seen. The start view is still the board's own fit (slid along the ceiling
+  where it would pass through it); a camera offset the person chose is kept
+  apart from the drawn one, so a wall never shortens it for good.
+- No room part is in the shadow pass; the sun's shadow camera still covers
+  only the board, so the table casts no shadow on the floor.
+- Room textures are `DataTexture`s made in code from palette colours
+  (`NearestFilter`, no image file, no loader, no network).
+
 ## Conventions
 
 The project's own non-negotiables. Each is enforced by a preflight check, a
@@ -359,6 +390,7 @@ frame. Green proves nothing about these surfaces:
 - **Shadows and colours as they actually look** on a real screen.
 - **Pointer and touch input** on the orbit controls — drag, wheel, pinch.
 - **Frame rate on a real phone.**
+- **The pixel textures and the room as they look**, and the camera gliding and sliding along the ceiling under real input.
 - **The built bundle running from a real static host.**
 - **Sound as it is heard.** No test opens an audio device; the recipes and the schedule are checked, the timbre is not.
 

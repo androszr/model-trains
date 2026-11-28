@@ -17,7 +17,8 @@ export type CameraKeyAction =
   | 'pan-back'
   | 'pan-left'
   | 'pan-right'
-  | 'reset';
+  | 'reset'
+  | 'look-desk';
 
 /** Distance factor per second held: 2 halves (or doubles) the distance each second. */
 export const KEY_ZOOM_PER_SECOND = 2;
@@ -31,6 +32,7 @@ export function cameraKeyOf(event: KeyLike): CameraKeyAction | null {
   if (event.code === 'NumpadAdd') return 'zoom-in';
   if (event.code === 'NumpadSubtract') return 'zoom-out';
   if (event.code === 'Numpad0') return 'reset';
+  if (event.code === 'Numpad9') return 'look-desk';
   switch (event.key) {
     case '+':
     case '=':
@@ -58,6 +60,8 @@ export function cameraKeyOf(event: KeyLike): CameraKeyAction | null {
       return 'pan-right';
     case '0':
       return 'reset';
+    case '9':
+      return 'look-desk';
   }
   return null;
 }

@@ -43,12 +43,13 @@ function main(): void {
     const resetView = document.querySelector<HTMLElement>('#reset-view');
     const timeOfDay = document.querySelector<HTMLElement>('#time-of-day');
     const followTrain = document.querySelector<HTMLElement>('#follow-train');
+    const lookDesk = document.querySelector<HTMLElement>('#look-desk');
     const mute = document.querySelector<HTMLElement>('#mute');
     const train = document.querySelector<HTMLElement>('#train');
     const wagons = document.querySelector<HTMLElement>('#wagons');
     const wagonsReadout = document.querySelector<HTMLElement>('#wagons-readout');
     const runDay = document.querySelector<HTMLElement>('#run-day');
-    dispose = startApp(canvas, sampleLayout, { throttle: throttlePanel, readout, resetView, timeOfDay, runDay, followTrain, mute, train, wagons, wagonsReadout,
+    dispose = startApp(canvas, sampleLayout, { throttle: throttlePanel, readout, resetView, timeOfDay, runDay, followTrain, lookDesk, mute, train, wagons, wagonsReadout,
       timetable: {
         panel: timetablePanel,
         next: document.querySelector<HTMLElement>('#timetable-next'),

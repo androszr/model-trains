@@ -232,8 +232,61 @@ export function collectGlow(world: Object3D): Mesh[] {
   return found;
 }
 
-/** Sets the sun, the sky light, the background and every glow part to a position (0 day, 1 dusk, 2 night). */
-export function applyDaylight(scene: Scene, world: Object3D, position: number, glow: readonly Mesh[] = collectGlow(world)): void {
+/** How much of the sky colour the pane keeps as its lit colour; the rest of what it shows is its own glow, so it reads as sky blue and never washes out to white. */
+export const PANE_DIFFUSE = 0.35;
+
+/**
+ * The room's own night light: how strongly a room surface shows its own
+ * colour, moonlit, at dusk and at night, so no wall falls to black. Day is 0
+ * (the sun and the sky light do the work). Only room surfaces carry it; the
+ * board's lighting is untouched.
+ */
+export const ROOM_FILL_DUSK = 0.05;
+export const ROOM_FILL_NIGHT = 0.3;
+
+/** The room fill at a blend position (0 day, 1 dusk, 2 night). */
+export function roomFillAt(position: number): number {
+  const p = Math.min(2, Math.max(0, position));
+  return p <= 1 ? ROOM_FILL_DUSK * p : ROOM_FILL_DUSK + (ROOM_FILL_NIGHT - ROOM_FILL_DUSK) * (p - 1);
+}
+
+/** Tags a room mesh whose `emissiveIntensity` follows `roomFillAt`. Its emissive colour and map are set when it is built. */
+export function markRoomSurface(mesh: Mesh): void {
+  mesh.userData.roomSurface = true;
+}
+
+/** Every room surface under `root`. Walk once and reuse the list every frame. */
+export function collectRoomSurfaces(root: Object3D): Mesh[] {
+  const found: Mesh[] = [];
+  root.traverse((object) => {
+    if (object.userData.roomSurface === true && (object as Mesh).material instanceof MeshStandardMaterial) found.push(object as Mesh);
+  });
+  return found;
+}
+
+/** Tags a mesh as a window onto the sky: `applyDaylight` paints it the sky's colour. */
+export function markSkyPane(mesh: Mesh): void {
+  mesh.userData.skyPane = true;
+}
+
+/** Every sky pane under `root`. Walk once and reuse the list every frame. */
+export function collectSkyPanes(root: Object3D): Mesh[] {
+  const found: Mesh[] = [];
+  root.traverse((object) => {
+    if (object.userData.skyPane === true && (object as Mesh).material instanceof MeshStandardMaterial) found.push(object as Mesh);
+  });
+  return found;
+}
+
+/** Sets the sun, the sky light, the background, every glow part and every sky pane to a position (0 day, 1 dusk, 2 night). */
+export function applyDaylight(
+  scene: Scene,
+  world: Object3D,
+  position: number,
+  glow: readonly Mesh[] = collectGlow(world),
+  skyPanes: readonly Mesh[] = collectSkyPanes(scene),
+  roomSurfaces: readonly Mesh[] = collectRoomSurfaces(scene),
+): void {
   const light = daylightAt(position);
   // The lights hang straight off the scene: look there only, never down through the world.
   const sun = scene.children.find((child) => child.name === SUN_NAME);
@@ -250,6 +303,17 @@ export function applyDaylight(scene: Scene, world: Object3D, position: number, g
     sky.intensity = light.skyIntensity;
   }
   if (scene.background instanceof Color) scene.background.copy(light.sky);
+  for (const pane of skyPanes) {
+    const material = pane.material;
+    if (!(material instanceof MeshStandardMaterial)) continue;
+    material.color.copy(light.sky).multiplyScalar(PANE_DIFFUSE);
+    material.emissive.copy(light.sky);
+  }
+
+  const fill = roomFillAt(position);
+  for (const surface of roomSurfaces) {
+    if (surface.material instanceof MeshStandardMaterial) surface.material.emissiveIntensity = fill;
+  }
 
   for (const mesh of glow) {
     const mark = glowOf(mesh.userData.glow);
