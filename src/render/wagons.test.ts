@@ -17,10 +17,16 @@ function at<T>(list: readonly T[], i: number): T {
   return item;
 }
 
+function isInLamp(o: Object3D): boolean {
+  for (let p: Object3D | null = o; p; p = p.parent) if (p.name.startsWith('lamp-')) return true;
+  return false;
+}
+
 function meshes(root: Object3D): Mesh[] {
   const found: Mesh[] = [];
   root.traverse((o) => {
-    if (o instanceof Mesh) found.push(o);
+    // Lamp fittings (emissive lens, additive glow) are checked in lamps.test.ts.
+    if (o instanceof Mesh && !isInLamp(o)) found.push(o);
   });
   return found;
 }
@@ -37,6 +43,15 @@ describe('buildWagons', () => {
     const group = buildWagons();
     expect(group.name).toBe('wagons');
     expect(group.children.map((c) => c.name)).toEqual(['wagon-1', 'wagon-2', 'wagon-3']);
+  });
+
+  it('fits a tail lamp to the rear of every wagon, on the wagon rather than its body', () => {
+    for (const wagon of buildWagons().children) {
+      const lamp = wagon.children.find((c) => c.name === 'lamp-tail');
+      expect(lamp).toBeDefined();
+      expect(lamp?.position.x).toBeLessThan(0);
+      expect(wagon.getObjectByName('body')?.getObjectByName('lamp-tail')).toBeUndefined();
+    }
   });
 
   it('builds as many wagons as asked', () => {

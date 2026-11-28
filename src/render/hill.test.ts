@@ -31,6 +31,16 @@ function surfaceVertices(): Vector3[] {
   return Array.from({ length: position.count }, (_, i) => new Vector3().fromBufferAttribute(position, i));
 }
 
+/** The model's solid bounds: a lamp's translucent light cone is not part of its body. */
+function solidBounds(root: Object3D): Box3 {
+  const box = new Box3();
+  root.updateMatrixWorld(true);
+  root.traverse((o) => {
+    if (o instanceof Mesh && o.name !== 'glow') box.expandByObject(o);
+  });
+  return box;
+}
+
 describe('buildHill', () => {
   it('holds a surface, two portals and a lining', () => {
     const group = buildHill(sampleLayout);
@@ -161,7 +171,7 @@ describe('buildHill', () => {
       placeWagons(wagons, wagonPoses(path, distance - LOCOMOTIVE_LENGTH / 2), RAIL_TOP);
       for (const model of [loco, ...wagons.children.filter((w) => w.visible && Math.abs(w.position.x - TUNNEL_X) < 1e-6 && w.position.z > TUNNEL_NORTH + 0.5 && w.position.z < TUNNEL_SOUTH - 0.5)]) {
         model.updateMatrixWorld(true);
-        const box = new Box3().setFromObject(model);
+        const box = solidBounds(model);
         const across = Math.max(Math.abs(box.min.x - TUNNEL_X), Math.abs(box.max.x - TUNNEL_X));
         expect(across, model.name).toBeLessThan(half);
         expect(box.max.y, model.name).toBeLessThan(archAt(across));
