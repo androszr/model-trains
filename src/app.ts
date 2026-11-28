@@ -1,6 +1,17 @@
 import { Color, PCFShadowMap, PerspectiveCamera, Scene, Timer, Vector3, WebGLRenderer } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { attachThrottleControls } from './drive/controls';
+import {
+  anyCameraKeyHeld,
+  applyCameraKeyStep,
+  cameraActionForKey,
+  cameraKeyStep,
+  createHeldCameraKeys,
+  pressCameraKey,
+  releaseAllCameraKeys,
+  releaseCameraKeyForEvent,
+  releasesAllHeldKeys,
+} from './render/cameraKeys';
 import { applyCameraInput, blendOffset, ease, type Offset, RESET_SECONDS, startOffset } from './render/cameraInput';
 import { loadedConfig, type TrainLoad, travelGradient } from './drive/load';
 import { applyAction, createThrottle, DEFAULT_THROTTLE_CONFIG, stepThrottle } from './drive/throttle';
@@ -36,7 +47,9 @@ const FRAME_PADDING = 1.1;
  * or the Reset view button glides back to the starting view.
  * Both shells also share the throttle panel; they differ only in whether a
  * tap or a click presses its buttons. The orbit controls never listen to the
- * keyboard: the keys drive the engine, never the view.
+ * keyboard; the camera keys (`cameraKeys.ts`: + - zoom, Q E turn, I J K L
+ * slide, 0 reset) are applied here by writing target and position, and the
+ * throttle's keys drive the engine — the two sets are disjoint.
  * Throws when the browser cannot create a WebGL context. Returns `dispose`.
  */
 export function startApp(
@@ -131,7 +144,10 @@ export function startApp(
   // Back to the starting view, gliding rather than jumping so the person can
   // see where they were. Any new drag, pinch or wheel cancels the glide.
   let glide: { fromTarget: Vector3; fromOffset: Offset; elapsed: number } | null = null;
+  const heldKeys = createHeldCameraKeys();
   const resetView = (): void => {
+    // A reset stops any held movement, or it would resume when the glide ends.
+    releaseAllCameraKeys(heldKeys);
     const offset = camera.position.clone().sub(controls.target);
     glide = { fromTarget: controls.target.clone(), fromOffset: { x: offset.x, y: offset.y, z: offset.z }, elapsed: 0 };
   };
@@ -148,6 +164,30 @@ export function startApp(
     if (event.detail > 0 && event.currentTarget instanceof HTMLElement) event.currentTarget.blur();
   };
   ui.resetView?.addEventListener('click', onResetClick);
+
+  // Camera keys: a held key moves the view steadily every frame. A press
+  // cancels a glide, like a drag does; 0 is the Reset view button's glide.
+  const onCameraKeyDown = (event: KeyboardEvent): void => {
+    if (releasesAllHeldKeys(event, 'keydown')) releaseAllCameraKeys(heldKeys);
+    const action = cameraActionForKey(event);
+    if (!action) return;
+    event.preventDefault();
+    if (action === 'reset') {
+      resetView();
+      return;
+    }
+    cancelGlide();
+    pressCameraKey(heldKeys, action, event.code);
+  };
+  // No filters on release: a Shift let go before = must still release zoom-in.
+  const onCameraKeyUp = (event: KeyboardEvent): void => {
+    if (releasesAllHeldKeys(event, 'keyup')) releaseAllCameraKeys(heldKeys);
+    else releaseCameraKeyForEvent(heldKeys, event);
+  };
+  const onWindowBlur = (): void => releaseAllCameraKeys(heldKeys);
+  window.addEventListener('keydown', onCameraKeyDown);
+  window.addEventListener('keyup', onCameraKeyUp);
+  window.addEventListener('blur', onWindowBlur);
 
   // The throttle starts stopped and facing forward on every visit; nothing is
   // saved. Its one output is the signed speed, in cells per second.
@@ -209,6 +249,21 @@ export function startApp(
       wagons.children.forEach((wagon, k) => spinWheels(wagon, wagonWheelAngles[k] ?? 0));
     }
     throttleUi.render(throttle);
+    if (anyCameraKeyHeld(heldKeys)) {
+      const step = cameraKeyStep(heldKeys, dt);
+      const keyOffset = camera.position.clone().sub(controls.target);
+      const next = applyCameraKeyStep(step, controls.target, keyOffset, {
+        minDistance: controls.minDistance,
+        maxDistance: controls.maxDistance,
+        targetRadius: controls.maxTargetRadius,
+      });
+      controls.target.set(next.target.x, 0, next.target.z);
+      camera.position.set(
+        controls.target.x + next.offset.x,
+        controls.target.y + next.offset.y,
+        controls.target.z + next.offset.z,
+      );
+    }
     if (glide) {
       glide.elapsed += dt;
       const t = ease(glide.elapsed / RESET_SECONDS);
@@ -237,6 +292,9 @@ export function startApp(
   return () => {
     renderer.setAnimationLoop(null);
     window.removeEventListener('resize', resize);
+    window.removeEventListener('keydown', onCameraKeyDown);
+    window.removeEventListener('keyup', onCameraKeyUp);
+    window.removeEventListener('blur', onWindowBlur);
     controls.removeEventListener('start', cancelGlide);
     canvas.removeEventListener('dblclick', resetView);
     ui.resetView?.removeEventListener('click', onResetClick);

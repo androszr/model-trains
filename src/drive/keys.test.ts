@@ -33,7 +33,7 @@ describe('throttleActionForKey', () => {
   });
 
   it('maps any other key to nothing', () => {
-    for (const key of ['x', 'Enter', 'ArrowLeft', 'Escape']) expect(throttleActionForKey(press(key))).toBeNull();
+    for (const key of ['x', 'Enter', 'ArrowLeft', 'Escape', 'q', 'e', '+', '-', '=', 'i', 'j', 'k', 'l', '0']) expect(throttleActionForKey(press(key))).toBeNull();
   });
 
   it('ignores a held-down repeat', () => {
