@@ -27,10 +27,10 @@ function built() {
 }
 
 describe('buildWorld', () => {
-  it('holds the board, the road, the track, the hill, the scenery, the stations and the locomotive', () => {
+  it('holds the board, the road, the track, the hill, the scenery, the stations, the crossings and the locomotive', () => {
     const world = built();
     expect(world.name).toBe('world');
-    expect(world.children.map((c) => c.name)).toEqual(['board', 'road', 'track', 'hill', 'scenery', 'stations', 'locomotive']);
+    expect(world.children.map((c) => c.name)).toEqual(['board', 'road', 'track', 'hill', 'scenery', 'stations', 'crossings', 'locomotive']);
   });
 
   it('shifts the hill with the rest of the board', () => {
@@ -109,7 +109,7 @@ describe('buildWorld', () => {
       [0, 1, 2].map((col) => ({ id: `s-${col}`, kind: 'straight' as const, col, row: 0, rotation: 0 as const })),
     );
     const world = buildWorld(open);
-    expect(world.children.map((c) => c.name)).toEqual(['board', 'road', 'track', 'hill', 'scenery', 'stations']);
+    expect(world.children.map((c) => c.name)).toEqual(['board', 'road', 'track', 'hill', 'scenery', 'stations', 'crossings']);
     expect(find(world, 'hill').children).toHaveLength(0);
     expect(findLocomotive(world)).toBeNull();
   });

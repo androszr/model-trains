@@ -76,6 +76,18 @@ export function pointAlong(piece: PieceShape, t: number): { point: Point2; tange
 }
 
 /**
+ * Where a level crossing sits: the centre of the track piece it lies on and
+ * the yaw that turns local +x onto the track's direction (local +z then runs
+ * along the road). `road` is accepted so a later card can orient one-way
+ * furniture; today only the shared cell matters.
+ */
+export function crossingPlacement(track: PieceShape, road: PieceShape): { centre: Point2; angle: number } {
+  void road;
+  const { point, tangent } = pointAlong(track, 0.5);
+  return { centre: point, angle: Math.atan2(-tangent.z, tangent.x) };
+}
+
+/**
  * A line running alongside the centreline at a signed sideways `offset`:
  * positive is to the left of the direction of travel (first port to second).
  * On a curve it is a true arc of radius `CURVE_RADIUS ∓ offset`; it has the

@@ -1,6 +1,6 @@
 import { Box3, Mesh, type Object3D, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { sampleLayout } from '../layouts/sample';
+import { LAYOUT_OFFSET as O, sampleLayout } from '../layouts/sample';
 import { PLATFORM_EDGE_OFFSET, TRACK_GAUGE } from '../track/constants';
 import { boardSize, cellCenter } from '../track/geometry';
 import type { Layout } from '../track/types';
@@ -57,15 +57,15 @@ describe('buildStations', () => {
 
   it('keeps the platform a safe gap outside the near rail and just above rail height', () => {
     const box = new Box3().setFromObject(find(station(), 'platform'));
-    const centreline = cellCenter(8, 1).z - depth / 2;
+    const centreline = cellCenter(8 + O.col, 1 + O.row).z - depth / 2;
     expect(box.min.z - centreline).toBeCloseTo(PLATFORM_EDGE_OFFSET, 6);
     expect(box.min.z - centreline).toBeGreaterThanOrEqual(TRACK_GAUGE / 2 + 0.1);
     expect(box.min.z - centreline).toBeLessThanOrEqual(0.35);
     expect(box.max.y).toBeGreaterThan(RAIL_HEAD);
     expect(box.max.y).toBeLessThan(0.2);
     expect(box.min.y).toBeCloseTo(0, 6);
-    expect(box.min.x).toBeCloseTo(8 - width / 2, 6);
-    expect(box.max.x).toBeCloseTo(16 - width / 2, 6);
+    expect(box.min.x).toBeCloseTo(8 + O.col - width / 2, 6);
+    expect(box.max.x).toBeCloseTo(16 + O.col - width / 2, 6);
   });
 
   it('stands the benches on the platform rather than floating above it', () => {
@@ -78,10 +78,10 @@ describe('buildStations', () => {
 
   it('puts nothing of the station north of the platform edge or outside its squares', () => {
     const box = new Box3().setFromObject(station());
-    expect(box.min.z).toBeGreaterThanOrEqual(1.75 - depth / 2 - 1e-6);
-    expect(box.max.z).toBeLessThanOrEqual(3.0 - depth / 2 + 1e-6);
-    expect(box.min.x).toBeGreaterThanOrEqual(8 - width / 2 - 1e-6);
-    expect(box.max.x).toBeLessThanOrEqual(16 - width / 2 + 1e-6);
+    expect(box.min.z).toBeGreaterThanOrEqual(1.75 + O.row - depth / 2 - 1e-6);
+    expect(box.max.z).toBeLessThanOrEqual(3.0 + O.row - depth / 2 + 1e-6);
+    expect(box.min.x).toBeGreaterThanOrEqual(8 + O.col - width / 2 - 1e-6);
+    expect(box.max.x).toBeLessThanOrEqual(16 + O.col - width / 2 + 1e-6);
   });
 
   it('faces the door away from the track, with the shelter between building and rails', () => {

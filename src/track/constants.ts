@@ -42,3 +42,14 @@ export const ARCH_WIDTH = 0.5;
 export const ARCH_WALL = 0.28;
 /** Height of the top of a tunnel mouth above the grass. */
 export const ARCH_TOP = ARCH_WALL + ARCH_WIDTH / 2;
+
+/**
+ * How far ahead of the train's leading end the level-crossing barriers are asked for, in cells.
+ * The lamps lead by 1 s and the arms take 2 s, so at the 2 cells/s top speed the engine covers
+ * 6 cells first; the last cell is margin for the road's half width and a coarse frame.
+ */
+export const CROSSING_APPROACH = 7;
+/** How far behind the train's trailing end the barriers stay down before they may lift, in cells. */
+export const CROSSING_CLEARANCE = 0.5;
+/** Distance from the track centreline to a barrier, measured along the road: clears the ballast and sleeper ends. */
+export const BARRIER_SETBACK = 0.45;

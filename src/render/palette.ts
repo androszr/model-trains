@@ -34,4 +34,9 @@ export const PALETTE = {
   tunnelDark: 0x14110f,
   lampGlow: 0xfff0c2,
   lampRed: 0xd8372a,
+  barrierWhite: 0xf4f1ea,
+  barrierRed: 0xc8321e,
+  lampLit: 0xff2a1a,
+  lampOff: 0x3a1210,
+  crossingDeck: 0x6e665c,
 } as const;

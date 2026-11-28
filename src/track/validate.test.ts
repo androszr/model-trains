@@ -293,11 +293,11 @@ describe('validateLayout', () => {
     it("(success criterion) names the sample road's pieces beyond a removed piece, and nothing when it is whole", () => {
       const gapped: Layout = { ...sampleLayout, road: sampleLayout.road?.filter((p) => p.id !== 'r-south-10') };
       expect(validateLayout(gapped)).toEqual(
-        ['r-south-11', 'r-south-12', 'r-south-13'].map((id) => expect.objectContaining({ code: 'road-disconnected', id })),
+        ['r-south-11', 'r-south-12', 'r-south-13', 'r-south-14', 'r-south-15', 'r-south-16', 'r-south-17', 'r-south-18'].map((id) => expect.objectContaining({ code: 'road-disconnected', id })),
       );
       const text = formatIssues(validateLayout(gapped));
-      expect(text.startsWith('The track layout has 3 problems')).toBe(true);
-      expect(text).toContain('"r-south-13"');
+      expect(text.startsWith('The track layout has 8 problems')).toBe(true);
+      expect(text).toContain('"r-south-18"');
       expect(validateLayout(sampleLayout)).toEqual([]);
     });
   });
@@ -400,11 +400,11 @@ describe('validateLayout', () => {
     it('turns the sample layout into the page message when a tree stands on its platform, and back when it is moved off', () => {
       const moved: Layout = {
         ...sampleLayout,
-        scenery: sampleLayout.scenery.map((item) => (item.id === 'tree-1' ? { ...item, col: 8, row: 2 } : item)),
+        scenery: sampleLayout.scenery.map((item) => (item.id === 'tree-1' ? { ...item, col: 16, row: 7 } : item)),
       };
       expect(formatIssues(validateLayout(moved))).toBe(
         'The track layout has 1 problem and cannot be shown:\n' +
-          '- Station "station-1" has its platform on tree "tree-1" at column 8, row 2.',
+          '- Station "station-1" has its platform on tree "tree-1" at column 16, row 7.',
       );
       expect(validateLayout(sampleLayout)).toEqual([]);
       expect(formatIssues(validateLayout(sampleLayout))).toBe('');
