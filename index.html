@@ -117,6 +117,23 @@
           display: inline;
         }
       }
+      .wagon-row {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+      }
+      #wagons-readout {
+        min-width: 6.5rem;
+        text-align: center;
+        padding: 0.25rem 0.75rem;
+        background: Canvas;
+        border: 1px solid GrayText;
+        border-radius: 0.5rem;
+      }
+      #throttle button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
       #reset-view {
         flex: none;
         min-height: 2.5rem;
@@ -144,6 +161,11 @@
         <button type="button" data-action="notch-down">Slower</button>
         <button type="button" data-action="stop">Stop</button>
         <button type="button" data-action="notch-up">Faster</button>
+      </div>
+      <div id="wagons" class="wagon-row" role="group" aria-label="Wagons">
+        <button type="button" data-wagons="remove-wagon" aria-label="One wagon fewer" title="Stop the train to change its length">−</button>
+        <output id="wagons-readout" aria-live="polite">3 wagons</output>
+        <button type="button" data-wagons="add-wagon" aria-label="One wagon more" title="Stop the train to change its length">+</button>
       </div>
     </div>
     <div id="view" role="group" aria-label="View">

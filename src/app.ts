@@ -1,6 +1,7 @@
 import { Color, PCFShadowMap, PerspectiveCamera, Scene, Timer, Vector3, WebGLRenderer } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { attachThrottleControls } from './drive/controls';
+import { canChangeWagons, changeWagons } from './drive/consist';
+import { attachThrottleControls, attachWagonControls } from './drive/controls';
 import { applyCameraInput, blendOffset, ease, type Offset, RESET_SECONDS, startOffset } from './render/cameraInput';
 import { loadedConfig, type TrainLoad, travelGradient } from './drive/load';
 import { applyAction, createThrottle, DEFAULT_THROTTLE_CONFIG, stepThrottle } from './drive/throttle';
@@ -18,7 +19,7 @@ import { advanceDistance, signedStep } from './track/motion';
 import { buildLoopPath } from './track/path';
 import { createSlack, stepSlack, wagonSteps } from './track/slack';
 import type { Layout } from './track/types';
-import { WAGON_COUNT, wagonPoses } from './track/wagons';
+import { MAX_WAGON_COUNT, WAGON_COUNT, wagonPoses } from './track/wagons';
 import { advanceWheelAngle } from './track/wheels';
 
 const FOV_DEGREES = 45;
@@ -32,7 +33,7 @@ const FRAME_PADDING = 1.1;
  * the pointer; or one finger to slide, two to turn and pinch — the gesture
  * map is `cameraInput.ts`) and in viewport, both handled here. A double-click
  * or the Reset view button glides back to the starting view.
- * Both shells also share the throttle panel; they differ only in whether a
+ * Both shells also share the throttle panel and its wagon row; they differ only in whether a
  * tap or a click presses its buttons. The orbit controls never listen to the
  * keyboard: the keys drive the engine, never the view.
  * Throws when the browser cannot create a WebGL context. Returns `dispose`.
@@ -40,7 +41,13 @@ const FRAME_PADDING = 1.1;
 export function startApp(
   canvas: HTMLCanvasElement,
   layout: Layout,
-  ui: { throttle: HTMLElement | null; readout: HTMLElement | null; resetView?: HTMLElement | null } = { throttle: null, readout: null },
+  ui: {
+    throttle: HTMLElement | null;
+    readout: HTMLElement | null;
+    resetView?: HTMLElement | null;
+    wagons?: HTMLElement | null;
+    wagonsReadout?: HTMLElement | null;
+  } = { throttle: null, readout: null },
 ): () => void {
   const renderer = new WebGLRenderer({ canvas, antialias: true });
   renderer.shadowMap.enabled = true;
@@ -54,7 +61,7 @@ export function startApp(
   const locomotive = findLocomotive(world);
   // The wagons share the engine's parent, so their board-space poses line up.
   // No loop means no engine, and then no wagons either.
-  const wagons = buildWagons();
+  const wagons = buildWagons(MAX_WAGON_COUNT);
   if (path && locomotive) world.add(wagons);
   scene.add(world, ...createLights(size));
 
@@ -149,6 +156,19 @@ export function startApp(
   });
   throttleUi.render(throttle);
 
+  // The train's length, chosen on screen and changed only while stopped, so
+  // every coupling is at rest. The wheel
+  // angles of wagons that stay are kept.
+  let wagonCount = WAGON_COUNT;
+  const wagonsUi = attachWagonControls(ui.wagons ?? null, ui.wagonsReadout ?? null, (change) => {
+    const next = changeWagons(wagonCount, change, throttle);
+    if (next === wagonCount) return;
+    wagonCount = next;
+    // Keep each coupling's gap (and the slack's speed and pull); a new last coupling starts at rest.
+    slack = { ...slack, extraGaps: Array.from({ length: next }, (_, k) => slack.extraGaps[k] ?? 0) };
+    wagonWheelAngles = Array.from({ length: next }, (_, k) => wagonWheelAngles[k] ?? 0);
+  }, ui.throttle);
+
   // Each frame steps the throttle, moves the engine by its speed, turns every
   // wheel by the distance it rolled (and moves the engine's side rods on its
   // wheel angle) and steps the coupling slack, then places
@@ -161,15 +181,15 @@ export function startApp(
   let locoWheelAngle = 0;
   // One angle per wagon: while a coupling stretches, the wagons behind it roll
   // less than the engine, and their wheels turn only by what they rolled.
-  let wagonWheelAngles = new Array<number>(WAGON_COUNT).fill(0);
-  let slack = createSlack();
+  let wagonWheelAngles = new Array<number>(wagonCount).fill(0);
+  let slack = createSlack(wagonCount);
   // The track is level everywhere today, so the slope under the engine is 0. The "climbing stretch" follow-up card replaces this constant with a lookup along the path at the engine's distance.
   const slopeUnderEngine = 0;
   renderer.setAnimationLoop((time) => {
     // three.js hands the frame time in milliseconds; the timer turns it into
     // seconds since the previous frame.
     const dt = timer.update(time).getDelta();
-    const load: TrainLoad = { wagonCount: WAGON_COUNT, gradient: travelGradient(slopeUnderEngine, throttle.direction) };
+    const load: TrainLoad = { wagonCount, gradient: travelGradient(slopeUnderEngine, throttle.direction) };
     throttle = stepThrottle(throttle, dt, loadedConfig(DEFAULT_THROTTLE_CONFIG, load));
     if (path && locomotive) {
       const previous = distance;
@@ -188,10 +208,11 @@ export function startApp(
       // The engine is placed by its centre; the first coupling hangs off its
       // rear buffer. `wagonPoses` wraps the distance round the loop itself.
       const locoRearDistance = distance - LOCOMOTIVE_LENGTH / 2;
-      placeWagons(wagons, wagonPoses(path, locoRearDistance, WAGON_COUNT, slack.extraGaps), RAIL_TOP);
+      placeWagons(wagons, wagonPoses(path, locoRearDistance, wagonCount, slack.extraGaps), RAIL_TOP);
       wagons.children.forEach((wagon, k) => spinWheels(wagon, wagonWheelAngles[k] ?? 0));
     }
     throttleUi.render(throttle);
+    wagonsUi.render(wagonCount, canChangeWagons(throttle));
     if (glide) {
       glide.elapsed += dt;
       const t = ease(glide.elapsed / RESET_SECONDS);
@@ -224,6 +245,7 @@ export function startApp(
     canvas.removeEventListener('dblclick', resetView);
     ui.resetView?.removeEventListener('click', onResetClick);
     throttleUi.dispose();
+    wagonsUi.dispose();
     timer.dispose();
     controls.dispose();
     renderer.dispose();

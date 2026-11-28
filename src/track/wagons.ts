@@ -13,8 +13,10 @@ export interface PathSampler {
   poseAt(distance: number): { point: Point2; tangent: Point2 };
 }
 
-/** Wagons coupled behind the locomotive. */
+/** Wagons coupled behind the locomotive when the game opens. */
 export const WAGON_COUNT = 3;
+/** The most wagons the row lets you couple. */
+export const MAX_WAGON_COUNT = 8;
 /** Buffer to buffer, along the track, in board units. */
 export const WAGON_LENGTH = 0.5;
 /** Body width, a little over the gauge. */

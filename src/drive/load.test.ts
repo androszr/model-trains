@@ -9,6 +9,7 @@ import {
   WAGON_MASS,
   type TrainLoad,
 } from './load';
+import { MAX_WAGON_COUNT } from '../track/wagons';
 import { createThrottle, notchUp, stepThrottle, stop, type ThrottleConfig, type ThrottleState } from './throttle';
 
 const BASE: ThrottleConfig = { notchCount: 5, topSpeed: 2, acceleration: 0.8, braking: 1.2 };
@@ -140,5 +141,25 @@ describe('driven through the throttle', () => {
   it('three wagons on the level match the worked numbers', () => {
     expect(Math.abs(framesToTop(level(3))[0] - Math.ceil(4.375 * 60))).toBeLessThanOrEqual(3);
     expect(Math.abs(framesToStop(level(3))[0] - Math.ceil(2.916 * 60))).toBeLessThanOrEqual(3);
+  });
+});
+
+describe('the longest train', () => {
+  it('eight wagons weigh 3 and give the slow rates (success criterion)', () => {
+    const load = level(MAX_WAGON_COUNT);
+    expect(trainMass(load)).toBeCloseTo(3, 9);
+    const config = loadedConfig(BASE, load);
+    expect(config.acceleration).toBeCloseTo(0.8 / 3, 4);
+    expect(config.braking).toBeCloseTo(0.4, 9);
+  });
+  it('eight wagons take clearly longer than none to reach top speed and to stop (success criterion)', () => {
+    const aloneTop = framesToTop(level(0))[0] / 60;
+    const fullTop = framesToTop(level(MAX_WAGON_COUNT))[0] / 60;
+    expect(aloneTop).toBeLessThanOrEqual(2.6);
+    expect(fullTop).toBeGreaterThanOrEqual(7.4);
+    const aloneStop = framesToStop(level(0))[0] / 60;
+    const fullStop = framesToStop(level(MAX_WAGON_COUNT))[0] / 60;
+    expect(aloneStop).toBeLessThanOrEqual(1.8);
+    expect(fullStop).toBeGreaterThanOrEqual(4.9);
   });
 });

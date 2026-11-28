@@ -77,7 +77,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `motion.ts` (`advanceDistance`, `LOCOMOTIVE_SPEED`, `MAX_STEP_SECONDS`,
   `signedStep`),
   `wagons.ts` (wagon placement over the track-path sampler, pure; optional
-  per-coupling `extraGaps`),
+  per-coupling `extraGaps`; `WAGON_COUNT` opens the game, `MAX_WAGON_COUNT` caps the row),
   `wheels.ts` (`advanceWheelAngle`: rolling without slipping, wrapped to a
   turn; `crankOffset`: where a pin on a wheel sits for a given roll and
   quartering phase), `slack.ts` (`stepSlack`: per-coupling extra gap from the signed step
@@ -126,6 +126,9 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `trainMass`, `loadedConfig(config, load)` returns a `ThrottleConfig` whose
   rates account for wagon count and gradient; `travelGradient` signs the slope
   by direction; the gradient input is 0 until a sloped stretch exists.
+  `consist.ts` is the train's length (`clampWagonCount`, `canChangeWagons`,
+  `changeWagons`, `describeWagons`); `controls.ts` also holds
+  `attachWagonControls`. `TrainLoad.wagonCount` is the length chosen on screen.
   Per frame, `startApp` runs: `Timer` `dt` → `stepThrottle` →
   `advanceDistance(distance, throttle.speed, dt, …)` → `signedStep` → wheel
   angles and `stepSlack(slack, step, dt)` → place engine and wagons, spin
@@ -183,6 +186,11 @@ four gates on every push and pull request.
 - Weight and gradient enter the throttle only through a per-frame
   `ThrottleConfig` from `loadedConfig`; the gradient input is 0 until a sloped
   stretch exists.
+
+**Decisions** (2026-11-15, plan `2026-11-15-choose-train-length`):
+
+- Train length changes only while stopped; the eight wagon meshes are built
+  once and the surplus hidden by `placeWagons`.
 
 ## Conventions
 
