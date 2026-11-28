@@ -21,10 +21,11 @@ export const CAR_SPEED = 0.8;
 export const CAR_ACCELERATION = 0.8;
 export const CAR_BRAKING = 1.6;
 
-/** `distance` is the car's nose along the drive. */
+/** `distance` is the car's nose along the drive; `id` names the car's body, kept through the wrap. */
 export interface Car {
   readonly distance: number;
   readonly speed: number;
+  readonly id?: number;
 }
 
 /** Sorted by `distance`, descending: index 0 leads. */
@@ -39,6 +40,8 @@ export interface CarPose {
   position: Point2;
   yaw: number;
   distance: number;
+  /** Which car body takes this pose; absent means the pose's own index. */
+  id?: number;
 }
 
 const EPSILON = 1e-6;
@@ -47,7 +50,7 @@ const EPSILON = 1e-6;
 export function createCars(routeLength: number, count = CAR_COUNT): CarsState {
   const cars: Car[] = [];
   for (let k = 0; k < count; k += 1) {
-    cars.push({ distance: routeLength - ((k + 0.5) * routeLength) / count, speed: 0 });
+    cars.push({ distance: routeLength - ((k + 0.5) * routeLength) / count, speed: 0, id: k });
   }
   return cars;
 }
@@ -98,7 +101,7 @@ export function stepCars(cars: CarsState, dt: number, stops: readonly StopLine[]
       distance = limit;
       speed = 0;
     }
-    next.push({ distance, speed });
+    next.push({ ...car, distance, speed });
   }
   // A car whose tail has left the far end comes back on behind the rearmost.
   const out: Car[] = [];
@@ -106,7 +109,7 @@ export function stepCars(cars: CarsState, dt: number, stops: readonly StopLine[]
   for (const car of next) (car.distance - CAR_LENGTH > routeLength ? gone : out).push(car);
   for (const car of gone) {
     const last = out[out.length - 1];
-    out.push({ distance: Math.min(0, last ? last.distance - CAR_LENGTH - CAR_GAP : 0), speed: car.speed });
+    out.push({ ...car, distance: Math.min(0, last ? last.distance - CAR_LENGTH - CAR_GAP : 0) });
   }
   return out;
 }
@@ -115,6 +118,8 @@ export function stepCars(cars: CarsState, dt: number, stops: readonly StopLine[]
 export function carPoses(path: RoadPath, cars: CarsState): CarPose[] {
   return cars.map((car) => {
     const pose = path.poseAt(car.distance - CAR_LENGTH / 2, LANE_OFFSET);
-    return { position: pose.point, yaw: pose.heading, distance: car.distance - CAR_LENGTH / 2 };
+    const placed: CarPose = { position: pose.point, yaw: pose.heading, distance: car.distance - CAR_LENGTH / 2 };
+    if (car.id !== undefined) placed.id = car.id;
+    return placed;
   });
 }

@@ -124,6 +124,15 @@ describe('stepCars', () => {
     expect(at(withLast, 0).distance).toBeCloseTo(0.1, 6);
   });
 
+  it('keeps each car\'s id through the wrap, so its body and colour go with it', () => {
+    const start = createCars(17, 3).map((car, k) => (k === 0 ? { ...car, distance: 17.31, speed: 0.5 } : car));
+    const next = stepCars(start, 1e-9, [], 17);
+    expect(next.map((car) => car.id)).toEqual([1, 2, 0]);
+    const path = buildRoadPath(sampleLayout);
+    if (!path) throw new Error('sample has a road');
+    expect(carPoses(path, next).map((pose) => pose.id)).toEqual([1, 2, 0]);
+  });
+
   it('counts a huge frame gap as a quarter of a second', () => {
     const from: CarsState = [{ distance: 1, speed: 0.3 }];
     expect(stepCars(from, 5, [], 100)).toEqual(stepCars(from, MAX_STEP_SECONDS, [], 100));

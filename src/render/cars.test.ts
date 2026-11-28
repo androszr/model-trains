@@ -96,6 +96,18 @@ describe('placeCars', () => {
   });
 });
 
+describe('placeCars with ids', () => {
+  it('puts each pose on the car its id names, whatever the order', () => {
+    const cars = buildCars();
+    placeCars(cars, [
+      { position: { x: 1, z: 0 }, yaw: 0, distance: 1, id: 2 },
+      { position: { x: 2, z: 0 }, yaw: 0, distance: 2, id: 0 },
+      { position: { x: 3, z: 0 }, yaw: 0, distance: 3, id: 1 },
+    ], 0.015, []);
+    expect(cars.children.map((car) => car.position.x)).toEqual([2, 3, 1]);
+  });
+});
+
 describe('carHeightAt', () => {
   const decks = [{ centre: 6, top: 0.063 }];
   it('rides the deck over the crossing and the road clear of it', () => {

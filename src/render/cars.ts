@@ -98,10 +98,15 @@ export function carHeightAt(distance: number, roadTop: number, decks: readonly D
   return nearest.top + (roadTop - nearest.top) * u;
 }
 
-/** Child `i` takes `poses[i]`, riding the road (or a deck); a car without a pose is hidden. */
+/**
+ * Child `i` takes the pose whose `id` is `i` (or, without ids, `poses[i]`), riding the road (or a deck),
+ * so a car keeps its body and colour when it wraps round to the back of the queue; a car without a pose is hidden.
+ */
 export function placeCars(group: Group, poses: CarPose[], roadTop: number, decks: readonly Deck[]): void {
+  const byChild = new Map<number, CarPose>();
+  poses.forEach((pose, i) => byChild.set(pose.id ?? i, pose));
   group.children.forEach((car, i) => {
-    const pose = poses[i];
+    const pose = byChild.get(i);
     if (!pose) {
       car.visible = false;
       return;
