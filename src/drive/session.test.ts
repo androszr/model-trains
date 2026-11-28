@@ -103,9 +103,10 @@ describe('session record', () => {
     expect(decodeSession('{"version":1}').version).toBe(1);
   });
 
-  it('stamps its own version on encode but keeps the newer keys', () => {
+  it('never lowers a newer version on encode and keeps the newer keys', () => {
     const text = encodeSession({ version: 99, camera: pose, later: 1 });
-    expect(JSON.parse(text)).toEqual({ version: SESSION_VERSION, camera: pose, later: 1 });
+    expect(JSON.parse(text)).toEqual({ version: 99, camera: pose, later: 1 });
+    expect(JSON.parse(encodeSession({ version: 0 })).version).toBe(SESSION_VERSION);
   });
 });
 

@@ -332,7 +332,8 @@ four gates on every push and pull request.
 **Decisions** (2026-11-15, plan `2026-11-15-remember-session`):
 
 - One record under one key, with `version` inside it. A record with a higher
-  version is still read slot by slot; unknown keys survive a write; a new
+  version is still read slot by slot and keeps its version number when this
+  build writes into it; unknown keys survive a write; a new
   setting is a `defineSlot`, never a version bump. The camera view is saved
   after it has held still 0.5 s and when the page is hidden, and is clamped to
   the current limits before the first frame. The throttle is never persisted.

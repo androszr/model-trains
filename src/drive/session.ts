@@ -50,9 +50,14 @@ export function decodeSession(text: string | null | undefined): SessionRecord {
   return migrateSession(record as SessionRecord);
 }
 
-/** Writes this build's version with every other key as it is, so a newer build's keys survive. */
+/**
+ * Writes every key as it is, so a newer build's keys survive. The version is
+ * never lowered: a note a newer build wrote keeps its number when an older
+ * build saves into it, so the newer build does not migrate it a second time.
+ */
 export function encodeSession(record: SessionRecord): string {
-  return JSON.stringify({ ...record, version: SESSION_VERSION });
+  const version = Number.isInteger(record.version) && record.version > SESSION_VERSION ? record.version : SESSION_VERSION;
+  return JSON.stringify({ ...record, version });
 }
 
 /** One remembered setting: where it lives in the record, its starting value, and its check. */
