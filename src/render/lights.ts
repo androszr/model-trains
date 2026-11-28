@@ -1,5 +1,8 @@
 import { DirectionalLight, HemisphereLight, type Object3D } from 'three';
+import { DAY_SUN_DIRECTION, SKY_LIGHT_NAME, SUN_NAME, sunDistance } from './daylight';
 import { PALETTE } from './palette';
+
+export { SKY_LIGHT_NAME, SUN_NAME };
 
 /** Extra room around the board inside the sun's shadow camera. */
 const SHADOW_MARGIN = 1;
@@ -10,12 +13,12 @@ const SHADOW_MARGIN = 1;
  */
 export function createLights(size: { width: number; depth: number }): Object3D[] {
   const hemisphere = new HemisphereLight(PALETTE.sky, PALETTE.grass, 1.2);
-  hemisphere.name = 'sky-light';
+  hemisphere.name = SKY_LIGHT_NAME;
 
   const reach = Math.hypot(size.width, size.depth) / 2 + SHADOW_MARGIN;
   const sun = new DirectionalLight(PALETTE.sun, 2.4);
-  sun.name = 'sun';
-  sun.position.set(-0.6 * reach, 1.6 * reach, 0.9 * reach);
+  sun.name = SUN_NAME;
+  sun.position.copy(DAY_SUN_DIRECTION).multiplyScalar(sunDistance(reach));
   sun.target.position.set(0, 0, 0);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);

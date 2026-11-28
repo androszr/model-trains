@@ -38,7 +38,9 @@ function main(): void {
   let dispose: (() => void) | undefined;
   try {
     const resetView = document.querySelector<HTMLElement>('#reset-view');
-    dispose = startApp(canvas, sampleLayout, { throttle: throttlePanel, readout, resetView });
+    const timeOfDay = document.querySelector<HTMLElement>('#time-of-day');
+    const runDay = document.querySelector<HTMLElement>('#run-day');
+    dispose = startApp(canvas, sampleLayout, { throttle: throttlePanel, readout, resetView, timeOfDay, runDay });
   } catch (error) {
     console.error(error);
     throttlePanel?.remove();

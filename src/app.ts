@@ -16,6 +16,18 @@ import { applyCameraInput, blendOffset, ease, type Offset, RESET_SECONDS, startO
 import { loadedConfig, type TrainLoad, travelGradient } from './drive/load';
 import { applyAction, createThrottle, DEFAULT_THROTTLE_CONFIG, stepThrottle } from './drive/throttle';
 import { findCrossings, placeCrossing } from './render/crossing';
+import {
+  applyDaylight,
+  collectGlow,
+  createDaylight,
+  cycleTimeOfDay,
+  paintDaylightButtons,
+  shownTimeOfDay,
+  startCycle,
+  stepDaylight,
+  stopCycle,
+  type TimeOfDay,
+} from './render/daylight';
 import { createLights } from './render/lights';
 import { findLocomotive, LOCOMOTIVE_LENGTH, LOCOMOTIVE_WHEEL_RADIUS, placeLocomotive, placeRods } from './render/locomotive';
 import { PALETTE } from './render/palette';
@@ -55,7 +67,13 @@ const FRAME_PADDING = 1.1;
 export function startApp(
   canvas: HTMLCanvasElement,
   layout: Layout,
-  ui: { throttle: HTMLElement | null; readout: HTMLElement | null; resetView?: HTMLElement | null } = { throttle: null, readout: null },
+  ui: {
+    throttle: HTMLElement | null;
+    readout: HTMLElement | null;
+    resetView?: HTMLElement | null;
+    timeOfDay?: HTMLElement | null;
+    runDay?: HTMLElement | null;
+  } = { throttle: null, readout: null },
 ): () => void {
   const renderer = new WebGLRenderer({ canvas, antialias: true });
   renderer.shadowMap.enabled = true;
@@ -71,6 +89,8 @@ export function startApp(
   // No loop means no engine, and then no wagons either.
   const wagons = buildWagons();
   if (path && locomotive) world.add(wagons);
+  // Every glow part, found once: the running day relights them every frame without searching the scene.
+  const glow = collectGlow(world);
   // Each level crossing keeps its own barrier state; one the loop does not reach is left alone.
   const crossingInfo = levelCrossings(layout);
   const crossings = findCrossings(world).flatMap((group) => {
@@ -189,6 +209,32 @@ export function startApp(
   window.addEventListener('keyup', onCameraKeyUp);
   window.addEventListener('blur', onWindowBlur);
 
+  // Day, dusk or night, each step fading over DUSK_SECONDS; Run the day moves
+  // the light by itself. Nothing is remembered between visits. The first frame
+  // is drawn at day, which is the picture the scene is built with.
+  let daylight = createDaylight();
+  let shownBlend = Number.NaN;
+  let paintedTimeOfDay: TimeOfDay | null = null;
+  // The label always comes from the state, so it cannot disagree with it.
+  const paintTimeOfDay = (): void => {
+    paintedTimeOfDay = paintDaylightButtons(daylight, ui.timeOfDay, ui.runDay);
+  };
+  const onTimeOfDayClick = (event: MouseEvent): void => {
+    daylight = cycleTimeOfDay(daylight);
+    paintTimeOfDay();
+    // As with Reset view: a mouse click hands focus back so Space still stops the engine.
+    if (event.detail > 0 && event.currentTarget instanceof HTMLElement) event.currentTarget.blur();
+  };
+  const onRunDayClick = (event: MouseEvent): void => {
+    daylight = daylight.running ? stopCycle(daylight) : startCycle(daylight);
+    paintTimeOfDay();
+    if (event.detail > 0 && event.currentTarget instanceof HTMLElement) event.currentTarget.blur();
+  };
+  // The page survives a hot reload; the scene starts at day, so the buttons must too.
+  paintTimeOfDay();
+  ui.timeOfDay?.addEventListener('click', onTimeOfDayClick);
+  ui.runDay?.addEventListener('click', onRunDayClick);
+
   // The throttle starts stopped and facing forward on every visit; nothing is
   // saved. Its one output is the signed speed, in cells per second.
   let throttle = createThrottle();
@@ -264,6 +310,12 @@ export function startApp(
         controls.target.z + next.offset.z,
       );
     }
+    daylight = stepDaylight(daylight, dt);
+    if (daylight.blend !== shownBlend) {
+      shownBlend = daylight.blend;
+      applyDaylight(scene, world, daylight.blend, glow);
+    }
+    if (shownTimeOfDay(daylight) !== paintedTimeOfDay) paintTimeOfDay();
     if (glide) {
       glide.elapsed += dt;
       const t = ease(glide.elapsed / RESET_SECONDS);
@@ -298,6 +350,8 @@ export function startApp(
     controls.removeEventListener('start', cancelGlide);
     canvas.removeEventListener('dblclick', resetView);
     ui.resetView?.removeEventListener('click', onResetClick);
+    ui.timeOfDay?.removeEventListener('click', onTimeOfDayClick);
+    ui.runDay?.removeEventListener('click', onRunDayClick);
     throttleUi.dispose();
     timer.dispose();
     controls.dispose();

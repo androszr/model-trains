@@ -3,13 +3,17 @@ import { CELL_SIZE } from '../track/constants';
 import { cellCenter, scatterInCell } from '../track/geometry';
 import type { Layout, SceneryItem } from '../track/types';
 import { hashUnit } from './hash';
+import { markGlow } from './daylight';
 import { PALETTE } from './palette';
+
+const WINDOW = { width: 0.1, height: 0.09, depth: 0.01 };
 
 interface Materials {
   trunk: MeshStandardMaterial;
   foliage: MeshStandardMaterial;
   wall: MeshStandardMaterial;
   roof: MeshStandardMaterial;
+  window: MeshStandardMaterial;
 }
 
 function shadowed(mesh: Mesh): Mesh {
@@ -86,7 +90,18 @@ function buildBuilding(item: SceneryItem, materials: Materials): Mesh[] {
   const roof = shadowed(new Mesh(roofGeometry, materials.roof));
   roof.name = 'roof';
   roof.position.y = height;
-  return [walls, roof];
+
+  // Two windows on each eave face (front and back, ±z), proud of the wall; dark by day, lit at dusk.
+  const windows = [1, -1].flatMap((face, f) =>
+    [-1, 1].map((side, i) => {
+      const window = shadowed(new Mesh(new BoxGeometry(WINDOW.width, WINDOW.height, WINDOW.depth), materials.window));
+      window.name = 'window-' + (f * 2 + i + 1);
+      window.position.set((side * width) / 4, height * 0.45 + WINDOW.height / 2, face * (depth / 2 + WINDOW.depth / 2));
+      markGlow(window, { day: 0, dusk: 1 });
+      return window;
+    }),
+  );
+  return [walls, roof, ...windows];
 }
 
 /** One group per scenery item, named by its id: a building on its cell centre, a tree scattered within its cell. */
@@ -98,6 +113,7 @@ export function buildScenery(layout: Layout): Group {
     foliage: new MeshStandardMaterial({ color: PALETTE.foliage, roughness: 0.9 }),
     wall: new MeshStandardMaterial({ color: PALETTE.wall, roughness: 0.9 }),
     roof: new MeshStandardMaterial({ color: PALETTE.roof, roughness: 0.8 }),
+    window: new MeshStandardMaterial({ color: PALETTE.windowGlass, emissive: PALETTE.windowGlow, emissiveIntensity: 0, roughness: 0.3 }),
   };
 
   for (const item of layout.scenery) {
