@@ -4,7 +4,7 @@ import { traceLoops } from './connectivity';
 import { pieceLength, portPoint } from './geometry';
 import { buildLoopPath, type TrackPath } from './path';
 import { portsOf } from './pieces';
-import { circle, makeLayout, oval } from './testLayouts';
+import { circle, makeLayout, oval, passingLoop } from './testLayouts';
 import type { Layout, Point2, TrackPiece } from './types';
 
 const dist = (a: Point2, b: Point2): number => Math.hypot(a.x - b.x, a.z - b.z);
@@ -189,5 +189,31 @@ describe('buildLoopPath', () => {
     expect(path.pieceIds[0]).toBe('a-nw');
     expect(path.pieceIds.every((id) => id.startsWith('a-'))).toBe(true);
     expect(path.length).toBeCloseTo(Math.PI, 12);
+  });
+});
+
+describe('buildLoopPath through turnouts', () => {
+  const layout = makeLayout(passingLoop(), 4, 6);
+
+  it('lists only the main route and is as long as it, not counting the siding', () => {
+    const path = pathOf(layout);
+    expect(path.pieceIds).toEqual(traceLoops(layout)[0]);
+    expect(path.pieceIds).toHaveLength(16);
+    expect(path.pieceIds.some((id) => id.startsWith('pl-p-'))).toBe(false);
+    expect(path.length).toBeCloseTo(2 * 2 + 8 + Math.PI, 12);
+  });
+
+  it('passes each turnout on the straight through leg', () => {
+    const path = pathOf(layout);
+    for (const id of ['pl-t-n', 'pl-t-s']) {
+      const turnout = pieceById(layout, id);
+      const start = path.starts[path.pieceIds.indexOf(id)] ?? NaN;
+      for (const f of [0.1, 0.5, 0.9]) {
+        const { point, tangent } = path.poseAt(start + f * CELL_SIZE);
+        // Travel runs north up the east column: x stays on the cell's centre line.
+        expect(point.x).toBeCloseTo(turnout.col + 0.5, 9);
+        expect(tangent.z).toBeCloseTo(-1, 9);
+      }
+    }
   });
 });

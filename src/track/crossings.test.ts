@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { reservedZones, sampleLayout } from '../layouts/sample';
+import { LAYOUT_OFFSET, reservedZones, sampleLayout } from '../layouts/sample';
 import { DEFAULT_THROTTLE_CONFIG } from '../drive/throttle';
 import { CROSSING_APPROACH, CROSSING_CLEARANCE } from './constants';
 import {
@@ -24,7 +24,7 @@ const roadOver = (piece: TrackPiece): RoadPiece[] => [piece];
 describe('levelCrossings', () => {
   it('finds exactly the reserved crossing on the sample table', () => {
     expect(levelCrossings(sampleLayout)).toEqual([
-      { id: 'crossing-r-south-8', col: 17, row: 8, trackPieceId: 's-southeast-17', roadPieceId: 'r-south-8' },
+      { id: 'crossing-r-south-8', col: 17 + LAYOUT_OFFSET.col, row: 8 + LAYOUT_OFFSET.row, trackPieceId: 's-southeast-17', roadPieceId: 'r-south-8' },
     ]);
     expect(levelCrossings(sampleLayout)[0]?.trackPieceId).toBe(reservedZones.crossing.pieceIds[0]);
   });

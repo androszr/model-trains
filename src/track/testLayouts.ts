@@ -85,3 +85,38 @@ export const WEST_RUN = ['w-5', 'w-6', 'w-7', 'w-8'];
 export function westHill(overrides: Partial<Hill> = {}): Hill {
   return { id: 'hill', footprint: { col: 0, row: 5, cols: 3, rows: 4 }, height: 1, tunnel: { pieceIds: WEST_RUN }, ...overrides };
 }
+
+/**
+ * A closed loop with a passing loop on its east side, top-left cell
+ * (col, row), `4` cells wide and `straights + 4` deep (so a 2-straight one
+ * fits a 4 × 6 board). Travel is anticlockwise. Main line ids: `pl-nw`,
+ * `pl-top-<col>`, `pl-ne`, `pl-t-n` (a `turnout-right`, rotation 1), `pl-e-<row>`
+ * (`straights` of them), `pl-t-s` (a `turnout-left`, rotation 3), `pl-se`,
+ * `pl-bot-<col>`, `pl-sw`, `pl-w-<row>`. Siding, one column inside the east
+ * side: `pl-p-ne`, `pl-p-<row>` (`straights` of them), `pl-p-se`. The main
+ * line is `2 · straights + 12` pieces and `2 · straights + 8 + π` long; the siding is not part of it.
+ */
+export function passingLoop(col = 0, row = 0, straights = 2): TrackPiece[] {
+  const east = col + 3;
+  const last = row + straights + 3;
+  const rowsOf = (from: number, to: number): number[] => Array.from({ length: to - from + 1 }, (_, i) => from + i);
+  const along = (prefix: string, cols: number[], r: number): TrackPiece[] =>
+    cols.map((c): TrackPiece => ({ id: `${prefix}-${c}`, kind: 'straight', col: c, row: r, rotation: 0 }));
+  const down = (prefix: string, c: number, rows: number[]): TrackPiece[] =>
+    rows.map((r): TrackPiece => ({ id: `${prefix}-${r}`, kind: 'straight', col: c, row: r, rotation: 1 }));
+  return [
+    { id: 'pl-nw', kind: 'curve', col, row, rotation: 1 },
+    ...along('pl-top', [col + 1, col + 2], row),
+    { id: 'pl-ne', kind: 'curve', col: east, row, rotation: 2 },
+    { id: 'pl-t-n', kind: 'turnout-right', col: east, row: row + 1, rotation: 1 },
+    ...down('pl-e', east, rowsOf(row + 2, row + 1 + straights)),
+    { id: 'pl-t-s', kind: 'turnout-left', col: east, row: row + straights + 2, rotation: 3 },
+    { id: 'pl-se', kind: 'curve', col: east, row: last, rotation: 3 },
+    ...along('pl-bot', [col + 2, col + 1], last),
+    { id: 'pl-sw', kind: 'curve', col, row: last, rotation: 0 },
+    ...down('pl-w', col, rowsOf(row + 1, row + straights + 2)),
+    { id: 'pl-p-ne', kind: 'curve', col: east - 1, row: row + 1, rotation: 1 },
+    ...down('pl-p', east - 1, rowsOf(row + 2, row + 1 + straights)),
+    { id: 'pl-p-se', kind: 'curve', col: east - 1, row: row + straights + 2, rotation: 0 },
+  ];
+}

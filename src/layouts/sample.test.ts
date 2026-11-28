@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { LAYOUT_VERSION } from '../track/constants';
+import { roadRoute, traceLoops, traceSiding } from '../track/connectivity';
 import { levelCrossings } from '../track/crossings';
-import { isSingleClosedLoop, roadRoute, traceLoops } from '../track/connectivity';
 import { pieceCenterline, pieceLength } from '../track/geometry';
 import { stationCells, stationsOf } from '../track/stations';
 import type { Point2, TrackPiece } from '../track/types';
 import { validateLayout } from '../track/validate';
-import { LAYOUT_OFFSET as O, reservedZones, sampleLayout } from './sample';
+import { LAYOUT_OFFSET as O, passingLoop, reservedZones, sampleLayout } from './sample';
 
 const byId = new Map<string, TrackPiece>(sampleLayout.pieces.map((p) => [p.id, p]));
 const close = (a: Point2, b: Point2): boolean => Math.hypot(a.x - b.x, a.z - b.z) < 1e-9;
@@ -39,17 +39,33 @@ describe('sampleLayout', () => {
     expect(hill && inOriginal(hill.footprint)).toBe(true);
   });
 
-  it('is exactly one closed loop of 64 pieces', () => {
-    expect(isSingleClosedLoop(sampleLayout)).toBe(true);
+  it('has one main loop of 64 pieces holding both turnouts, and 70 pieces in all', () => {
     const loops = traceLoops(sampleLayout);
     expect(loops).toHaveLength(1);
     expect(loops[0]).toHaveLength(64);
     expect(new Set(loops[0]).size).toBe(64);
+    expect(loops[0]).toContain('t-east-n');
+    expect(loops[0]).toContain('t-east-s');
+    expect(sampleLayout.pieces).toHaveLength(70);
+    for (const id of passingLoop.sidingIds) expect(loops[0], id).not.toContain(id);
   });
 
-  it('is a bent loop: six curves, one of them turning the other way', () => {
-    expect(sampleLayout.pieces.filter((p) => p.kind === 'curve')).toHaveLength(6);
+  it('is a bent loop: six curves on the main line, two more on the siding, one turning the other way', () => {
+    const mainLoop = new Set(traceLoops(sampleLayout)[0]);
+    const curves = sampleLayout.pieces.filter((p) => p.kind === 'curve');
+    expect(curves.filter((p) => mainLoop.has(p.id))).toHaveLength(6);
+    expect(curves.filter((p) => !mainLoop.has(p.id))).toHaveLength(2);
     expect(byId.get('c-jog-n')).toEqual({ id: 'c-jog-n', kind: 'curve', col: 12 + O.col, row: 8 + O.row, rotation: 1 });
+  });
+
+  it('has a passing loop in original column 21, rows 2..7, that rejoins from either turnout', () => {
+    const siding = passingLoop.sidingIds.map((id) => byId.get(id) as TrackPiece);
+    expect(siding.map((p) => p.col)).toEqual(Array(6).fill(21 + O.col));
+    expect(siding.map((p) => p.row).sort((a, b) => a - b)).toEqual([2, 3, 4, 5, 6, 7].map((r) => r + O.row));
+    expect(traceSiding(sampleLayout, 't-east-s')).toEqual({ pieceIds: [...passingLoop.sidingIds], end: 'rejoins', endId: 't-east-n' });
+    const back = traceSiding(sampleLayout, 't-east-n');
+    expect(back.pieceIds).toEqual([...passingLoop.sidingIds].reverse());
+    expect(back.endId).toBe('t-east-s');
   });
 
   it('has no gap at any joint when walked in travel order', () => {
@@ -69,10 +85,13 @@ describe('sampleLayout', () => {
     });
   });
 
-  // 58 straights of 1 cell and six quarter circles of radius 1/2 (π/4 each).
-  it('is 58 + 3π/2 cells long', () => {
-    const total = sampleLayout.pieces.reduce((sum, p) => sum + pieceLength(p), 0);
-    expect(total).toBeCloseTo(58 + (3 * Math.PI) / 2, 9);
+  // The main route is 58 cells of straight (two of them turnouts) and six quarter circles
+  // of radius 1/2 (π/4 each); the siding adds four straights and two more quarter circles.
+  it('is 58 + 3π/2 cells long on the main route and 62 + 2π counting every piece', () => {
+    const mainLoop = new Set(traceLoops(sampleLayout)[0]);
+    const length = (ps: TrackPiece[]): number => ps.reduce((sum, p) => sum + pieceLength(p), 0);
+    expect(length(sampleLayout.pieces.filter((p) => mainLoop.has(p.id)))).toBeCloseTo(58 + (3 * Math.PI) / 2, 9);
+    expect(length(sampleLayout.pieces)).toBeCloseTo(62 + 2 * Math.PI, 9);
   });
 
   it('has every reserved piece, each a straight, and room for a station', () => {
@@ -135,7 +154,7 @@ describe('sampleLayout', () => {
   it('has exactly one level crossing, on the reserved piece', () => {
     const found = levelCrossings(sampleLayout);
     expect(found).toHaveLength(1);
-    expect(found[0]).toMatchObject({ col: 17, row: 8, roadPieceId: 'r-south-8' });
+    expect(found[0]).toMatchObject({ col: 17 + O.col, row: 8 + O.row, roadPieceId: 'r-south-8' });
     expect(found[0]?.trackPieceId).toBe(reservedZones.crossing.pieceIds[0]);
   });
 

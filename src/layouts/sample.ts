@@ -88,8 +88,10 @@ export const reservedZones: Readonly<Record<'station' | 'tunnel' | 'crossing', R
  * road runs from a village street inside the loop, over the track at the
  * reserved crossing, and on south to what is now the board's south edge
  * (row 18 here, row 23 once shifted). A hill with a tunnel stands over the
- * west side's reserved stretch. `sampleLayout` is this, moved by
- * `LAYOUT_OFFSET` onto the grown board.
+ * west side's reserved stretch. The east run's two end straights are
+ * turnouts, and a six-piece siding (the passing loop) runs one column inside
+ * it; the turnouts are fixed, so the train keeps to the main loop.
+ * `sampleLayout` is this, moved by `LAYOUT_OFFSET` onto the grown board.
  */
 const originalLayout: Layout = {
   version: LAYOUT_VERSION,
@@ -99,7 +101,10 @@ const originalLayout: Layout = {
     { id: 'c-nw', kind: 'curve', col: 1, row: 1, rotation: 1 },
     ...straightsAlongRow(1, range(2, 21), 's-north'),
     { id: 'c-ne', kind: 'curve', col: 22, row: 1, rotation: 2 },
-    ...straightsAlongCol(22, range(2, 7), 's-east'),
+    // The east run: a turnout at each end, with the passing loop's siding in column 21 beside it.
+    { id: 't-east-n', kind: 'turnout-right', col: 22, row: 2, rotation: 1 },
+    ...straightsAlongCol(22, range(3, 6), 's-east'),
+    { id: 't-east-s', kind: 'turnout-left', col: 22, row: 7, rotation: 3 },
     { id: 'c-se', kind: 'curve', col: 22, row: 8, rotation: 3 },
     ...straightsAlongRow(8, range(13, 21), 's-southeast'),
     // The dog-leg's north bend turns the other way from every other corner.
@@ -109,6 +114,10 @@ const originalLayout: Layout = {
     ...straightsAlongRow(12, range(2, 11), 's-southwest'),
     { id: 'c-sw', kind: 'curve', col: 1, row: 12, rotation: 0 },
     ...straightsAlongCol(1, range(2, 11), 's-west'),
+    // The passing loop: a siding off each east turnout, one column inside the main line.
+    { id: 'p-loop-ne', kind: 'curve', col: 21, row: 2, rotation: 1 },
+    ...straightsAlongCol(21, range(3, 6), 'p-loop'),
+    { id: 'p-loop-se', kind: 'curve', col: 21, row: 7, rotation: 0 },
   ],
   scenery: [
     { id: 'tree-1', kind: 'tree', col: 0, row: 0 },
@@ -191,4 +200,15 @@ export const sampleLayout: Layout = {
   scenery: originalLayout.scenery.map(shiftCell),
   road: (originalLayout.road ?? []).map(shiftCell),
   ...(originalLayout.hill ? { hill: { ...originalLayout.hill, footprint: shiftCell(originalLayout.hill.footprint) } } : {}),
+};
+
+/**
+ * The passing loop on the east side: its two turnouts (south then north, the
+ * order a train travelling the loop meets them) and the siding's piece ids in
+ * the same order. Beside `reservedZones`, not in the layout, for tests and
+ * the card that switches the turnouts.
+ */
+export const passingLoop: Readonly<{ turnoutIds: readonly string[]; sidingIds: readonly string[] }> = {
+  turnoutIds: ['t-east-s', 't-east-n'],
+  sidingIds: ['p-loop-se', ...straightsAlongCol(21, range(3, 6), 'p-loop').reverse().map((p) => p.id), 'p-loop-ne'],
 };

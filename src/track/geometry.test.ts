@@ -3,6 +3,7 @@ import { CELL_SIZE, CURVE_RADIUS, CURVE_SEGMENTS, ROAD_WIDTH, SLEEPER_SPACING, T
 import {
   boardSize,
   cellCenter,
+  legsOf,
   offsetCenterline,
   pieceCenterline,
   pieceLength,
@@ -18,9 +19,9 @@ import {
   sleeperPlacements,
   tunnelLiningLines,
 } from './geometry';
-import { portsOf } from './pieces';
+import { divergingPort, portsOf } from './pieces';
 import { WEST_RUN, westLoop } from './testLayouts';
-import type { Point2, Rotation, TrackPiece } from './types';
+import type { Heading, Point2, Rotation, TrackPiece } from './types';
 
 const EPS = 1e-9;
 const ROTATIONS: Rotation[] = [0, 1, 2, 3];
@@ -355,5 +356,76 @@ describe('tunnelLiningLines', () => {
     const [left] = tunnelLiningLines(span, 0.25, 0);
     const offset = offsetCenterline(span[0] as TrackPiece, 0.25);
     expect(left[0]?.x).toBeCloseTo(offset[0]?.x ?? Number.NaN, 9);
+  });
+});
+
+describe('turnouts', () => {
+  const cell = { col: 3, row: 2 };
+  const kinds = ['turnout-left', 'turnout-right'] as const;
+  const rotations = [0, 1, 2, 3] as const;
+  const near = (a: { x: number; z: number }, b: { x: number; z: number }): boolean => Math.hypot(a.x - b.x, a.z - b.z) < 1e-9;
+
+  it('has one leg for a straight or curve and two for a turnout', () => {
+    const straight = { kind: 'straight' as const, ...cell, rotation: 0 as const };
+    expect(legsOf(straight)).toEqual([straight]);
+    for (const kind of kinds) for (const rotation of rotations) expect(legsOf({ kind, ...cell, rotation })).toHaveLength(2);
+  });
+
+  it('shares the toe port point between both legs and ends the branch on its port', () => {
+    for (const kind of kinds) {
+      for (const rotation of rotations) {
+        const turnout = { kind, ...cell, rotation };
+        const [toe] = portsOf(turnout);
+        const branch = divergingPort(turnout) as Heading;
+        const toePoint = portPoint(cell.col, cell.row, toe);
+        const [through, diverging] = legsOf(turnout);
+        const ends = (leg: typeof turnout): [{ x: number; z: number }, { x: number; z: number }] => {
+          const line = pieceCenterline(leg);
+          return [line[0] as { x: number; z: number }, line[line.length - 1] as { x: number; z: number }];
+        };
+        const [t0, t1] = ends(through as typeof turnout);
+        const [d0, d1] = ends(diverging as typeof turnout);
+        expect([t0, t1].some((p) => near(p, toePoint))).toBe(true);
+        expect([d0, d1].some((p) => near(p, toePoint))).toBe(true);
+        expect([d0, d1].some((p) => near(p, portPoint(cell.col, cell.row, branch)))).toBe(true);
+        // Rails of the branch end half a gauge either side of the branch port's point.
+        const rails = railLines(diverging as typeof turnout);
+        const branchPoint = portPoint(cell.col, cell.row, branch);
+        for (const rail of rails) {
+          const ends2 = [rail[0], rail[rail.length - 1]] as { x: number; z: number }[];
+          const d = Math.min(...ends2.map((p) => Math.hypot(p.x - branchPoint.x, p.z - branchPoint.z)));
+          expect(d).toBeCloseTo(TRACK_GAUGE / 2, 9);
+        }
+      }
+    }
+  });
+
+  it('runs the main route straight through: pointAlong equals the straight in the same cell', () => {
+    for (const kind of kinds) {
+      for (const rotation of rotations) {
+        const straight = { kind: 'straight' as const, ...cell, rotation };
+        const turnout = { kind, ...cell, rotation };
+        for (const t of [0, 0.25, 0.5, 1]) expect(pointAlong(turnout, t)).toEqual(pointAlong(straight, t));
+        expect(pointAlong(turnout, 0.5).point).toEqual(cellCenter(cell.col, cell.row));
+      }
+    }
+    expect(pieceLength({ kind: 'turnout-left' })).toBe(CELL_SIZE);
+    expect(offsetCenterline({ kind: 'turnout-right', ...cell, rotation: 1 }, 0.1)).toHaveLength(2);
+  });
+
+  it('lays 14 sleepers inside its own square, the branch ones well clear of the toe', () => {
+    for (const kind of kinds) {
+      for (const rotation of rotations) {
+        const turnout = { kind, ...cell, rotation };
+        const sleepers = sleeperPlacements(turnout);
+        expect(sleepers).toHaveLength(14);
+        for (const s of sleepers) {
+          expect(Math.abs(s.x - (cell.col + 0.5))).toBeLessThanOrEqual(0.5);
+          expect(Math.abs(s.z - (cell.row + 0.5))).toBeLessThanOrEqual(0.5);
+        }
+        const toePoint = portPoint(cell.col, cell.row, portsOf(turnout)[0]);
+        for (const s of sleepers.slice(10)) expect(Math.hypot(s.x - toePoint.x, s.z - toePoint.z)).toBeGreaterThanOrEqual(0.25);
+      }
+    }
   });
 });

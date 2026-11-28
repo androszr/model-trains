@@ -1,6 +1,7 @@
 import { Box3, DirectionalLight, InstancedMesh, Mesh, type Object3D, OrthographicCamera, Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { sampleLayout } from '../layouts/sample';
+import { traceLoops } from '../track/connectivity';
 import { boardSize, cellCenter, sleeperPlacements } from '../track/geometry';
 import { buildLoopPath } from '../track/path';
 import { circle, makeLayout } from '../track/testLayouts';
@@ -226,7 +227,8 @@ describe('createLights', () => {
     const path = buildLoopPath(sampleLayout);
     expect(path).not.toBeNull();
     if (!path) return;
-    expect(path.pieceIds.length).toBe(sampleLayout.pieces.length);
+    expect(path.pieceIds.length).toBe(traceLoops(sampleLayout)[0]?.length);
+    expect(path.pieceIds.length).toBe(64);
     const step = 0.01;
     let prev = path.poseAt(0);
     for (let d = step; d <= path.length; d += step) {

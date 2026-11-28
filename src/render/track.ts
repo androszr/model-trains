@@ -1,6 +1,6 @@
 import { BoxGeometry, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Quaternion, Vector3 } from 'three';
 import { SLEEPER_LENGTH, TRACK_GAUGE } from '../track/constants';
-import { offsetCenterline, sleeperPlacements } from '../track/geometry';
+import { legsOf, offsetCenterline, sleeperPlacements } from '../track/geometry';
 import type { Layout } from '../track/types';
 import { PALETTE } from './palette';
 import { Soup, sweepBox } from './sweep';
@@ -27,18 +27,18 @@ export function buildTrack(layout: Layout): Group {
   const ballast = new Soup();
   const placements = layout.pieces.flatMap((piece) => sleeperPlacements(piece));
 
-  for (const piece of layout.pieces) {
+  for (const leg of layout.pieces.flatMap((piece) => legsOf(piece))) {
     const half = TRACK_GAUGE / 2;
     for (const side of [half, -half]) {
       sweepBox(
         rails,
-        offsetCenterline(piece, side + RAIL_WIDTH / 2),
-        offsetCenterline(piece, side - RAIL_WIDTH / 2),
+        offsetCenterline(leg, side + RAIL_WIDTH / 2),
+        offsetCenterline(leg, side - RAIL_WIDTH / 2),
         SLEEPER_TOP,
         SLEEPER_TOP + RAIL_HEIGHT,
       );
     }
-    sweepBox(ballast, offsetCenterline(piece, BALLAST_WIDTH / 2), offsetCenterline(piece, -BALLAST_WIDTH / 2), 0, BALLAST_TOP);
+    sweepBox(ballast, offsetCenterline(leg, BALLAST_WIDTH / 2), offsetCenterline(leg, -BALLAST_WIDTH / 2), 0, BALLAST_TOP);
   }
 
   const ballastMesh = new Mesh(ballast.toGeometry(), new MeshStandardMaterial({ color: PALETTE.ballast, roughness: 1 }));

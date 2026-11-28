@@ -1,6 +1,6 @@
 import { Box3, Mesh, type Object3D, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { sampleLayout } from '../layouts/sample';
+import { LAYOUT_OFFSET, sampleLayout } from '../layouts/sample';
 import { ROAD_WIDTH, SLEEPER_LENGTH } from '../track/constants';
 import { cellCenter } from '../track/geometry';
 import { buildCrossings, findCrossings, placeCrossing, POST_HEIGHT } from './crossing';
@@ -48,7 +48,7 @@ describe('buildCrossings', () => {
 
   it('sits on the crossing square in the world', () => {
     const { centre } = crossing();
-    const cell = cellCenter(17, 8);
+    const cell = cellCenter(17 + LAYOUT_OFFSET.col, 8 + LAYOUT_OFFSET.row);
     const world = buildWorld(sampleLayout);
     expect(centre.x - world.position.x).toBeCloseTo(cell.x, 9);
     expect(centre.z - world.position.z).toBeCloseTo(cell.z, 9);
