@@ -1,4 +1,4 @@
-import { Color, DirectionalLight, HemisphereLight, type Mesh, MeshStandardMaterial, type Object3D, type Scene, Vector3 } from 'three';
+import { Color, DirectionalLight, HemisphereLight, type Mesh, MeshStandardMaterial, type Object3D, type Scene, SpotLight, Vector3 } from 'three';
 import { ease } from './cameraInput';
 import { PALETTE } from './palette';
 
@@ -210,8 +210,11 @@ interface GlowMark {
   night?: number;
 }
 
-/** Marks a mesh to glow: its emissive intensity is `day` by day, `dusk` at dusk and `night` (default `dusk`) at night. */
-export function markGlow(mesh: Mesh, glow: GlowMark): void {
+/** A thing the fade drives: a mesh's emissive intensity, or a spotlight's intensity. */
+export type GlowPart = Mesh | SpotLight;
+
+/** Marks a mesh or spotlight to glow: its intensity is `day` by day, `dusk` at dusk and `night` (default `dusk`) at night. */
+export function markGlow(mesh: GlowPart, glow: GlowMark): void {
   mesh.userData.glow = glow.night === undefined ? { day: glow.day, dusk: glow.dusk } : { day: glow.day, dusk: glow.dusk, night: glow.night };
 }
 
@@ -224,10 +227,11 @@ function glowOf(value: unknown): Required<GlowMark> | null {
 }
 
 /** Every marked glow part in `world`. Walk the scene once and reuse the list every frame. */
-export function collectGlow(world: Object3D): Mesh[] {
-  const found: Mesh[] = [];
+export function collectGlow(world: Object3D): GlowPart[] {
+  const found: GlowPart[] = [];
   world.traverse((object) => {
-    if (glowOf(object.userData.glow) && (object as Mesh).material instanceof MeshStandardMaterial) found.push(object as Mesh);
+    if (!glowOf(object.userData.glow)) return;
+    if (object instanceof SpotLight || (object as Mesh).material instanceof MeshStandardMaterial) found.push(object as GlowPart);
   });
   return found;
 }
@@ -283,7 +287,7 @@ export function applyDaylight(
   scene: Scene,
   world: Object3D,
   position: number,
-  glow: readonly Mesh[] = collectGlow(world),
+  glow: readonly GlowPart[] = collectGlow(world),
   skyPanes: readonly Mesh[] = collectSkyPanes(scene),
   roomSurfaces: readonly Mesh[] = collectRoomSurfaces(scene),
 ): void {
@@ -315,11 +319,16 @@ export function applyDaylight(
     if (surface.material instanceof MeshStandardMaterial) surface.material.emissiveIntensity = fill;
   }
 
-  for (const mesh of glow) {
-    const mark = glowOf(mesh.userData.glow);
-    const material = mesh.material;
-    if (!mark || !(material instanceof MeshStandardMaterial)) continue;
+  for (const part of glow) {
+    const mark = glowOf(part.userData.glow);
+    if (!mark) continue;
     const [from, to] = light.segment === 0 ? [mark.day, mark.dusk] : [mark.dusk, mark.night];
-    material.emissiveIntensity = from + (to - from) * light.t;
+    const level = from + (to - from) * light.t;
+    if (part instanceof SpotLight) {
+      part.intensity = level;
+      continue;
+    }
+    const material = part.material;
+    if (material instanceof MeshStandardMaterial) material.emissiveIntensity = level;
   }
 }
