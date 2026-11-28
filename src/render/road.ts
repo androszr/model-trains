@@ -9,7 +9,7 @@ import { Soup, sweepBox } from './sweep';
 // position along the road comes from `src/track/geometry.ts`. The surface sits
 // below the ballast top (0.02 in `track.ts`) so that where the road meets the
 // track, the ballast, sleepers and rails stay on top without z-fighting.
-const ROAD_TOP = 0.015;
+export const ROAD_TOP = 0.015;
 const LINE_THICKNESS = 0.002;
 
 /** The road surface and its centre line for every road piece, in board space. */

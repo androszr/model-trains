@@ -1,0 +1,120 @@
+import { describe, expect, it } from 'vitest';
+import { sampleLayout } from '../layouts/sample';
+import { roadRoute } from './connectivity';
+import { pieceLength } from './geometry';
+import { buildRoadPath, type RoadPath } from './roadPath';
+import { makeLayout } from './testLayouts';
+import type { Layout, Point2, TrackPiece } from './types';
+
+const dist = (a: Point2, b: Point2): number => Math.hypot(a.x - b.x, a.z - b.z);
+
+function sample(): RoadPath {
+  const path = buildRoadPath(sampleLayout);
+  if (!path) throw new Error('expected a road');
+  return path;
+}
+
+const roadPieces = (): TrackPiece[] => sampleLayout.road ?? [];
+
+describe('buildRoadPath', () => {
+  it('is as long as its pieces add up to', () => {
+    const route = roadRoute(sampleLayout);
+    const expected = route.reduce((sum, id) => sum + pieceLength(roadPieces().find((p) => p.id === id) as TrackPiece), 0);
+    expect(sample().length).toBeCloseTo(expected, 12);
+  });
+
+  it('lists the route in driving order', () => {
+    expect(sample().pieceIds).toEqual(roadRoute(sampleLayout));
+  });
+
+  it('starts at the village end facing west', () => {
+    const pose = sample().poseAt(0);
+    expect(pose.point.x).toBeCloseTo(28, 9);
+    expect(pose.point.z).toBeCloseTo(9.5, 9);
+    expect(pose.tangent.x).toBeCloseTo(-1, 9);
+    expect(pose.tangent.z).toBeCloseTo(0, 9);
+    expect(pose.heading).toBeCloseTo(Math.PI, 9);
+  });
+
+  it('ends at the south edge facing south', () => {
+    const path = sample();
+    const pose = path.poseAt(path.length);
+    expect(pose.point.x).toBeCloseTo(25.5, 9);
+    expect(pose.point.z).toBeCloseTo(24, 9);
+    expect(pose.tangent.x).toBeCloseTo(0, 9);
+    expect(pose.tangent.z).toBeCloseTo(1, 9);
+  });
+
+  it('puts each piece midpoint inside that piece cell', () => {
+    const path = sample();
+    path.pieceIds.forEach((id, i) => {
+      const piece = roadPieces().find((p) => p.id === id) as TrackPiece;
+      const mid = path.poseAt((path.starts[i] as number) + pieceLength(piece) / 2).point;
+      expect(Math.floor(mid.x)).toBe(piece.col);
+      expect(Math.floor(mid.z)).toBe(piece.row);
+    });
+  });
+
+  it('has no gap or kink at any joint', () => {
+    const path = sample();
+    for (const start of path.starts.slice(1)) {
+      const a = path.poseAt(start - 1e-3);
+      const b = path.poseAt(start + 1e-3);
+      expect(dist(a.point, b.point)).toBeLessThan(2.2e-3);
+    }
+  });
+
+  it('shifts a lane to the left of travel', () => {
+    const path = sample();
+    for (const d of [0.5, 3.2, 9, 16]) {
+      const base = path.poseAt(d);
+      const shifted = path.poseAt(d, 0.125);
+      expect(dist(base.point, shifted.point)).toBeCloseTo(0.125, 9);
+      const left = { x: base.tangent.z, z: -base.tangent.x };
+      expect(left.x * (shifted.point.x - base.point.x) + left.z * (shifted.point.z - base.point.z)).toBeGreaterThan(0);
+    }
+  });
+
+  it('carries straight on past either end', () => {
+    const path = sample();
+    const start = path.poseAt(0);
+    const before = path.poseAt(-0.5);
+    expect(before.point.x).toBeCloseTo(start.point.x - 0.5 * start.tangent.x, 9);
+    expect(before.point.z).toBeCloseTo(start.point.z - 0.5 * start.tangent.z, 9);
+    const end = path.poseAt(path.length);
+    const after = path.poseAt(path.length + 0.5);
+    expect(after.point.x).toBeCloseTo(end.point.x + 0.5 * end.tangent.x, 9);
+    expect(after.point.z).toBeCloseTo(end.point.z + 0.5 * end.tangent.z, 9);
+  });
+
+  it('reads a non-finite distance as 0', () => {
+    const path = sample();
+    expect(path.poseAt(Number.NaN)).toEqual(path.poseAt(0));
+    expect(path.poseAt(Number.POSITIVE_INFINITY)).toEqual(path.poseAt(0));
+  });
+
+  it('is null without a road', () => {
+    expect(buildRoadPath({ ...sampleLayout, road: [] })).toBeNull();
+    const bare: Layout = { ...sampleLayout };
+    delete bare.road;
+    expect(buildRoadPath(bare)).toBeNull();
+  });
+
+  it('turns a quarter across a straight into a curve', () => {
+    const layout: Layout = {
+      ...makeLayout([]),
+      road: [
+        { id: 'a', kind: 'straight', col: 0, row: 0, rotation: 0 },
+        { id: 'b', kind: 'curve', col: 1, row: 0, rotation: 3 },
+      ],
+    };
+    const path = buildRoadPath(layout);
+    expect(path).not.toBeNull();
+    if (!path) return;
+    expect(path.length).toBeCloseTo(1 + Math.PI / 4, 12);
+    const first = path.poseAt(0.5);
+    const last = path.poseAt(path.length);
+    const turn = Math.abs(last.heading - first.heading);
+    expect(turn).toBeCloseTo(Math.PI / 2, 6);
+  });
+});

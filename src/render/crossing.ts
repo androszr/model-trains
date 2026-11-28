@@ -12,7 +12,7 @@ import { RAIL_TOP } from './track';
 /** The ballast's top: the same 0.02 as `BALLAST_TOP` in `track.ts`, which keeps it private. */
 const DECK_BOTTOM = 0.02;
 /** Between the sleeper tops and the rail heads, so the rails stay proud of the deck. */
-const DECK_TOP = RAIL_TOP - 0.012;
+export const DECK_TOP = RAIL_TOP - 0.012;
 const POST_HEIGHT = 0.32;
 const POST_RADIUS = 0.015;
 const POST_OFF_KERB = 0.06;

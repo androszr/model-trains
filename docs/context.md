@@ -103,6 +103,9 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `levelCrossings`, `crossingSpan`), decides when the barriers should be down
   (`barriersWanted`, `trainExtent`) and runs the lamp-then-arm sequence
   (`stepCrossing`, `lampLit`); `geometry.ts` places it (`crossingPlacement`).
+  `roadPath.ts` (`buildRoadPath`: the road as one open drive, `poseAt(distance, lane)`, straight on past
+  either end) and `cars.ts` (plan `plans/2026-11-21-cars-queue-at-level-crossing.md`: `stepCars`,
+  `stopLines`, `crossingClosed`, `createCars`, `carPoses`; the cars queue at a closed crossing's stop line),
   `hash.ts` is the FNV-1a `hashUnit` (moved from render; `src/render/hash.ts` re-exports it),
   `people.ts` is pure people placement and motion (`planPeople`, `walkerPose`, `idleYaw`; plan
   `plans/2026-11-15-people-at-the-station.md`), and `stations.ts` gains `forecourtCells`/`forecourtClear`.
@@ -137,7 +140,8 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   road under the ballast, `sweep.ts` holds the profile sweep the road, track
   and tunnel lining share; `hill.ts` draws the mound, the two stone portals
   and the unlit tunnel lining; `crossing.ts` draws the level crossing (deck, two barriers with
-  lamps; `placeCrossing` moves the arms and lamps each frame);
+  lamps; `placeCrossing` moves the arms and lamps each frame); `cars.ts` draws three low-poly cars
+  (`buildCars`, `placeCars`, `carHeightAt`: they ride up onto the crossing's deck);
   `viewport.ts` also holds the camera's
   `polarLimit`, `closeLimits` and `liftOffset`, which keep it above the hill;
   `daylight.ts` (plans `plans/2026-11-15-time-of-day-dusk.md` and
@@ -204,8 +208,8 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `attachWagonControls`. `TrainLoad.wagonCount` is the length chosen on screen.
   Per frame, `startApp` runs: `Timer` `dt` → `stepThrottle` →
   `advanceDistance(distance, throttle.speed, dt, …)` → `signedStep` → wheel
-  angles and `stepSlack(slack, step, dt)` → `stepSoundCues` → `player.play` → place engine, `stepSmoke` → `placeSmoke`, place wagons, spin
-  their wheels (only the chosen consist, wagons or coaches, is placed and spun) → paint the readout → `controls.update()` → render. The orbit controls'
+  angles and `stepSlack(slack, step, dt)` → `stepSoundCues` → `player.play` → step and place the crossings, place engine, `stepSmoke` → `placeSmoke`, place wagons, spin
+  their wheels (only the chosen consist, wagons or coaches, is placed and spun) → step and place the cars (they read this frame's crossing state) → paint the readout → `controls.update()` → render. The orbit controls'
   own keyboard handling is never enabled; the camera keys are `cameraKeys.ts`,
   applied by `src/app.ts` by writing target and position, the throttle keys
   `src/drive/keys.ts`, and the two key sets are disjoint by test.
