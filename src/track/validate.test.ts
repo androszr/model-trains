@@ -607,6 +607,19 @@ describe('turnouts', () => {
     expect(codes(inTunnel)).toContain('tunnel-span');
   });
 
+  it('reads a passing loop with numbered ids the same as one with named ids', () => {
+    // A stored layout is not trusted to name its pieces with strings; the rest of the checker reads ids as text.
+    const numbered = passingLoop().map((p, i) => ({ ...p, id: (i + 1) as unknown as string }));
+    expect(validateLayout(makeLayout(numbered, 4, 6))).toEqual([]);
+  });
+
+  it('reports a piece stacked on a passing loop square as an overlap only', () => {
+    const pieces = passingLoop();
+    const extra = { ...(pieces[1] as TrackPiece), id: 'extra' };
+    const issues = validateLayout(makeLayout([...pieces, extra], 4, 6)).filter((i) => i.id === 'extra');
+    expect(issues.map((i) => i.code)).toEqual(['overlap']);
+  });
+
   it('says which piece is loose when the sample loses a siding piece', () => {
     const broken: Layout = { ...sampleLayout, pieces: sampleLayout.pieces.filter((p) => p.id !== 'p-loop-4') };
     const issues = validateLayout(broken);

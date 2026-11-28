@@ -1,7 +1,6 @@
 import { MAX_HILL_HEIGHT, MIN_HILL_HEIGHT, MIN_HILL_WIDTH_CELLS } from './constants';
-import { roadRoute } from './connectivity';
+import { roadRoute, traceLoops, traceSiding } from './connectivity';
 import { orderedTunnelSpan, tunnelAxis } from './hill';
-import { traceLoops, traceSiding } from './connectivity';
 import { allPortsOf, cellKey, headingStep, isPieceKind, isRoadKind, isRotation, isTurnout, oppositeHeading, portsOf } from './pieces';
 import { orderRun } from './stations';
 import type { CellRect, Heading, Layout, LayoutIssue, TrackPiece } from './types';
@@ -162,7 +161,10 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
   // must leave it and rejoin it at another turnout, and nothing may be left over.
   const turnouts = placed.filter((piece) => isTurnout(piece.kind));
   if (boardOk && turnouts.length > 0) {
-    const loops = traceLoops(layout);
+    // Traced over the pieces read above, so ids are the same strings everywhere
+    // and a piece already refused (off the board, unreadable) plays no part.
+    const soundTrack: Layout = { ...layout, pieces: placed };
+    const loops = traceLoops(soundTrack);
     const onLoop = new Map<string, number>();
     loops.forEach((ids, index) => ids.forEach((id) => onLoop.set(id, index)));
     const mainIndexes = new Set(turnouts.map((t) => onLoop.get(t.id)).filter((i): i is number => i !== undefined));
@@ -202,7 +204,7 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
     });
     const reversing = new Set<string>();
     for (const turnout of turnouts) {
-      const siding = traceSiding(layout, turnout.id);
+      const siding = traceSiding(soundTrack, turnout.id);
       if (mainLoop !== undefined && onLoop.get(turnout.id) === mainLoop) siding.pieceIds.forEach((id) => covered.add(id));
       const other = siding.endId === undefined ? undefined : placed.find((p) => p.id === siding.endId);
       const where = `Turnout "${turnout.id}" at ${square(turnout)}`;
@@ -239,7 +241,9 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
     }
     if (mainLoop !== undefined) {
       for (const piece of placed) {
-        if (!covered.has(piece.id)) {
+        // A piece sharing its square is already reported as an overlap; once is enough.
+        const shared = (cells.get(cellKey(piece.col, piece.row))?.length ?? 0) > 1;
+        if (!covered.has(piece.id) && !shared) {
           issues.push({
             code: 'stray-piece',
             id: piece.id,
