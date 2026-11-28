@@ -58,6 +58,39 @@ export function stationCells(layout: Layout, station: Station): { col: number; r
 }
 
 /**
+ * The forecourt: the row of squares beyond the platform, away from the track,
+ * one per platform cell and in the same order. `[]` for a broken run.
+ */
+export function forecourtCells(layout: Layout, station: Station): { col: number; row: number }[] {
+  const step = headingStep(station.side);
+  return stationCells(layout, station).map((c) => ({ col: c.col + step.dcol, row: c.row + step.drow }));
+}
+
+/**
+ * True when the forecourt exists, lies on the board and holds no piece,
+ * scenery, road, hill square or another station's platform square.
+ */
+export function forecourtClear(layout: Layout, station: Station): boolean {
+  const cells = forecourtCells(layout, station);
+  if (cells.length === 0) return false;
+  const taken = new Set<string>();
+  for (const item of [...layout.pieces, ...layout.scenery, ...(layout.road ?? [])]) taken.add(`${item.col},${item.row}`);
+  const fp = layout.hill?.footprint;
+  if (fp) {
+    for (let col = fp.col; col < fp.col + fp.cols; col += 1) {
+      for (let row = fp.row; row < fp.row + fp.rows; row += 1) taken.add(`${col},${row}`);
+    }
+  }
+  for (const other of stationsOf(layout)) {
+    if (other === station || other.id === station.id) continue;
+    for (const c of stationCells(layout, other)) taken.add(`${c.col},${c.row}`);
+  }
+  return cells.every(
+    (c) => c.col >= 0 && c.row >= 0 && c.col < layout.board.cols && c.row < layout.board.rows && !taken.has(`${c.col},${c.row}`),
+  );
+}
+
+/**
  * Where the platform lies along the loop: its pieces in travel order, the
  * distance along `traceLoops(layout)[0]` at which the first begins, where the
  * last ends, and `end − start`. `undefined` when the layout is not one loop or

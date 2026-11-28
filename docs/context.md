@@ -103,6 +103,9 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `levelCrossings`, `crossingSpan`), decides when the barriers should be down
   (`barriersWanted`, `trainExtent`) and runs the lamp-then-arm sequence
   (`stepCrossing`, `lampLit`); `geometry.ts` places it (`crossingPlacement`).
+  `hash.ts` is the FNV-1a `hashUnit` (moved from render; `src/render/hash.ts` re-exports it),
+  `people.ts` is pure people placement and motion (`planPeople`, `walkerPose`, `idleYaw`; plan
+  `plans/2026-11-15-people-at-the-station.md`), and `stations.ts` gains `forecourtCells`/`forecourtClear`.
   `hill.ts` holds the tunnel's span ordering (`orderedTunnelSpan`,
   `tunnelAxis`), the hill's height profile (`hillBounds`, `hillHeightAt`)
   and the camera's `hillClearance`; `geometry.ts` places the tunnel mouths
@@ -159,7 +162,9 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `plans/2026-11-21-cab-glow-and-firebox-flicker.md`);
   `smoke.ts` (`buildSmoke`: a fixed pool of sprites sharing one generated
   `DataTexture`; `placeSmoke`) and `locomotive.ts`'s `chimneyTop` (the puffs'
-  birthplace))
+  birthplace);
+  `people.ts` (`buildPeople`: three `InstancedMesh` per station for the people,
+  `place(seconds)` each frame))
   and
   constructs in plain Node, which is the seam the tests use; only `src/app.ts`
   touches `WebGLRenderer` and `OrbitControls`, and no test imports it.

@@ -54,4 +54,12 @@ export const PALETTE = {
   fireGlow: 0xff6a1a,
   smokeDark: 0x3a3a40,
   smokeLight: 0xe6e9ec,
+  skin: 0xe0b48f,
+  trousersDark: 0x2b3345,
+  trousersLight: 0x8a7b62,
+  coatBlue: 0x2f5d9e,
+  coatRed: 0xb03a35,
+  coatYellow: 0xd9b030,
+  coatGreen: 0x3f8a52,
+  coatGrey: 0x7d8087,
 } as const;

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { LAYOUT_OFFSET as O, reservedZones, sampleLayout } from '../layouts/sample';
 import { traceLoops } from './connectivity';
 import { pieceLength } from './geometry';
-import { stationCells, stationRun, stationSpan, stationsOf } from './stations';
+import { forecourtCells, forecourtClear, stationCells, stationRun, stationSpan, stationsOf } from './stations';
 import { circle, makeLayout } from './testLayouts';
 import type { Station, TrackPiece } from './types';
 
@@ -62,5 +62,51 @@ describe('stationSpan', () => {
   it('is undefined when the run is not on a loop', () => {
     const layout = makeLayout([straight('a', 0, 1), straight('b', 1, 1)], 4, 4);
     expect(stationSpan(layout, { id: 'st', kind: 'station', name: 'x', pieceIds: ['a', 'b'], side: 'S' })).toBeUndefined();
+  });
+});
+
+describe('forecourt', () => {
+  it('forecourtCells lists the row beyond the platform for the sample station', () => {
+    expect(forecourtCells(sampleLayout, station1())).toEqual(Array.from({ length: 8 }, (_, i) => ({ col: 8 + O.col + i, row: 3 + O.row })));
+  });
+
+  it('forecourtClear is true for the sample station', () => {
+    expect(forecourtClear(sampleLayout, station1())).toBe(true);
+  });
+
+  it('forecourtClear is false with a tree in the forecourt', () => {
+    const layout = { ...sampleLayout, scenery: [...sampleLayout.scenery, { id: 'tree-x', kind: 'tree' as const, col: 10 + O.col, row: 3 + O.row }] };
+    expect(forecourtClear(layout, station1())).toBe(false);
+  });
+
+  it('forecourtClear is false with a road piece in the forecourt', () => {
+    const road = [...(sampleLayout.road ?? []), { id: 'road-x', kind: 'straight' as const, col: 12 + O.col, row: 3 + O.row, rotation: 0 as const }];
+    expect(forecourtClear({ ...sampleLayout, road }, station1())).toBe(false);
+  });
+
+  it('forecourtClear is false when the forecourt falls off the board', () => {
+    const layout = makeLayout([straight('a', 0, 3), straight('b', 1, 3)], 4, 4);
+    const st: Station = { id: 'st', kind: 'station', name: 'x', pieceIds: ['a', 'b'], side: 'S' };
+    expect(forecourtClear(layout, st)).toBe(false);
+  });
+
+  it('forecourt helpers give [] and false for a broken run', () => {
+    const layout = makeLayout([straight('a', 0, 1), straight('b', 2, 1)], 4, 4);
+    const st: Station = { id: 'st', kind: 'station', name: 'x', pieceIds: ['a', 'b'], side: 'S' };
+    expect(forecourtCells(layout, st)).toEqual([]);
+    expect(forecourtClear(layout, st)).toBe(false);
+  });
+
+  it('forecourtClear is false with the hill over the forecourt', () => {
+    const hill = { id: 'h', footprint: { col: 10 + O.col, row: 3 + O.row, cols: 2, rows: 2 }, height: 1, tunnel: { pieceIds: [] } };
+    expect(forecourtClear({ ...sampleLayout, hill }, station1())).toBe(false);
+  });
+
+  it('forecourtClear is false when another station platform lies on the forecourt row', () => {
+    const other: Station = { id: 'other', kind: 'station', name: 'y', pieceIds: ['o1', 'o2'], side: 'S' };
+    const pieces = [...sampleLayout.pieces, straight('o1', 10 + O.col, 2 + O.row), straight('o2', 11 + O.col, 2 + O.row)];
+    // The other run's platform squares are (10..11, 3) before the layout offset, which are station-1's forecourt.
+    const layout = { ...sampleLayout, pieces, structures: [...(sampleLayout.structures ?? []), other] };
+    expect(forecourtClear(layout, station1())).toBe(false);
   });
 });

@@ -35,6 +35,7 @@ import { setTrainLamps } from './render/lamps';
 import { chimneyTop, findLocomotive, LOCOMOTIVE_LENGTH, LOCOMOTIVE_WHEEL_RADIUS, placeLocomotive, placeRods } from './render/locomotive';
 import { PALETTE } from './render/palette';
 import { buildSmoke, placeSmoke } from './render/smoke';
+import { buildPeople } from './render/people';
 import { RAIL_TOP } from './render/track';
 import { closeLimits, closestZoom, computeViewport, farPlane, fitDistance, liftOffset, MAX_POLAR_ANGLE, panLimit, polarLimit } from './render/viewport';
 import { buildWagons, placeWagons, WAGON_WHEEL_RADIUS } from './render/wagons';
@@ -105,6 +106,9 @@ export function startApp(
     const span = info ? crossingSpan(layout, info) : undefined;
     return span ? [{ group, span, state: createCrossingState() }] : [];
   });
+  // The people at the stations share the world's board space; they are posed each frame from the page's age.
+  const people = buildPeople(layout);
+  world.add(people.group);
   scene.add(world, ...createLights(size));
 
   const camera = new PerspectiveCamera(FOV_DEGREES, 1, 0.05, 200);
@@ -317,6 +321,7 @@ export function startApp(
       wagons.children.forEach((wagon, k) => spinWheels(wagon, wagonWheelAngles[k] ?? 0));
       setTrainLamps(locomotive, wagons, throttle.direction);
     }
+    people.place(timer.getElapsed());
     throttleUi.render(throttle);
     if (anyCameraKeyHeld(heldKeys)) {
       const step = cameraKeyStep(heldKeys, dt);
