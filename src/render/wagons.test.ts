@@ -1,9 +1,9 @@
-import { Box3, Mesh, MeshStandardMaterial, type Object3D, Vector3 } from 'three';
+import { Box3, Group, Mesh, MeshStandardMaterial, type Object3D, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { MAX_WAGON_COUNT, type PathSampler, wagonPoses } from '../track/wagons';
+import { MAX_WAGON_COUNT, type PathSampler, WAGON_WIDTH, wagonPoses } from '../track/wagons';
 import { PALETTE } from './palette';
-import { Group } from 'three';
-import { addUnderframe, buildWagons, placeWagons } from './wagons';
+import { buildLocomotive } from './locomotive';
+import { addUnderframe, buildWagons, consistKinds, placeWagons, setConsistLength } from './wagons';
 
 const railTop = 0.075;
 
@@ -152,5 +152,129 @@ describe('addUnderframe', () => {
     for (const w of vehicle.children.filter((c) => c.name.startsWith('wheel-'))) {
       expect(w.children.some((c) => c.name === 'mark')).toBe(true);
     }
+  });
+});
+
+const kindsOf = (g: Group) => g.children.map((c) => c.userData.kind);
+const names = (w: Object3D) => meshes(w).map((m) => m.name);
+
+describe('consistKinds', () => {
+  it('is empty for no wagons', () => {
+    expect(consistKinds(0)).toEqual([]);
+  });
+
+  it('makes a single wagon a coal wagon', () => {
+    expect(consistKinds(1)).toEqual(['coal']);
+  });
+
+  it('puts the brake van behind one coal wagon for two', () => {
+    expect(consistKinds(2)).toEqual(['coal', 'brake']);
+  });
+
+  it('makes three wagons coal, tanker, brake van', () => {
+    expect(consistKinds(3)).toEqual(['coal', 'tanker', 'brake']);
+  });
+
+  it('cycles coal, tanker, open ahead of the van for five', () => {
+    expect(consistKinds(5)).toEqual(['coal', 'tanker', 'open', 'coal', 'brake']);
+  });
+
+  it('always ends in the brake van from two wagons up', () => {
+    for (let n = 2; n <= 8; n += 1) expect(consistKinds(n).at(-1)).toBe('brake');
+  });
+});
+
+describe('wagon kinds', () => {
+  const four = () => buildWagons(4, ['open', 'coal', 'tanker', 'brake']).children;
+  const partsOf = (i: number) => names(at(four(), i));
+
+  it('builds coal, tanker, brake by default', () => {
+    expect(kindsOf(buildWagons())).toEqual(['coal', 'tanker', 'brake']);
+  });
+
+  it('honours an explicit list', () => {
+    expect(kindsOf(buildWagons(2, ['open', 'tanker']))).toEqual(['open', 'tanker']);
+  });
+
+  it('gives the open wagon walls and no load', () => {
+    expect(partsOf(0)).toContain('wall-left');
+    expect(partsOf(0)).not.toContain('load');
+  });
+
+  it('gives the coal wagon a load and a heap', () => {
+    expect(partsOf(1)).toEqual(expect.arrayContaining(['load', 'load-heap']));
+  });
+
+  it('gives the tanker a tank, filler and saddles and no walls', () => {
+    const tanker = partsOf(2);
+    expect(tanker).toEqual(expect.arrayContaining(['tank', 'filler', 'saddle-front', 'saddle-rear']));
+    expect(tanker.some((n) => n.startsWith('wall-'))).toBe(false);
+  });
+
+  it('gives the brake van a cabin, roof, veranda rails and stovepipe and no walls', () => {
+    const van = partsOf(3);
+    expect(van).toEqual(expect.arrayContaining(['cabin', 'roof', 'rail-front', 'rail-rear', 'stovepipe']));
+    expect(van.some((n) => n.startsWith('wall-'))).toBe(false);
+  });
+
+  it('heaps the coal above the wall tops', () => {
+    const wagons = buildWagons(2, ['open', 'coal']);
+    wagons.updateMatrixWorld(true);
+    const top = (w: Object3D | undefined, name: string) => {
+      const part = w?.getObjectByName(name);
+      if (!part) throw new Error(`no ${name}`);
+      return new Box3().setFromObject(part).max.y;
+    };
+    expect(top(wagons.children[1], 'load-heap')).toBeGreaterThan(top(wagons.children[0], 'wall-left'));
+  });
+
+  it('keeps a floor on every kind', () => {
+    for (const wagon of four()) expect(wagon.getObjectByName('floor')).toBeDefined();
+  });
+
+  it('keeps exactly four wheels on every kind', () => {
+    for (const wagon of four()) expect(wagon.children.filter((c) => c.name.startsWith('wheel-'))).toHaveLength(4);
+  });
+
+  // Lamp fittings (their glow cone) are measured in lamps.test.ts.
+  const boxOf = (wagon: Object3D) => {
+    const box = new Box3();
+    for (const m of meshes(wagon)) box.union(new Box3().setFromObject(m));
+    return box;
+  };
+
+  it('stays no wider than a wagon', () => {
+    for (const wagon of four()) {
+      const box = boxOf(wagon);
+      expect(box.min.z).toBeGreaterThanOrEqual(-WAGON_WIDTH / 2 - 1e-9);
+      expect(box.max.z).toBeLessThanOrEqual(WAGON_WIDTH / 2 + 1e-9);
+    }
+  });
+
+  it('stays lower than the engine', () => {
+    const engineTop = new Box3().setFromObject(buildLocomotive()).max.y;
+    for (const wagon of four()) expect(boxOf(wagon).max.y).toBeLessThan(engineTop);
+  });
+});
+
+describe('setConsistLength', () => {
+  it('makes the last of three shown wagons the brake van', () => {
+    const pool = buildWagons(8);
+    setConsistLength(pool, 3);
+    expect(kindsOf(pool).slice(0, 3)).toEqual(['coal', 'tanker', 'brake']);
+  });
+
+  it('re-dresses again when the length grows', () => {
+    const pool = buildWagons(8);
+    setConsistLength(pool, 3);
+    setConsistLength(pool, 5);
+    expect(kindsOf(pool).slice(0, 5)).toEqual(['coal', 'tanker', 'open', 'coal', 'brake']);
+    expect(pool.children[2]?.getObjectByName('cabin')).toBeUndefined();
+  });
+
+  it('leaves every wagon with a body and a floor', () => {
+    const pool = buildWagons(8);
+    setConsistLength(pool, 4);
+    expect(pool.children.every((w) => w.getObjectByName('floor') && w.getObjectByName('body'))).toBe(true);
   });
 });

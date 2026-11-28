@@ -21,6 +21,8 @@ const FLOOR_Y = 2 * WHEEL_RADIUS + CHASSIS_HEIGHT + FLOOR_HEIGHT / 2;
 const WALL_Y = FLOOR_Y + FLOOR_HEIGHT / 2 + WALL_HEIGHT / 2;
 const INNER_LENGTH = WAGON_LENGTH - 0.04;
 const INNER_WIDTH = WAGON_WIDTH - 0.04;
+const TANK_RADIUS = 0.11;
+const CABIN_HEIGHT = 0.14;
 
 /** The top of the chassis, where a wagon's or a coach's floor begins. */
 export const WAGON_CHASSIS_TOP = 2 * WHEEL_RADIUS + CHASSIS_HEIGHT;
@@ -30,6 +32,19 @@ interface Parts extends UnderframeParts {
   floor: BoxGeometry;
   sideWall: BoxGeometry;
   endWall: BoxGeometry;
+  coal: MeshStandardMaterial;
+  tankMat: MeshStandardMaterial;
+  van: MeshStandardMaterial;
+  vanRoof: MeshStandardMaterial;
+  load: BoxGeometry;
+  heap: BoxGeometry;
+  saddle: BoxGeometry;
+  tank: CylinderGeometry;
+  filler: CylinderGeometry;
+  cabin: BoxGeometry;
+  roof: BoxGeometry;
+  vanRail: BoxGeometry;
+  stovepipe: CylinderGeometry;
 }
 
 /** A named mesh at a position, casting and receiving shadows. */
@@ -72,12 +87,19 @@ export function addUnderframe(vehicle: Group, parts: UnderframeParts): void {
   }
 }
 
-function buildWagon(index: number, parts: Parts): Group {
-  const wagon = new Group();
-  wagon.name = `wagon-${index}`;
+/** What a wagon carries on the shared frame. */
+export type WagonKind = 'open' | 'coal' | 'tanker' | 'brake';
 
-  addUnderframe(wagon, parts);
+const CYCLE: readonly WagonKind[] = ['coal', 'tanker', 'open'];
 
+/** Which kind stands at each position of a goods train of `count`: the last is the brake van, the rest cycle coal, tanker, open; one wagon is coal. */
+export function consistKinds(count: number): WagonKind[] {
+  if (count <= 0) return [];
+  if (count === 1) return ['coal'];
+  return Array.from({ length: count }, (_, i) => (i === count - 1 ? 'brake' : (CYCLE[i % CYCLE.length] ?? 'open')));
+}
+
+function openBody(parts: Parts): Group {
   const body = new Group();
   body.name = 'body';
   const sideZ = INNER_WIDTH / 2 - WALL_THICKNESS / 2;
@@ -89,7 +111,68 @@ function buildWagon(index: number, parts: Parts): Group {
     mesh('wall-front', parts.endWall, parts.body, endX, WALL_Y, 0),
     mesh('wall-rear', parts.endWall, parts.body, -endX, WALL_Y, 0),
   );
-  wagon.add(body);
+  return body;
+}
+
+const WALL_TOP = WALL_Y + WALL_HEIGHT / 2;
+const FLOOR_TOP = FLOOR_Y + FLOOR_HEIGHT / 2;
+
+function coalBody(parts: Parts): Group {
+  const body = openBody(parts);
+  body.add(
+    mesh('load', parts.load, parts.coal, 0, FLOOR_TOP + (WALL_TOP - FLOOR_TOP) / 2, 0),
+    mesh('load-heap', parts.heap, parts.coal, 0, WALL_TOP, 0),
+  );
+  return body;
+}
+
+function tankerBody(parts: Parts): Group {
+  const body = new Group();
+  body.name = 'body';
+  const tankY = FLOOR_TOP + TANK_RADIUS;
+  const saddleX = INNER_LENGTH / 2 - 0.1;
+  body.add(
+    mesh('floor', parts.floor, parts.body, 0, FLOOR_Y, 0),
+    mesh('saddle-front', parts.saddle, parts.iron, saddleX, FLOOR_TOP + 0.01, 0),
+    mesh('saddle-rear', parts.saddle, parts.iron, -saddleX, FLOOR_TOP + 0.01, 0),
+  );
+  const tank = mesh('tank', parts.tank, parts.tankMat, 0, tankY, 0);
+  tank.rotation.z = Math.PI / 2;
+  body.add(tank, mesh('filler', parts.filler, parts.iron, 0, tankY + TANK_RADIUS + 0.01, 0));
+  return body;
+}
+
+function brakeVanBody(parts: Parts): Group {
+  const body = new Group();
+  body.name = 'body';
+  const railX = INNER_LENGTH / 2 - 0.01;
+  body.add(
+    mesh('floor', parts.floor, parts.body, 0, FLOOR_Y, 0),
+    mesh('cabin', parts.cabin, parts.van, 0, FLOOR_TOP + CABIN_HEIGHT / 2, 0),
+    mesh('roof', parts.roof, parts.vanRoof, 0, FLOOR_TOP + CABIN_HEIGHT + 0.01, 0),
+    mesh('rail-front', parts.vanRail, parts.iron, railX, FLOOR_TOP + 0.025, 0),
+    mesh('rail-rear', parts.vanRail, parts.iron, -railX, FLOOR_TOP + 0.025, 0),
+    mesh('stovepipe', parts.stovepipe, parts.iron, -0.05, FLOOR_TOP + CABIN_HEIGHT + 0.02 + 0.03, 0.04),
+  );
+  return body;
+}
+
+function bodyFor(kind: WagonKind, parts: Parts): Group {
+  switch (kind) {
+    case 'coal': return coalBody(parts);
+    case 'tanker': return tankerBody(parts);
+    case 'brake': return brakeVanBody(parts);
+    default: return openBody(parts);
+  }
+}
+
+function buildWagon(index: number, kind: WagonKind, parts: Parts): Group {
+  const wagon = new Group();
+  wagon.name = `wagon-${index}`;
+  wagon.userData.kind = kind;
+
+  addUnderframe(wagon, parts);
+  wagon.add(bodyFor(kind, parts));
 
   addTailLamp(wagon);
   return wagon;
@@ -110,8 +193,8 @@ export function addTailLamp(vehicle: Group): void {
   vehicle.add(tailLamp);
 }
 
-/** A group named `wagons` holding `count` identical goods wagons, `wagon-1 … wagon-N`, each with a rear `lamp-tail` (lit only on the last visible one). */
-export function buildWagons(count = WAGON_COUNT): Group {
+/** A group named `wagons` holding `count` goods wagons, `wagon-1 … wagon-N`, of the given kinds (default `consistKinds(count)`), each with a rear `lamp-tail` (lit only on the last visible one). */
+export function buildWagons(count = WAGON_COUNT, kinds: readonly WagonKind[] = consistKinds(count)): Group {
   const group = new Group();
   group.name = 'wagons';
   const parts: Parts = {
@@ -122,9 +205,42 @@ export function buildWagons(count = WAGON_COUNT): Group {
     floor: new BoxGeometry(INNER_LENGTH, FLOOR_HEIGHT, INNER_WIDTH),
     sideWall: new BoxGeometry(INNER_LENGTH, WALL_HEIGHT, WALL_THICKNESS),
     endWall: new BoxGeometry(WALL_THICKNESS, WALL_HEIGHT, INNER_WIDTH),
+    coal: new MeshStandardMaterial({ color: PALETTE.wagonCoal, roughness: 1 }),
+    tankMat: new MeshStandardMaterial({ color: PALETTE.wagonTank, roughness: 0.5, metalness: 0.3 }),
+    van: new MeshStandardMaterial({ color: PALETTE.wagonVan, roughness: 0.9 }),
+    vanRoof: new MeshStandardMaterial({ color: PALETTE.wagonVanRoof, roughness: 0.8 }),
+    load: new BoxGeometry(INNER_LENGTH - 0.04, WALL_TOP - FLOOR_TOP, INNER_WIDTH - 0.04),
+    heap: new BoxGeometry(INNER_LENGTH - 0.12, 0.06, INNER_WIDTH - 0.08),
+    saddle: new BoxGeometry(0.04, 0.02, INNER_WIDTH * 0.6),
+    tank: new CylinderGeometry(TANK_RADIUS, TANK_RADIUS, INNER_LENGTH - 0.04, 16),
+    filler: new CylinderGeometry(0.025, 0.025, 0.02, 10),
+    cabin: new BoxGeometry(INNER_LENGTH * 0.55, CABIN_HEIGHT, INNER_WIDTH),
+    roof: new BoxGeometry(INNER_LENGTH * 0.55 + 0.04, 0.02, INNER_WIDTH + 0.02),
+    vanRail: new BoxGeometry(0.01, 0.05, INNER_WIDTH),
+    stovepipe: new CylinderGeometry(0.012, 0.012, 0.06, 8),
   };
-  for (let i = 1; i <= count; i += 1) group.add(buildWagon(i, parts));
+  for (let i = 1; i <= count; i += 1) group.add(buildWagon(i, kinds[i - 1] ?? 'open', parts));
+  group.userData.parts = parts;
   return group;
+}
+
+/**
+ * Re-dresses the first `count` wagons of a pool as `consistKinds(count)`, so
+ * the brake van is always the last wagon shown; wagons past `count` keep
+ * their kind. Bodies share the pool's geometry; only the body group swaps.
+ */
+export function setConsistLength(group: Group, count: number): void {
+  const parts = group.userData.parts as Parts | undefined;
+  if (!parts) return;
+  const kinds = consistKinds(count);
+  kinds.forEach((kind, i) => {
+    const wagon = group.children[i];
+    if (!wagon || wagon.userData.kind === kind) return;
+    const old = wagon.getObjectByName('body');
+    if (old) wagon.remove(old);
+    wagon.add(bodyFor(kind, parts));
+    wagon.userData.kind = kind;
+  });
 }
 
 /**

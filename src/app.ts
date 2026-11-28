@@ -60,7 +60,7 @@ import { buildWaiting } from './render/waiting';
 import { RAIL_TOP } from './render/track';
 import { closeLimits, closestZoom, computeViewport, farPlane, fitDistance, liftOffset, MAX_POLAR_ANGLE, panLimit, polarLimit } from './render/viewport';
 import { buildCoaches } from './render/coaches';
-import { buildWagons, placeWagons, WAGON_WHEEL_RADIUS } from './render/wagons';
+import { buildWagons, placeWagons, setConsistLength, WAGON_WHEEL_RADIUS } from './render/wagons';
 import { spinWheels } from './render/wheels';
 import { buildWorld } from './render/world';
 import { barriersWanted, createCrossingState, crossingSpan, levelCrossings, stepCrossing, trainExtent } from './track/crossings';
@@ -131,6 +131,7 @@ export function startApp(
   // No loop means no engine, and then no wagons either.
   // Built at the longest train; the chosen length shows the first `wagonCount` and hides the rest.
   const wagons = buildWagons(MAX_WAGON_COUNT);
+  setConsistLength(wagons, WAGON_COUNT);
   // The chimney's puffs live in the same frame, so they stay where they were born.
   const smoke = buildSmoke();
   const coaches = buildCoaches(MAX_WAGON_COUNT);
@@ -392,6 +393,7 @@ export function startApp(
     const next = changeWagons(wagonCount, change, throttle);
     if (next === wagonCount) return;
     wagonCount = next;
+    setConsistLength(wagons, next);
     // Keep each coupling's gap (and the slack's speed and pull); a new last coupling starts at rest.
     slack = { ...slack, extraGaps: Array.from({ length: next }, (_, k) => slack.extraGaps[k] ?? 0) };
     wagonWheelAngles = Array.from({ length: next }, (_, k) => wagonWheelAngles[k] ?? 0);
