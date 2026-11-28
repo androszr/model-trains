@@ -1,4 +1,5 @@
 import { startApp } from './app';
+import { browserStore } from './drive/storage';
 import { sampleLayout } from './layouts/sample';
 import { formatIssues } from './track/issues';
 import { validateLayout } from './track/validate';
@@ -50,6 +51,7 @@ function main(): void {
     const wagonsReadout = document.querySelector<HTMLElement>('#wagons-readout');
     const runDay = document.querySelector<HTMLElement>('#run-day');
     dispose = startApp(canvas, sampleLayout, { throttle: throttlePanel, readout, resetView, timeOfDay, runDay, followTrain, lookDesk, mute, train, wagons, wagonsReadout,
+      store: browserStore(),
       timetable: {
         panel: timetablePanel,
         next: document.querySelector<HTMLElement>('#timetable-next'),

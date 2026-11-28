@@ -33,6 +33,8 @@ import {
 import { createSoundCues, stepSoundCues } from './sound/cues';
 import { attachSoundControls } from './sound/controls';
 import { createSoundPlayer } from './sound/player';
+import { cameraPoseSlot, type CameraPose, createSaveTimer, readSetting, trackPose, stepSaveTimer, writeSetting } from './drive/session';
+import { type KeyValueStore, safeStore } from './drive/storage';
 import { loadedConfig, type TrainLoad, travelGradient } from './drive/load';
 import { DEFAULT_TIMETABLE_CONFIG, createTimetable, stepTimetable } from './drive/timetable';
 import { attachTimetablePanel, NO_TIMETABLE_ELEMENTS, type TimetableElements } from './drive/timetablePanel';
@@ -80,7 +82,7 @@ import { buildRoom } from './render/room';
 import { CAMERA_MARGIN, clampInsideRoom, clampViewTarget, deskView, refitOffset, roomBox, roomReach } from './render/roomCamera';
 import { ROAD_TOP } from './render/road';
 import { RAIL_TOP } from './render/track';
-import { closeLimits, closestZoom, computeViewport, farPlane, fitDistance, liftOffset, MAX_POLAR_ANGLE, panLimit, polarLimit } from './render/viewport';
+import { clampCameraPose, closeLimits, closestZoom, computeViewport, farPlane, fitDistance, liftOffset, MAX_POLAR_ANGLE, panLimit, polarLimit } from './render/viewport';
 import { buildCoaches } from './render/coaches';
 import { buildWagons, placeWagons, setConsistLength, WAGON_WHEEL_RADIUS } from './render/wagons';
 import { spinWheels } from './render/wheels';
@@ -155,6 +157,8 @@ export function startApp(
     wagons?: HTMLElement | null;
     wagonsReadout?: HTMLElement | null;
     timetable?: TimetableElements;
+    /** Where the view is remembered between visits; none means nothing is saved. */
+    store?: KeyValueStore;
   } = { throttle: null, readout: null },
 ): () => void {
   const renderer = new WebGLRenderer({ canvas, antialias: true });
@@ -268,6 +272,9 @@ export function startApp(
     camera.position.set(controls.target.x + kept.x, controls.target.y + kept.y, controls.target.z + kept.z);
     camera.lookAt(controls.target);
   };
+  // The view left last visit, or undefined; applied once, on the first frame, inside today's limits.
+  const store = ui.store ?? safeStore(null);
+  const remembered = readSetting(store, cameraPoseSlot);
 
   const resize = (): void => {
     const view = computeViewport(window.innerWidth, window.innerHeight, window.devicePixelRatio);
@@ -289,12 +296,24 @@ export function startApp(
     camera.near = close.near;
     camera.far = farPlane(controls.maxDistance, boardRadius);
     camera.updateProjectionMatrix();
-    // First frame: from the south and above, the whole board in view. After
-    // that, keep the person's zoom relative to the new framing, so a phone
-    // turning to portrait still shows the whole board.
-    const first = framed === 0 || wanted.lengthSq() === 0;
-    const next = refitOffset(first ? startOffset(fit) : wanted, fit, first ? fit : framed, controls.minDistance, controls.maxDistance);
-    wanted.set(next.x, next.y, next.z);
+    // First frame: the view left last visit, pulled back inside the limits
+    // just computed, or else from the south and above with the whole board in
+    // view. After that, keep the person's zoom relative to the new framing, so
+    // a phone turning to portrait still shows the whole board.
+    if (framed === 0 && remembered) {
+      const pose = clampCameraPose(remembered, {
+        panLimit: controls.maxTargetRadius,
+        minDistance: controls.minDistance,
+        maxDistance: controls.maxDistance,
+        clearance,
+      });
+      controls.target.set(pose.target.x, pose.target.y, pose.target.z);
+      wanted.set(pose.offset.x, pose.offset.y, pose.offset.z);
+    } else {
+      const first = framed === 0 || wanted.lengthSq() === 0;
+      const next = refitOffset(first ? startOffset(fit) : wanted, fit, first ? fit : framed, controls.minDistance, controls.maxDistance);
+      wanted.set(next.x, next.y, next.z);
+    }
     // The desk view is fitted to the screen's shape, so turning a phone refits it, unless the person has moved the view.
     if (deskMode && deskPristine) {
       const desk = deskView(bounds, view.aspect, FOV_DEGREES).offset;
@@ -657,6 +676,26 @@ export function startApp(
   let slack = createSlack(wagonCount);
   let smokeState = createSmoke();
   let smokeBrightness = 1;
+  // The view is written once it has held still for a moment, and when the page is hidden.
+  let saveTimer = createSaveTimer();
+  // `lastPose` is the view last judged to have moved (so slow drift adds up); `latestPose` is where it is now.
+  let lastPose: CameraPose | undefined = remembered;
+  let latestPose: CameraPose | undefined;
+  const currentPose = (): CameraPose => ({
+    target: { x: controls.target.x, y: controls.target.y, z: controls.target.z },
+    // The view the person chose, not the camera slid inside the walls, so a wall never shortens it for next visit.
+    offset: { x: wanted.x, y: wanted.y, z: wanted.z },
+  });
+  const onPageHide = (): void => {
+    if (!saveTimer.dirty || !latestPose) return;
+    writeSetting(store, cameraPoseSlot, latestPose);
+    saveTimer = { ...saveTimer, dirty: false };
+  };
+  const onVisibility = (): void => {
+    if (document.visibilityState === 'hidden') onPageHide();
+  };
+  window.addEventListener('pagehide', onPageHide);
+  document.addEventListener('visibilitychange', onVisibility);
   // The track is level everywhere today, so the slope under the engine is 0. The "climbing stretch" follow-up card replaces this constant with a lookup along the path at the engine's distance.
   const slopeUnderEngine = 0;
   // The timetable starts fresh on every visit; nothing is saved.
@@ -858,12 +897,22 @@ export function startApp(
       wanted.set(inside.x, inside.y, inside.z);
     }
     keepInsideRoom();
+    const viewNow = currentPose();
+    // Damping nudges the view by invisible amounts for a while; only a real move restarts the wait.
+    const tracked = trackPose(lastPose, viewNow);
+    const stepped = stepSaveTimer(saveTimer, tracked.moved, dt);
+    saveTimer = stepped.timer;
+    lastPose = tracked.anchor;
+    latestPose = viewNow;
+    if (stepped.save) writeSetting(store, cameraPoseSlot, viewNow);
     renderer.render(scene, camera);
   });
 
   return () => {
     renderer.setAnimationLoop(null);
     window.removeEventListener('resize', resize);
+    window.removeEventListener('pagehide', onPageHide);
+    document.removeEventListener('visibilitychange', onVisibility);
     window.removeEventListener('keydown', onCameraKeyDown);
     window.removeEventListener('keyup', onCameraKeyUp);
     window.removeEventListener('blur', onWindowBlur);

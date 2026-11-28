@@ -214,6 +214,18 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   own keyboard handling is never enabled; the camera keys are `cameraKeys.ts`,
   applied by `src/app.ts` by writing target and position, the throttle keys
   `src/drive/keys.ts`, and the two key sets are disjoint by test.
+- `src/drive/session.ts` and `src/drive/storage.ts` (plan
+  `plans/2026-11-15-remember-session.md`): `storage.ts` is the guarded adapter
+  (`KeyValueStore`, `safeStore`, `browserStore`; the only non-test file naming
+  `localStorage`); `session.ts` is the versioned record (`SESSION_VERSION`,
+  `decodeSession`, `encodeSession`, `migrateSession`), the slots
+  (`defineSlot`, `readSetting`, `writeSetting`), `cameraPoseSlot` and the
+  settle timer `stepSaveTimer`. `clampCameraPose` in `src/render/viewport.ts`
+  pulls a remembered view inside today's limits; `startApp` takes
+  `ui.store`. To remember a setting, define a `SessionSlot` with `defineSlot`
+  in your own module and call `readSetting`/`writeSetting`; never bump
+  `SESSION_VERSION` for an added key — a version bump is for a shape change
+  that needs an additive `MIGRATIONS` entry.
 - `src/sound/` — sound, synthesized in the browser (no samples, nothing
   fetched): `cues.ts` (`stepSoundCues`: chuffs per wheel turn, squeal, clanks
   from the slack, pure), `synth.ts` (recipes as plain numbers, seeded noise),
@@ -256,8 +268,12 @@ corner between its two port edges. Rails sit `TRACK_GAUGE / 2` either side of
 the centreline; sleepers are spaced along it, inset half a spacing from each
 end.
 
-**Runtime.** No server, no storage, no network at runtime; everything ships in
-the bundle. No deployment target chosen yet — `.github/workflows/deploy.yml`
+**Runtime.** No server and no network at runtime; everything ships in the
+bundle. The one storage use is the remembered view: one versioned record under
+the key `model-trains:session` in the browser's `localStorage`, read and
+written only through `src/drive/storage.ts`. A browser that refuses storage, or
+a note that is missing, damaged or from another version, behaves as nothing
+saved and shows no error. No deployment target chosen yet — `.github/workflows/deploy.yml`
 is a manual (`workflow_dispatch`) build-and-upload stub; `ci.yml` runs the
 four gates on every push and pull request.
 
@@ -349,6 +365,16 @@ four gates on every push and pull request.
 - Room textures are `DataTexture`s made in code from palette colours
   (`NearestFilter`, no image file, no loader, no network).
 
+**Decisions** (2026-11-15, plan `2026-11-15-remember-session`):
+
+- One record under one key, with `version` inside it. A record with a higher
+  version is still read slot by slot and keeps its version number when this
+  build writes into it; unknown keys survive a write; a new
+  setting is a `defineSlot`, never a version bump. The camera view is saved
+  (the offset the person chose, `wanted`, not the camera slid inside the room)
+  after it has held still 0.5 s and when the page is hidden, and is clamped to
+  the current limits before the first frame. The throttle is never persisted.
+
 ## Conventions
 
 The project's own non-negotiables. Each is enforced by a preflight check, a
@@ -397,6 +423,7 @@ frame. Green proves nothing about these surfaces:
 - **Frame rate on a real phone.**
 - **The pixel textures and the room as they look**, and the camera gliding and sliding along the ceiling under real input.
 - **The built bundle running from a real static host.**
+- **A real browser's storage surviving a real reload**, and the picture that results.
 - **Sound as it is heard.** No test opens an audio device; the recipes and the schedule are checked, the timbre is not.
 
 ## Interview branches

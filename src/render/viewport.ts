@@ -178,3 +178,26 @@ export function liftOffset(offset: { x: number; y: number; z: number }, clearanc
   const scale = (distance * Math.sin(limit)) / across;
   return { x: offset.x * scale, y: distance * Math.cos(limit), z: offset.z * scale };
 }
+
+/** The view as plain numbers: the orbit target and the camera's offset from it. Declared here, not imported, so render never reaches into `src/drive/`. */
+export type Pose = { target: { x: number; y: number; z: number }; offset: { x: number; y: number; z: number } };
+
+/**
+ * A remembered view pulled back inside today's limits: the target on the table
+ * plane and no further from the origin than `panLimit`, the offset's length
+ * within `[minDistance, maxDistance]`, and the camera lifted over the hill as
+ * `liftOffset` does. Pure; assumes a non-zero offset.
+ */
+export function clampCameraPose(
+  pose: Pose,
+  limits: { panLimit: number; minDistance: number; maxDistance: number; clearance: number },
+): Pose {
+  const across = Math.hypot(pose.target.x, pose.target.z);
+  const pull = across > limits.panLimit ? limits.panLimit / across : 1;
+  const target = { x: pose.target.x * pull, y: 0, z: pose.target.z * pull };
+  const length = Math.hypot(pose.offset.x, pose.offset.y, pose.offset.z);
+  const wanted = Math.min(limits.maxDistance, Math.max(limits.minDistance, length));
+  const scale = length > 0 ? wanted / length : 1;
+  const sized = { x: pose.offset.x * scale, y: pose.offset.y * scale, z: pose.offset.z * scale };
+  return { target, offset: liftOffset(sized, limits.clearance) };
+}

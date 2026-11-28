@@ -4,6 +4,7 @@ import { sampleLayout } from '../layouts/sample';
 import { hillClearance, hillHeightAt } from '../track/hill';
 import type { Hill } from '../track/types';
 import {
+  clampCameraPose,
   closeLimits,
   closestZoom,
   computeViewport,
@@ -331,5 +332,47 @@ describe('closestZoom', () => {
       const limits = closeLimits(zoom, hillClearance(sampleLayout), 45, aspect, maxDistance);
       expect(maxDistance ** 2 / (limits.near * 2 ** 24), `aspect ${aspect} with hill`).toBeLessThan(0.01);
     }
+  });
+});
+
+describe('clampCameraPose', () => {
+  const limits = { panLimit: 10, minDistance: 2, maxDistance: 40, clearance: 0 };
+
+  it('returns an in-range pose equal', () => {
+    const pose = { target: { x: 3, y: 0, z: -4 }, offset: { x: 5, y: 8, z: 6 } };
+    expect(clampCameraPose(pose, limits)).toEqual(pose);
+  });
+
+  it('pulls a target beyond panLimit to exactly panLimit on the same bearing with y 0', () => {
+    const out = clampCameraPose({ target: { x: 30, y: 2, z: 40 }, offset: { x: 5, y: 8, z: 6 } }, limits);
+    expect(Math.hypot(out.target.x, out.target.z)).toBeCloseTo(10, 9);
+    expect(out.target.x / out.target.z).toBeCloseTo(30 / 40, 9);
+    expect(out.target.y).toBe(0);
+  });
+
+  it('pushes an offset shorter than minDistance out along the same direction', () => {
+    const out = clampCameraPose({ target: { x: 0, y: 0, z: 0 }, offset: { x: 0.3, y: 0.4, z: 0 } }, limits);
+    expect(Math.hypot(out.offset.x, out.offset.y, out.offset.z)).toBeCloseTo(2, 9);
+    expect(out.offset.y / out.offset.x).toBeCloseTo(4 / 3, 9);
+  });
+
+  it('pulls an offset longer than maxDistance in', () => {
+    const out = clampCameraPose({ target: { x: 0, y: 0, z: 0 }, offset: { x: 300, y: 400, z: 0 } }, limits);
+    expect(Math.hypot(out.offset.x, out.offset.y, out.offset.z)).toBeCloseTo(40, 9);
+  });
+
+  it('lifts an offset under the clearance exactly as liftOffset would', () => {
+    const withHill = { ...limits, clearance: 3 };
+    const offset = { x: 8, y: 0.5, z: 0 };
+    const out = clampCameraPose({ target: { x: 0, y: 0, z: 0 }, offset }, withHill);
+    expect(out.offset).toEqual(liftOffset(offset, 3));
+    expect(out.offset.y).toBeGreaterThan(offset.y);
+  });
+
+  it('does not change the pose it was given', () => {
+    const pose = { target: { x: 30, y: 2, z: 40 }, offset: { x: 500, y: 8, z: 6 } };
+    const copy = structuredClone(pose);
+    clampCameraPose(pose, limits);
+    expect(pose).toEqual(copy);
   });
 });
