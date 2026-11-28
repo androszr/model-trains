@@ -258,7 +258,9 @@ describe('the camera at its closest and flattest over the sample hill', () => {
       const limits = closeLimits(Math.max(0.6, radius * 0.25), hillClearance(sampleLayout), 45, aspect, fitDistance(24, 14, 45, aspect) * 2.2);
       const camera = new PerspectiveCamera(45, aspect, limits.near, 100);
       camera.updateProjectionMatrix();
+      // One assertion per aspect rather than per corner: a million `expect` calls made this test time out on a busy machine.
       let checked = 0;
+      let lowest = Number.POSITIVE_INFINITY;
       for (let tx = 0; tx <= 8; tx += 0.5) {
         for (let tz = 3; tz <= 11; tz += 0.5) {
           if (Math.hypot(tx - centre.x, tz - centre.z) > limit) continue;
@@ -283,8 +285,7 @@ describe('the camera at its closest and flattest over the sample hill', () => {
                 ] as const) {
                   const corner = new Vector3(cx, cy, -1).unproject(camera);
                   // Above the peak, so above the mound wherever the corner is.
-                  expect(corner.y).toBeGreaterThan(hill.height);
-                  expect(corner.y).toBeGreaterThan(hillHeightAt(hill, 'ns', corner.x, corner.z));
+                  lowest = Math.min(lowest, corner.y - hill.height, corner.y - hillHeightAt(hill, 'ns', corner.x, corner.z));
                   checked += 1;
                 }
               }
@@ -292,6 +293,7 @@ describe('the camera at its closest and flattest over the sample hill', () => {
           }
         }
       }
+      expect(lowest).toBeGreaterThan(0);
       expect(checked).toBeGreaterThan(1000);
     }
   });
