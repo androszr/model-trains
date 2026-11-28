@@ -5,10 +5,12 @@ import { hillClearance, hillHeightAt } from '../track/hill';
 import type { Hill } from '../track/types';
 import {
   closeLimits,
+  closestZoom,
   computeViewport,
   farPlane,
   fitDistance,
   liftOffset,
+  MAX_CLOSEST_ZOOM,
   MAX_POLAR_ANGLE,
   nearPlane,
   NEAR_REACH_BUDGET,
@@ -296,4 +298,33 @@ describe('the camera at its closest and flattest over the sample hill', () => {
       expect(checked).toBeGreaterThan(1000);
     }
   }, 30_000);
+});
+
+describe('closestZoom', () => {
+  const small = Math.hypot(24, 14) / 2;
+  const grown = Math.hypot(40, 24) / 2;
+
+  it('is unchanged for the original 24 × 14 board', () => {
+    expect(closestZoom(small)).toBeCloseTo(small * 0.25, 12);
+    expect(MAX_CLOSEST_ZOOM).toBeCloseTo(small * 0.25, 12);
+  });
+
+  it('lets a grown board zoom in as close as the original did', () => {
+    expect(closestZoom(grown, fitDistance(40, 24, 45, 16 / 9) * 2.2)).toBeCloseTo(MAX_CLOSEST_ZOOM, 12);
+  });
+
+  it('is at least 0.6 for a tiny board', () => {
+    expect(closestZoom(0.1)).toBe(0.6);
+  });
+
+  it('keeps the depth step at full zoom-out under the thinnest layer gap on every screen', () => {
+    for (const aspect of [390 / 844, 0.3, 1, 16 / 9, 3]) {
+      const maxDistance = fitDistance(40, 24, 45, aspect) * 1.1 * 2;
+      const zoom = closestZoom(grown, maxDistance);
+      expect(maxDistance ** 2 / (nearPlane(zoom) * 2 ** 24), `aspect ${aspect}`).toBeLessThan(0.01);
+      // With the sample's hill the near clip is pulled in, but never past that bound either.
+      const limits = closeLimits(zoom, hillClearance(sampleLayout), 45, aspect, maxDistance);
+      expect(maxDistance ** 2 / (limits.near * 2 ** 24), `aspect ${aspect} with hill`).toBeLessThan(0.01);
+    }
+  });
 });

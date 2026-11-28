@@ -9,7 +9,7 @@ import { createLights } from './render/lights';
 import { findLocomotive, LOCOMOTIVE_LENGTH, LOCOMOTIVE_WHEEL_RADIUS, placeLocomotive, placeRods } from './render/locomotive';
 import { PALETTE } from './render/palette';
 import { RAIL_TOP } from './render/track';
-import { closeLimits, computeViewport, farPlane, fitDistance, liftOffset, MAX_POLAR_ANGLE, panLimit, polarLimit } from './render/viewport';
+import { closeLimits, closestZoom, computeViewport, farPlane, fitDistance, liftOffset, MAX_POLAR_ANGLE, panLimit, polarLimit } from './render/viewport';
 import { buildCoaches } from './render/coaches';
 import { buildWagons, placeWagons, WAGON_WHEEL_RADIUS } from './render/wagons';
 import { spinWheels } from './render/wheels';
@@ -100,7 +100,7 @@ export function startApp(
     controls.maxDistance = fit * 2;
     // Never closer than the floor, so `polarLimit` can always hold the height,
     // and the floor high enough that the near clip never cuts into the hill.
-    const close = closeLimits(Math.max(0.6, boardRadius * 0.25), hillTop, FOV_DEGREES, view.aspect, controls.maxDistance);
+    const close = closeLimits(closestZoom(boardRadius, controls.maxDistance), hillTop, FOV_DEGREES, view.aspect, controls.maxDistance);
     controls.minDistance = close.minDistance;
     clearance = close.clearance;
     camera.aspect = view.aspect;
