@@ -459,6 +459,20 @@ describe('turnouts', () => {
     );
   });
 
+  it('refuses a siding whose two turnouts face the same way, once', () => {
+    // The south turnout turned round: toe N like the north one, branch still W into the siding.
+    const issues = validateLayout(passing(swap('pl-t-s', { kind: 'turnout-right', rotation: 1 })));
+    const sidings = issues.filter((i) => i.code === 'siding');
+    expect(sidings).toHaveLength(1);
+    expect(sidings[0]?.message).toContain('would come back the way it came');
+  });
+
+  it('accepts the sample passing loop and a passing loop entered from either end', () => {
+    expect(validateLayout(sampleLayout).filter((i) => i.code === 'siding')).toEqual([]);
+    const mirrored = passing((pieces) => [...pieces].reverse());
+    expect(validateLayout(mirrored)).toEqual([]);
+  });
+
   it('refuses a second turnout hidden inside a branch', () => {
     const issues = validateLayout(passing(swap('pl-p-3', { kind: 'turnout-left', rotation: 1 })));
     expect(issues).toContainEqual(expect.objectContaining({ code: 'siding', id: 'pl-t-n' }));

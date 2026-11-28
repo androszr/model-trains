@@ -89,7 +89,9 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `connectivity.ts` also has `traceSiding` (a turnout's branch walked to where
   it ends: `rejoins`, `main-port`, `self`, `loose`, `repeat`). `validate.ts`
   adds three issue codes for layouts holding a turnout — `main-route`,
-  `siding`, `stray-piece`; the one-main-loop rule applies only to such layouts
+  `siding` (also raised when a siding's two turnouts face the same way round
+  the main line, which would send a train back the way it came),
+  `stray-piece`; the one-main-loop rule applies only to such layouts
   (a turnout-free layout of two loops is still accepted).
   `hill.ts` holds the tunnel's span ordering (`orderedTunnelSpan`,
   `tunnelAxis`), the hill's height profile (`hillBounds`, `hillHeightAt`)

@@ -187,6 +187,19 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
     }
 
     const covered = new Set<string>(mainLoop === undefined ? [] : (loops[mainLoop] ?? []));
+    // Whether the main line's travel order meets each of its turnouts toe first.
+    // A siding between two turnouts met the same way round would turn a train back the way it came.
+    const toeFirst = new Map<string, boolean>();
+    const mainIds = mainLoop === undefined ? [] : (loops[mainLoop] ?? []);
+    mainIds.forEach((id, index) => {
+      const here = placed.find((p) => p.id === id);
+      const before = placed.find((p) => p.id === mainIds[(index - 1 + mainIds.length) % mainIds.length]);
+      if (!here || !before || !isTurnout(here.kind)) return;
+      const [toe] = portsOf(here);
+      const step = headingStep(toe);
+      toeFirst.set(id, here.col + step.dcol === before.col && here.row + step.drow === before.row);
+    });
+    const reversing = new Set<string>();
     for (const turnout of turnouts) {
       const siding = traceSiding(layout, turnout.id);
       if (mainLoop !== undefined && onLoop.get(turnout.id) === mainLoop) siding.pieceIds.forEach((id) => covered.add(id));
@@ -207,6 +220,19 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
           code: 'siding',
           id: turnout.id,
           message: `${where} has a branch that ends at turnout "${other.id}", which is not on the main line.`,
+        });
+      } else if (
+        siding.end === 'rejoins' &&
+        other &&
+        toeFirst.has(turnout.id) &&
+        toeFirst.get(turnout.id) === toeFirst.get(other.id) &&
+        !reversing.has(other.id)
+      ) {
+        reversing.add(turnout.id);
+        issues.push({
+          code: 'siding',
+          id: turnout.id,
+          message: `${where} and turnout "${other.id}" face the same way round the main line, so a train taking the branch between them would come back the way it came.`,
         });
       }
     }
