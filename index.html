@@ -55,7 +55,8 @@
         user-select: none;
         -webkit-user-select: none;
       }
-      .throttle-buttons {
+      .throttle-buttons,
+      .train-buttons {
         display: flex;
         flex-wrap: wrap;
         justify-content: center;
@@ -72,6 +73,13 @@
         border-radius: 0.5rem;
         touch-action: manipulation;
         cursor: pointer;
+      }
+      #throttle button[aria-pressed='true'] {
+        background: Highlight;
+        color: HighlightText;
+        /* Not colour alone: forced-colors Highlight can match the border. */
+        font-weight: 600;
+        box-shadow: inset 0 -3px 0 currentColor;
       }
       #throttle button:focus-visible {
         outline: 2px solid Highlight;
@@ -138,6 +146,8 @@
         background: Highlight;
         color: HighlightText;
         border-color: Highlight;
+        font-weight: 600;
+        box-shadow: inset 0 -3px 0 currentColor;
       }
       #time-of-day {
         min-width: 4.5rem;
@@ -155,6 +165,10 @@
         <button type="button" data-action="stop">Stop</button>
         <button type="button" data-action="notch-up">Faster</button>
         <button type="button" data-sound="whistle">Whistle</button>
+      </div>
+      <div id="train" class="train-buttons" role="group" aria-label="Train">
+        <button type="button" data-train="freight" aria-pressed="true">Freight</button>
+        <button type="button" data-train="passenger" aria-pressed="false">Passenger</button>
       </div>
     </div>
     <div id="view" role="group" aria-label="View">

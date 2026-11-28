@@ -133,7 +133,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `cameraKeys.ts` (the camera's key map and held-key maths, pure; imports only the type `KeyLike` and `isTypingTarget` from `src/drive/keys.ts`),
   `locomotive.ts`, the engine, its two quartered side rods (`placeRods`,
   pinned where the wheel marks are) and its placement on a pose; `wagons.ts`, wagon
-  meshes, placed each frame; `wheels.ts` (`addWheelMark`, `spinWheels`: the
+  meshes, placed each frame; `coaches.ts`, passenger coaches on the wagons' underframe (`placeWagons`/`spinWheels` place them); `wheels.ts` (`addWheelMark`, `spinWheels`: the
   one place that knows the wheel spin sign); `road.ts` draws the
   road under the ballast, `sweep.ts` holds the profile sweep the road, track
   and tunnel lining share; `hill.ts` draws the mound, the two stone portals
@@ -173,6 +173,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `keys.ts` key → action, `controls.ts` the one DOM adapter); imports nothing
   from `src/render/` or `three`; `src/app.ts` joins `throttle.speed` to the
   locomotive once per frame (plan `plans/2026-11-15-locomotive-throttle.md`).
+  `train.ts` (`TrainKind`, `asTrainKind`: freight or passenger, unknown reads as freight); `controls.ts` also holds `attachTrainControls`, the Freight/Passenger buttons.
   `load.ts` (plan `plans/2026-11-15-braking-gradient-and-weight.md`):
   `trainMass`, `loadedConfig(config, load)` returns a `ThrottleConfig` whose
   rates account for wagon count and gradient; `travelGradient` signs the slope
@@ -181,7 +182,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   Per frame, `startApp` runs: `Timer` `dt` → `stepThrottle` →
   `advanceDistance(distance, throttle.speed, dt, …)` → `signedStep` → wheel
   angles and `stepSlack(slack, step, dt)` → `stepSoundCues` → `player.play` → place engine, `stepSmoke` → `placeSmoke`, place wagons, spin
-  their wheels → paint the readout → `controls.update()` → render. The orbit controls'
+  their wheels (only the chosen consist, wagons or coaches, is placed and spun) → paint the readout → `controls.update()` → render. The orbit controls'
   own keyboard handling is never enabled; the camera keys are `cameraKeys.ts`,
   applied by `src/app.ts` by writing target and position, the throttle keys
   `src/drive/keys.ts`, and the two key sets are disjoint by test.

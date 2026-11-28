@@ -1,6 +1,6 @@
 import { Color, PCFShadowMap, PerspectiveCamera, Scene, Timer, Vector3, WebGLRenderer } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { attachThrottleControls } from './drive/controls';
+import { attachThrottleControls, attachTrainControls } from './drive/controls';
 import {
   anyCameraKeyHeld,
   applyCameraKeyStep,
@@ -17,6 +17,7 @@ import { createSoundCues, stepSoundCues } from './sound/cues';
 import { attachSoundControls } from './sound/controls';
 import { createSoundPlayer } from './sound/player';
 import { loadedConfig, type TrainLoad, travelGradient } from './drive/load';
+import { DEFAULT_TRAIN_KIND, type TrainKind } from './drive/train';
 import { applyAction, createThrottle, DEFAULT_THROTTLE_CONFIG, stepThrottle, throttleEffort, throttlePhase } from './drive/throttle';
 import { findCrossings, placeCrossing } from './render/crossing';
 import {
@@ -54,6 +55,7 @@ import { buildSmoke, placeSmoke } from './render/smoke';
 import { buildPeople } from './render/people';
 import { RAIL_TOP } from './render/track';
 import { closeLimits, closestZoom, computeViewport, farPlane, fitDistance, liftOffset, MAX_POLAR_ANGLE, panLimit, polarLimit } from './render/viewport';
+import { buildCoaches } from './render/coaches';
 import { buildWagons, placeWagons, WAGON_WHEEL_RADIUS } from './render/wagons';
 import { spinWheels } from './render/wheels';
 import { buildWorld } from './render/world';
@@ -104,6 +106,7 @@ export function startApp(
     runDay?: HTMLElement | null;
     followTrain?: HTMLElement | null;
     mute?: HTMLElement | null;
+    train?: HTMLElement | null;
   } = { throttle: null, readout: null },
 ): () => void {
   const renderer = new WebGLRenderer({ canvas, antialias: true });
@@ -121,7 +124,15 @@ export function startApp(
   const wagons = buildWagons();
   // The chimney's puffs live in the same frame, so they stay where they were born.
   const smoke = buildSmoke();
-  if (path && locomotive) world.add(wagons, smoke);
+  const coaches = buildCoaches();
+  if (path && locomotive) world.add(wagons, coaches, smoke);
+  let trainKind: TrainKind = DEFAULT_TRAIN_KIND;
+  const consistFor = (kind: TrainKind) => (kind === 'passenger' ? coaches : wagons);
+  const showConsist = (kind: TrainKind): void => {
+    wagons.visible = kind === 'freight';
+    coaches.visible = kind === 'passenger';
+  };
+  showConsist(trainKind);
   // Every glow part, found once: the running day relights them every frame without searching the scene.
   const glow = collectGlow(world);
   // Each level crossing keeps its own barrier state; one the loop does not reach is left alone.
@@ -353,6 +364,14 @@ export function startApp(
     onVisible: () => player.resume(),
   });
   soundUi.render(muted);
+  // Only the chosen consist is placed and spun; a switch keeps distance,
+  // speed, wheel angles and slack, so it is seamless.
+  const trainUi = attachTrainControls(ui.train ?? null, (kind) => {
+    trainKind = kind;
+    showConsist(kind);
+    trainUi.render(kind);
+  });
+  trainUi.render(trainKind);
 
   // Each frame steps the throttle, moves the engine by its speed, turns every
   // wheel by the distance it rolled (and moves the engine's side rods on its
@@ -430,9 +449,10 @@ export function startApp(
       // The engine is placed by its centre; the first coupling hangs off its
       // rear buffer. `wagonPoses` wraps the distance round the loop itself.
       const locoRearDistance = distance - LOCOMOTIVE_LENGTH / 2;
-      placeWagons(wagons, wagonPoses(path, locoRearDistance, WAGON_COUNT, slack.extraGaps), RAIL_TOP);
-      wagons.children.forEach((wagon, k) => spinWheels(wagon, wagonWheelAngles[k] ?? 0));
-      setTrainLamps(locomotive, wagons, throttle.direction);
+      const consist = consistFor(trainKind);
+      placeWagons(consist, wagonPoses(path, locoRearDistance, WAGON_COUNT, slack.extraGaps), RAIL_TOP);
+      consist.children.forEach((wagon, k) => spinWheels(wagon, wagonWheelAngles[k] ?? 0));
+      setTrainLamps(locomotive, consist, throttle.direction);
     }
     people.place(timer.getElapsed());
     throttleUi.render(throttle);
@@ -532,6 +552,7 @@ export function startApp(
     throttleUi.dispose();
     soundUi.dispose();
     player.dispose();
+    trainUi.dispose();
     timer.dispose();
     controls.dispose();
     renderer.dispose();

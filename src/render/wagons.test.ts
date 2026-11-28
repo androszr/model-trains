@@ -2,7 +2,8 @@ import { Box3, Mesh, MeshStandardMaterial, type Object3D, Vector3 } from 'three'
 import { describe, expect, it } from 'vitest';
 import { type PathSampler, wagonPoses } from '../track/wagons';
 import { PALETTE } from './palette';
-import { buildWagons, placeWagons } from './wagons';
+import { Group } from 'three';
+import { addUnderframe, buildWagons, placeWagons } from './wagons';
 
 const railTop = 0.075;
 
@@ -118,5 +119,31 @@ describe('placeWagons', () => {
     const group = buildWagons();
     placeWagons(group, wagonPoses(lineSampler(10), 5).slice(0, 2), railTop);
     expect(group.children.map((c) => c.visible)).toEqual([true, true, false]);
+  });
+});
+
+describe('addUnderframe', () => {
+  it('adds one chassis and four marked wheels', () => {
+    const wagon = buildWagons(1).children[0];
+    if (!wagon) throw new Error('no wagon');
+    const parts = (wagon.children.find((c) => c.name === 'chassis') as Mesh);
+    const wheel = wagon.children.find((c) => c.name === 'wheel-front-left') as Mesh;
+    const vehicle = new Group();
+    addUnderframe(vehicle, {
+      iron: parts.material as MeshStandardMaterial,
+      mark: parts.material as MeshStandardMaterial,
+      chassis: parts.geometry as never,
+      wheel: wheel.geometry as never,
+    });
+    expect(vehicle.children.map((c) => c.name).sort()).toEqual([
+      'chassis',
+      'wheel-front-left',
+      'wheel-front-right',
+      'wheel-rear-left',
+      'wheel-rear-right',
+    ]);
+    for (const w of vehicle.children.filter((c) => c.name.startsWith('wheel-'))) {
+      expect(w.children.some((c) => c.name === 'mark')).toBe(true);
+    }
   });
 });

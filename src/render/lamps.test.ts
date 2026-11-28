@@ -1,6 +1,7 @@
 import { AdditiveBlending, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, type Object3D, SpotLight, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { buildLamp, HEADLAMP_INTENSITY, lampRoles, setLampRole, setTrainLamps } from './lamps';
+import { buildCoaches } from './coaches';
 import { buildLocomotive } from './locomotive';
 import { PALETTE } from './palette';
 import { buildWagons } from './wagons';
@@ -163,6 +164,16 @@ describe('setTrainLamps', () => {
     setTrainLamps(loco, wagons, 'reverse');
     expect(roleOf(loco, 'lamp-nose')).toBe('tail');
     expect(roleOf(part(wagons, 'wagon-2'), 'lamp-tail')).toBe('head');
+  });
+
+  it('lights the last coach of a passenger train, and leads with it in reverse', () => {
+    const loco = buildLocomotive();
+    const coaches = buildCoaches(3);
+    setTrainLamps(loco, coaches, 'forward');
+    expect(roleOf(part(coaches, 'coach-3'), 'lamp-tail')).toBe('tail');
+    expect(roleOf(part(coaches, 'coach-1'), 'lamp-tail')).toBe('off');
+    setTrainLamps(loco, coaches, 'reverse');
+    expect(roleOf(part(coaches, 'coach-3'), 'lamp-tail')).toBe('head');
   });
 
   it('gives a lone engine its role in reverse', () => {
