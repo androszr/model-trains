@@ -37,7 +37,7 @@ them hardcodes one. `pnpm test` is `vitest run` (Node environment, files
 
 ## Reviewers
 
-One row per domain reviewer. `/ship` Phase 6.8 greps the changed-file list
+One row per domain reviewer. `/buildidea` Phase 6.8 greps the changed-file list
 against each regex and spawns every reviewer that matches; `/review --deep`
 hands the diff to the first one. The regex is a floor — a reviewer is also
 spawned on judgment when the diff touches its domain through other files.
@@ -77,7 +77,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `motion.ts` (`advanceDistance`, `LOCOMOTIVE_SPEED`, `MAX_STEP_SECONDS`,
   `signedStep`),
   `wagons.ts` (wagon placement over the track-path sampler, pure; optional
-  per-coupling `extraGaps`; `WAGON_COUNT` opens the game, `MAX_WAGON_COUNT` caps the row),
+  per-coupling `extraGaps` and per-vehicle `sizes` (`VehicleSize`; coaches are `COACH_SIZE`, 0.8 long on a 0.56 bogie span; a missing entry is a wagon); `WAGON_COUNT` opens the game, `MAX_WAGON_COUNT` caps the row),
   `wheels.ts` (`advanceWheelAngle`: rolling without slipping, wrapped to a
   turn; `crankOffset`: where a pin on a wheel sits for a given roll and
   quartering phase), `slack.ts` (`stepSlack`: per-coupling extra gap from the signed step
@@ -110,7 +110,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `tunnelAxis`), the hill's height profile (`hillBounds`, `hillHeightAt`)
   and the camera's `hillClearance`; `geometry.ts` places the tunnel mouths
   (`portalPlacements`) and the lining's walls (`tunnelLiningLines`).
-- `src/layouts/` — data: `sample.ts`, the 24 × 14 board with a 64-piece bent
+- `src/layouts/` — data: `sample.ts`, the 40 × 24 board (`BOARD` in `src/layouts/sample.ts`; the 24 × 14 layout sits on it at `LAYOUT_OFFSET`) with a 64-piece bent
   loop and a 17-piece N–S road (plan `plans/2026-11-15-expand-map-bent-loop.md`) plus a six-piece
   passing loop in column 21 beside the east run, whose end straights are the
   turnouts `t-east-n` and `t-east-s` — 70 pieces in all (plan
@@ -133,7 +133,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `cameraKeys.ts` (the camera's key map and held-key maths, pure; imports only the type `KeyLike` and `isTypingTarget` from `src/drive/keys.ts`),
   `locomotive.ts`, the engine, its two quartered side rods (`placeRods`,
   pinned where the wheel marks are) and its placement on a pose; `wagons.ts`, wagon
-  meshes, placed each frame; `coaches.ts`, passenger coaches on the wagons' underframe (`placeWagons`/`spinWheels` place them); `wheels.ts` (`addWheelMark`, `spinWheels`: the
+  meshes, placed each frame; `coaches.ts`, passenger coaches on the wagons' underframe, longer than a wagon and sized from `COACH_LENGTH` (`placeWagons`/`spinWheels` place them); `wheels.ts` (`addWheelMark`, `spinWheels`: the
   one place that knows the wheel spin sign); `road.ts` draws the
   road under the ballast, `sweep.ts` holds the profile sweep the road, track
   and tunnel lining share; `hill.ts` draws the mound, the two stone portals
@@ -345,7 +345,7 @@ coding.
    variation comes from a hash of an id. *(bug auditor)*
 10. **Never commit or push** unless explicitly asked.
 
-The pack's preflight profile (`.claude/skills/ship/PREFLIGHT-web.md`) and the
+The pack's preflight profile (`.claude/skills/buildidea/PREFLIGHT-web.md`) and the
 verifier's standing greps are still written for a generic web app with a
 server; conventions 4 and 6 are worded so that those checks come back empty
 here.
@@ -364,7 +364,7 @@ frame. Green proves nothing about these surfaces:
 
 ## Interview branches
 
-`/ship` asks at most three questions from `.claude/skills/ship/templates/questions.md`.
+`/buildidea` asks at most three questions from `.claude/skills/buildidea/templates/questions.md`.
 Branches that the architecture above already settles should be answered from
 this file rather than asked.
 <!-- END DARK ARMY PACK -->
