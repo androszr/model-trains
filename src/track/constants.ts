@@ -53,3 +53,8 @@ export const CROSSING_APPROACH = 7;
 export const CROSSING_CLEARANCE = 0.5;
 /** Distance from the track centreline to a barrier, measured along the road: clears the ballast and sleeper ends. */
 export const BARRIER_SETBACK = 0.45;
+
+/** Distance from a level crossing's centre to a car's stop line, along the road: a hand's width short of the barrier. */
+export const STOP_LINE_SETBACK = BARRIER_SETBACK + 0.15;
+/** How far a car keeps left of the road's centre line, measured across the road (left-hand traffic). */
+export const LANE_OFFSET = ROAD_WIDTH / 4;

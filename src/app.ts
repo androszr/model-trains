@@ -22,7 +22,8 @@ import { DEFAULT_TIMETABLE_CONFIG, createTimetable, stepTimetable } from './driv
 import { attachTimetablePanel, NO_TIMETABLE_ELEMENTS, type TimetableElements } from './drive/timetablePanel';
 import { DEFAULT_TRAIN_KIND, type TrainKind } from './drive/train';
 import { applyAction, createThrottle, DEFAULT_THROTTLE_CONFIG, stepThrottle, throttleEffort, throttlePhase } from './drive/throttle';
-import { findCrossings, placeCrossing } from './render/crossing';
+import { buildCars, placeCars } from './render/cars';
+import { DECK_TOP, findCrossings, placeCrossing } from './render/crossing';
 import {
   applyDaylight,
   collectGlow,
@@ -57,6 +58,7 @@ import { PALETTE } from './render/palette';
 import { buildSmoke, placeSmoke } from './render/smoke';
 import { buildPeople } from './render/people';
 import { buildWaiting } from './render/waiting';
+import { ROAD_TOP } from './render/road';
 import { RAIL_TOP } from './render/track';
 import { closeLimits, closestZoom, computeViewport, farPlane, fitDistance, liftOffset, MAX_POLAR_ANGLE, panLimit, polarLimit } from './render/viewport';
 import { buildCoaches } from './render/coaches';
@@ -69,6 +71,8 @@ import { stationSpan, stationsOf, trainAtPlatform } from './track/stations';
 import { hillClearance } from './track/hill';
 import { advanceDistance, signedStep } from './track/motion';
 import { buildLoopPath } from './track/path';
+import { carPoses, type CarsState, createCars, crossingStops, stepCars, stopLines } from './track/cars';
+import { buildRoadPath } from './track/roadPath';
 import { createSlack, SLACK_MAX, stepSlack, wagonSteps } from './track/slack';
 import { createSmoke, stepSmoke } from './track/smoke';
 import type { Layout } from './track/types';
@@ -151,6 +155,18 @@ export function startApp(
     const span = info ? crossingSpan(layout, info) : undefined;
     return span ? [{ group, span, state: createCrossingState() }] : [];
   });
+  // The cars drive the road and stop at each crossing's stop line while its barriers are down;
+  // they run whether or not the layout has a loop. A crossing the road does not reach holds nobody.
+  const roadPath = buildRoadPath(layout);
+  const carsGroup = buildCars();
+  if (roadPath) world.add(carsGroup);
+  const crossingsOnRoad = crossings.flatMap((entry) => {
+    const info = crossingInfo.find((c) => c.id === entry.group.name);
+    const stop = roadPath && info ? stopLines(roadPath, info.roadPieceId) : undefined;
+    return stop ? [{ crossing: entry, stop }] : [];
+  });
+  const decks = crossingsOnRoad.map((c) => ({ centre: (c.stop.forward + c.stop.reverse) / 2, top: DECK_TOP }));
+  let cars: CarsState = roadPath ? createCars(roadPath.length) : [];
   // The people at the stations share the world's board space; they are posed each frame from the page's age.
   const people = buildPeople(layout);
   world.add(people.group);
@@ -501,6 +517,12 @@ export function startApp(
         shownWaiting = timetable.waiting;
         waitingFigures.setCount(shownWaiting);
       }
+    }
+    // After this frame's barriers are stepped, so the cars see what the lamps show.
+    if (roadPath) {
+      const stops = crossingStops(crossingsOnRoad.map((c) => ({ at: c.stop.forward, crossing: c.crossing })));
+      cars = stepCars(cars, dt, stops, roadPath.length);
+      placeCars(carsGroup, carPoses(roadPath, cars), ROAD_TOP, decks);
     }
     people.place(timer.getElapsed());
     waitingFigures.place(timer.getElapsed());
