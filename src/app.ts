@@ -72,7 +72,16 @@ import { buildLoopPath } from './track/path';
 import { createSlack, SLACK_MAX, stepSlack, wagonSteps } from './track/slack';
 import { createSmoke, stepSmoke } from './track/smoke';
 import type { Layout } from './track/types';
-import { COUPLING_GAP, MAX_WAGON_COUNT, WAGON_COUNT, WAGON_LENGTH, wagonPoses } from './track/wagons';
+import {
+  COACH_LENGTH,
+  COACH_SIZE,
+  COUPLING_GAP,
+  MAX_WAGON_COUNT,
+  WAGON_COUNT,
+  WAGON_LENGTH,
+  type VehicleSize,
+  wagonPoses,
+} from './track/wagons';
 import { advanceWheelAngle } from './track/wheels';
 
 const FOV_DEGREES = 45;
@@ -137,6 +146,10 @@ export function startApp(
   if (path && locomotive) world.add(wagons, coaches, smoke);
   let trainKind: TrainKind = DEFAULT_TRAIN_KIND;
   const consistFor = (kind: TrainKind) => (kind === 'passenger' ? coaches : wagons);
+  // Coaches are longer than wagons; `sizesFor` and `consistFor` are keyed on the same kind.
+  const COACH_SIZES: readonly VehicleSize[] = new Array<VehicleSize>(MAX_WAGON_COUNT).fill(COACH_SIZE);
+  const sizesFor = (kind: TrainKind): readonly VehicleSize[] => (kind === 'passenger' ? COACH_SIZES : []);
+  const lengthFor = (kind: TrainKind): number => (kind === 'passenger' ? COACH_LENGTH : WAGON_LENGTH);
   const showConsist = (kind: TrainKind): void => {
     wagons.visible = kind === 'freight';
     coaches.visible = kind === 'passenger';
@@ -458,7 +471,7 @@ export function startApp(
       slack = nextSlack;
       // Barriers follow the train's whole length and its direction of travel (not the signed
       // step, which is 0 while stopped: a train standing on the crossing keeps the arms down).
-      const extent = trainExtent(distance, LOCOMOTIVE_LENGTH, wagonCount, WAGON_LENGTH, COUPLING_GAP, slack.extraGaps);
+      const extent = trainExtent(distance, LOCOMOTIVE_LENGTH, wagonCount, lengthFor(trainKind), COUPLING_GAP, slack.extraGaps);
       const heading = throttle.direction === 'forward' ? 1 : -1;
       for (const crossing of crossings) {
         crossing.state = stepCrossing(crossing.state, barriersWanted(crossing.span, extent, heading, path.length), dt);
@@ -481,7 +494,7 @@ export function startApp(
       // rear buffer. `wagonPoses` wraps the distance round the loop itself.
       const locoRearDistance = distance - LOCOMOTIVE_LENGTH / 2;
       const consist = consistFor(trainKind);
-      placeWagons(consist, wagonPoses(path, locoRearDistance, wagonCount, slack.extraGaps), RAIL_TOP);
+      placeWagons(consist, wagonPoses(path, locoRearDistance, wagonCount, slack.extraGaps, sizesFor(trainKind)), RAIL_TOP);
       consist.children.forEach((wagon, k) => spinWheels(wagon, wagonWheelAngles[k] ?? 0));
       setTrainLamps(locomotive, consist, throttle.direction);
       // `extent` is both ends of the train, from the same gap sum the wagons are placed by.

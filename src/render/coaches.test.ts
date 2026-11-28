@@ -1,11 +1,22 @@
-import { Box3, Mesh, MeshStandardMaterial, type Object3D } from 'three';
+import { Box3, Mesh, MeshStandardMaterial, type Object3D, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { type PathSampler, WAGON_LENGTH, WAGON_WIDTH, wagonPoses } from '../track/wagons';
+import {
+  COACH_BOGIE_SPAN,
+  COACH_LENGTH,
+  COACH_SIZE,
+  COUPLING_GAP,
+  type PathSampler,
+  WAGON_COUNT,
+  WAGON_LENGTH,
+  WAGON_WIDTH,
+  wagonPoses,
+} from '../track/wagons';
 import { buildCoaches } from './coaches';
 import { PALETTE } from './palette';
 import { buildWagons, placeWagons } from './wagons';
 
 const railTop = 0.075;
+const COACH_SIZES = new Array(WAGON_COUNT).fill(COACH_SIZE);
 
 function lineSampler(length: number): PathSampler {
   return { length, poseAt: (d) => ({ point: { x: d, z: 0 }, tangent: { x: 1, z: 0 } }) };
@@ -50,7 +61,7 @@ function one(root: Object3D, name: string): Mesh {
 
 function placed() {
   const group = buildCoaches();
-  placeWagons(group, wagonPoses(lineSampler(10), 5), railTop);
+  placeWagons(group, wagonPoses(lineSampler(10), 5, WAGON_COUNT, [], COACH_SIZES), railTop);
   group.updateMatrixWorld(true);
   return group;
 }
@@ -114,14 +125,14 @@ describe('buildCoaches', () => {
     expect(roof.max.y).toBeCloseTo(ownBox(coach).max.y, 9);
   });
 
-  it('has four windows on each side, standing proud of the wall', () => {
+  it('has six windows on each side, standing proud of the wall', () => {
     const coach = at(placed().children, 0);
     const left = new Box3().setFromObject(one(coach, 'wall-left'));
     const right = new Box3().setFromObject(one(coach, 'wall-right'));
     const lw = named(coach, 'window-left-');
     const rw = named(coach, 'window-right-');
-    expect(lw).toHaveLength(4);
-    expect(rw).toHaveLength(4);
+    expect(lw).toHaveLength(6);
+    expect(rw).toHaveLength(6);
     // The coach is placed facing +x along the line, so left is -z.
     for (const w of lw) expect(new Box3().setFromObject(w).min.z).toBeLessThan(left.min.z);
     for (const w of rw) expect(new Box3().setFromObject(w).max.z).toBeGreaterThan(right.max.z);
@@ -144,7 +155,7 @@ describe('buildCoaches', () => {
     const boxes = [...named(coach, 'window-left-'), ...named(coach, 'door-left-')]
       .map((m) => new Box3().setFromObject(m))
       .sort((a, b) => a.min.x - b.min.x);
-    expect(boxes).toHaveLength(6);
+    expect(boxes).toHaveLength(8);
     const gaps: number[] = [];
     for (let i = 1; i < boxes.length; i += 1) gaps.push(at(boxes, i).min.x - at(boxes, i - 1).max.x);
     for (const gap of gaps) {
@@ -153,24 +164,37 @@ describe('buildCoaches', () => {
     }
   });
 
-  it('keeps each coach inside the wagon footprint', () => {
+  it('is longer than a wagon and no longer than the coach length', () => {
     const coach = at(placed().children, 0);
-    const size = ownBox(coach).getSize(new Box3().max);
-    expect(size.x).toBeLessThanOrEqual(WAGON_LENGTH + 1e-9);
+    const size = ownBox(coach).getSize(new Vector3());
+    expect(size.x).toBeGreaterThan(WAGON_LENGTH);
+    expect(size.x).toBeLessThanOrEqual(COACH_LENGTH + 1e-6);
     expect(size.z).toBeLessThanOrEqual(WAGON_WIDTH + 0.02 + 1e-9);
   });
 
-  it('places each coach exactly where the matching wagon goes (success criterion)', () => {
-    const poses = wagonPoses(lineSampler(10), 5, 3, [0.01, 0.02, 0]);
+  it('sets its wheels at the coach bogie span, resting at rail height', () => {
+    for (const coach of placed().children) {
+      for (const wheel of named(coach, 'wheel-')) {
+        const front = wheel.name.startsWith('wheel-front');
+        expect(wheel.position.x).toBeCloseTo((front ? 1 : -1) * COACH_BOGIE_SPAN / 2, 9);
+        expect(new Box3().setFromObject(wheel).min.y).toBeCloseTo(railTop, 9);
+      }
+    }
+  });
+
+  it('places coaches from the same engine position, the first where the first wagon was, none overlapping (success criterion)', () => {
     const coaches = buildCoaches();
     const wagons = buildWagons();
-    placeWagons(coaches, poses, railTop);
-    placeWagons(wagons, poses, railTop);
+    placeWagons(coaches, wagonPoses(lineSampler(10), 5, WAGON_COUNT, [], COACH_SIZES), railTop);
+    placeWagons(wagons, wagonPoses(lineSampler(10), 5), railTop);
+    coaches.updateMatrixWorld(true);
     expect(coaches.children).toHaveLength(wagons.children.length);
-    coaches.children.forEach((coach, i) => {
-      const wagon = at(wagons.children, i);
-      expect(coach.position.toArray()).toEqual(wagon.position.toArray());
-      expect(coach.rotation.y).toBe(wagon.rotation.y);
-    });
+    const coachFront = at(coaches.children, 0).position.x + COACH_LENGTH / 2;
+    const wagonFront = at(wagons.children, 0).position.x + WAGON_LENGTH / 2;
+    expect(coachFront).toBeCloseTo(wagonFront, 9);
+    const boxes = coaches.children.map((c) => ownBox(c));
+    for (let i = 1; i < boxes.length; i += 1) {
+      expect(at(boxes, i - 1).min.x - at(boxes, i).max.x).toBeGreaterThanOrEqual(COUPLING_GAP - 0.001);
+    }
   });
 });

@@ -28,6 +28,25 @@ export const COUPLING_GAP = 0.08;
 /** Front-to-front spacing of consecutive wagons. */
 export const WAGON_PITCH = WAGON_LENGTH + COUPLING_GAP;
 
+/** One vehicle's buffer-to-buffer length and the distance between its two bogie points. */
+export interface VehicleSize {
+  readonly length: number;
+  readonly bogieSpan: number;
+}
+/** The goods wagon's size; a missing entry in `wagonPoses`' `sizes` means this. */
+export const WAGON_SIZE: VehicleSize = { length: WAGON_LENGTH, bogieSpan: BOGIE_SPAN };
+/**
+ * A passenger coach, buffer to buffer: 1.6 wagons. Working, on the layout's one
+ * curve radius r = 0.5 with half-span 0.28 and body half-width 0.13: the
+ * body's outer corner stands at most sqrt(0.4142^2 + 0.4^2) - 0.5 + 0.13 = 0.21
+ * from the centreline, inside the 0.25 the platform and tunnel are built to.
+ */
+export const COACH_LENGTH = 0.8;
+/** A coach's bogie span, 0.7 of its length (a wagon's is 0.68); the end overhang is 0.12. */
+export const COACH_BOGIE_SPAN = 0.56;
+/** The coach's size, for `wagonPoses`' `sizes`. */
+export const COACH_SIZE: VehicleSize = { length: COACH_LENGTH, bogieSpan: COACH_BOGIE_SPAN };
+
 /** Wraps any distance, negative or past the end, into `[0, length)`. */
 export function wrapDistance(distance: number, length: number): number {
   return ((distance % length) + length) % length;
@@ -50,7 +69,9 @@ export interface WagonPose {
  * The poses of `count` wagons trailing a locomotive whose rear buffer is
  * `locoRearDistance` along `path`. Coupling `k` (coupling 0 is engine → first
  * wagon) is `COUPLING_GAP + extraGaps[k]` long, a missing entry counting as 0,
- * so wagon `k`'s front is `locoRearDistance − Σ_{j≤k} gap_j − k · WAGON_LENGTH`.
+ * so vehicle `k`'s front is `locoRearDistance − Σ_{j≤k} gap_j − Σ_{j<k} length_j`,
+ * where vehicle `j`'s length is `sizes[j]?.length`, a missing entry being a wagon
+ * (`WAGON_SIZE`).
  * With no `extraGaps` that is `locoRearDistance − COUPLING_GAP − k · WAGON_PITCH`.
  * A pure function of its inputs: stop, speed changes and reverse need nothing extra.
  */
@@ -59,14 +80,16 @@ export function wagonPoses(
   locoRearDistance: number,
   count = WAGON_COUNT,
   extraGaps: readonly number[] = [],
+  sizes: readonly VehicleSize[] = [],
 ): WagonPose[] {
   const poses: WagonPose[] = [];
-  const overhang = (WAGON_LENGTH - BOGIE_SPAN) / 2;
   let front = locoRearDistance;
   for (let k = 0; k < count; k += 1) {
     front -= COUPLING_GAP + (extraGaps[k] ?? 0);
+    const size = sizes[k] ?? WAGON_SIZE;
+    const overhang = (size.length - size.bogieSpan) / 2;
     const frontAt = front - overhang;
-    const rearAt = frontAt - BOGIE_SPAN;
+    const rearAt = frontAt - size.bogieSpan;
     const frontBogie = path.poseAt(wrapDistance(frontAt, path.length)).point;
     const rearBogie = path.poseAt(wrapDistance(rearAt, path.length)).point;
     poses.push({
@@ -75,7 +98,7 @@ export function wagonPoses(
       frontBogie: { x: frontBogie.x, z: frontBogie.z },
       rearBogie: { x: rearBogie.x, z: rearBogie.z },
     });
-    front -= WAGON_LENGTH;
+    front -= size.length;
   }
   return poses;
 }
