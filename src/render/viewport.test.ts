@@ -255,13 +255,15 @@ describe('the camera at its closest and flattest over the sample hill', () => {
   // in reach near the hill, any compass direction, at the closest zoom and a
   // little further, lying as flat as the limit allows — including a camera a
   // fast zoom left too low, lifted back by `liftOffset`.
-  // An exhaustive sweep: slow under load, so it gets a longer timeout than the 5s default.
+  // An exhaustive sweep of about 1.6 million corners: a per-corner `expect`
+  // made it take over 30 s, so misses are counted and asserted once.
   it('never puts a corner of the near clip below the hill top', () => {
     for (const aspect of [390 / 844, 0.3, 16 / 9, 3]) {
       const limits = closeLimits(Math.max(0.6, radius * 0.25), hillClearance(sampleLayout), 45, aspect, fitDistance(24, 14, 45, aspect) * 2.2);
       const camera = new PerspectiveCamera(45, aspect, limits.near, 100);
       camera.updateProjectionMatrix();
       let checked = 0;
+      const misses: string[] = [];
       for (let tx = 0; tx <= 8; tx += 0.5) {
         for (let tz = 3; tz <= 11; tz += 0.5) {
           if (Math.hypot(tx - centre.x, tz - centre.z) > limit) continue;
@@ -286,8 +288,8 @@ describe('the camera at its closest and flattest over the sample hill', () => {
                 ] as const) {
                   const corner = new Vector3(cx, cy, -1).unproject(camera);
                   // Above the peak, so above the mound wherever the corner is.
-                  expect(corner.y).toBeGreaterThan(hill.height);
-                  expect(corner.y).toBeGreaterThan(hillHeightAt(hill, 'ns', corner.x, corner.z));
+                  const ground = Math.max(hill.height, hillHeightAt(hill, 'ns', corner.x, corner.z));
+                  if (!(corner.y > ground) && misses.length < 5) misses.push(`aspect ${aspect} target (${tx}, ${tz}) d ${d}: corner y ${corner.y} <= ${ground}`);
                   checked += 1;
                 }
               }
@@ -295,9 +297,10 @@ describe('the camera at its closest and flattest over the sample hill', () => {
           }
         }
       }
+      expect(misses).toEqual([]);
       expect(checked).toBeGreaterThan(1000);
     }
-  }, 30_000);
+  });
 });
 
 describe('closestZoom', () => {
