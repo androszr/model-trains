@@ -168,6 +168,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   and
   constructs in plain Node, which is the seam the tests use; only `src/app.ts`
   touches `WebGLRenderer` and `OrbitControls`, and no test imports it.
+  `follow.ts` (follow-the-train target maths and the F key; imports `isTypingTarget` from `src/drive/keys.ts`, pure, as `cameraKeys.ts` does — the only render → drive imports).
 - `src/drive/` — pure driving logic (`throttle.ts` state + `stepThrottle(dt)`,
   `keys.ts` key → action, `controls.ts` the one DOM adapter); imports nothing
   from `src/render/` or `three`; `src/app.ts` joins `throttle.speed` to the
@@ -185,7 +186,9 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   applied by `src/app.ts` by writing target and position, the throttle keys
   `src/drive/keys.ts`, and the two key sets are disjoint by test.
 - `src/render/` and `src/app.ts` may import `src/track/` and `src/layouts/`,
-  and `src/app.ts` imports `src/drive/`; never the reverse (lint gate).
+  and `src/app.ts` imports `src/drive/`; never the reverse (lint gate). The
+  one exception is `src/render/follow.ts`, which imports the pure
+  `isTypingTarget` from `src/drive/keys.ts`.
 
 **Board space.** Origin at the board's north-west corner; `x` grows east with
 `col`, `z` grows south with `row`; north is −z; `CELL_SIZE` is 1. Cell

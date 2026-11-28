@@ -30,6 +30,19 @@ import {
   unlitBrightness,
 } from './render/daylight';
 import { flickerFirebox } from './render/engineGlow';
+import {
+  carryCamera,
+  clampToBoard,
+  engineWorldPoint,
+  followKeyPressed,
+  followReleased,
+  followStarted,
+  gestureEnded,
+  gestureStarted,
+  NO_GESTURE,
+  releaseRadius,
+  rideTarget,
+} from './render/follow';
 import { createLights } from './render/lights';
 import { setTrainLamps } from './render/lamps';
 import { chimneyTop, findLocomotive, LOCOMOTIVE_LENGTH, LOCOMOTIVE_WHEEL_RADIUS, placeLocomotive, placeRods } from './render/locomotive';
@@ -63,6 +76,10 @@ const FRAME_PADDING = 1.1;
  * the pointer; or one finger to slide, two to turn and pinch — the gesture
  * map is `cameraInput.ts`) and in viewport, both handled here. A double-click
  * or the Reset view button glides back to the starting view.
+ * Follow train (button or F) keeps the orbit target on the engine; a pan,
+ * Reset view or a double-click lets go. Only a gesture begun after following
+ * started, or one still held when it started, counts as a pan: the damped
+ * tail of one already let go is ridden out.
  * Both shells also share the throttle panel; they differ only in whether a
  * tap or a click presses its buttons. The orbit controls never listen to the
  * keyboard; the camera keys (`cameraKeys.ts`: + - zoom, Q E turn, I J K L
@@ -79,6 +96,7 @@ export function startApp(
     resetView?: HTMLElement | null;
     timeOfDay?: HTMLElement | null;
     runDay?: HTMLElement | null;
+    followTrain?: HTMLElement | null;
   } = { throttle: null, readout: null },
 ): () => void {
   const renderer = new WebGLRenderer({ canvas, antialias: true });
@@ -175,10 +193,38 @@ export function startApp(
   // Back to the starting view, gliding rather than jumping so the person can
   // see where they were. Any new drag, pinch or wheel cancels the glide.
   let glide: { fromTarget: Vector3; fromOffset: Offset; elapsed: number } | null = null;
+  // Follow train: while on, the target rides the engine; the camera keeps its
+  // offset so turning and zooming still work. Zoom-to-cursor is off (it moves
+  // the target, which would read as a pan) and the target radius is lifted so
+  // the controls do not pull the target off the engine at the loop's corners.
+  let following = false;
+  let followedTarget: Vector3 | null = null;
+  // Where the engine was last followed frame; null on the first, so joining adds no jump.
+  let previousEngine: Vector3 | null = null;
+  // Whether a drag, pinch or wheel is under way, and whether one began (or was
+  // still held) since following started; only then can a target that moved
+  // mean the person took over.
+  let gesture = NO_GESTURE;
+  const setFollowing = (on: boolean): void => {
+    following = on;
+    ui.followTrain?.setAttribute('aria-pressed', on ? 'true' : 'false');
+    if (on) {
+      glide = null;
+      previousEngine = null;
+      gesture = followStarted(gesture);
+      controls.zoomToCursor = false;
+      controls.maxTargetRadius = boardRadius;
+    } else {
+      followedTarget = null;
+      controls.zoomToCursor = true;
+      controls.maxTargetRadius = releaseRadius(controls.maxTargetRadius, panLimit(size.width, size.depth), controls.target.distanceTo(controls.cursor));
+    }
+  };
   const heldKeys = createHeldCameraKeys();
   const resetView = (): void => {
     // A reset stops any held movement, or it would resume when the glide ends.
     releaseAllCameraKeys(heldKeys);
+    setFollowing(false);
     const offset = camera.position.clone().sub(controls.target);
     glide = { fromTarget: controls.target.clone(), fromOffset: { x: offset.x, y: offset.y, z: offset.z }, elapsed: 0 };
   };
@@ -186,6 +232,14 @@ export function startApp(
     glide = null;
   };
   controls.addEventListener('start', cancelGlide);
+  const noteGestureStart = (): void => {
+    gesture = gestureStarted();
+  };
+  const noteGestureEnd = (): void => {
+    gesture = gestureEnded(gesture);
+  };
+  controls.addEventListener('start', noteGestureStart);
+  controls.addEventListener('end', noteGestureEnd);
   canvas.addEventListener('dblclick', resetView);
   // A mouse click must not leave the button focused: Space stops the engine,
   // and with the button focused it would press the button instead. A
@@ -195,6 +249,17 @@ export function startApp(
     if (event.detail > 0 && event.currentTarget instanceof HTMLElement) event.currentTarget.blur();
   };
   ui.resetView?.addEventListener('click', onResetClick);
+  const onFollowClick = (event: MouseEvent): void => {
+    setFollowing(!following);
+    if (event.detail > 0 && event.currentTarget instanceof HTMLElement) event.currentTarget.blur();
+  };
+  ui.followTrain?.addEventListener('click', onFollowClick);
+  const onViewKeyDown = (event: KeyboardEvent): void => {
+    if (!followKeyPressed(event)) return;
+    event.preventDefault();
+    setFollowing(!following);
+  };
+  window.addEventListener('keydown', onViewKeyDown);
 
   // Camera keys: a held key moves the view steadily every frame. A press
   // cancels a glide, like a drag does; 0 is the Reset view button's glide.
@@ -208,6 +273,8 @@ export function startApp(
       return;
     }
     cancelGlide();
+    // A key pan is the person taking the view, the same as a drag; turning and zooming keep following.
+    if (action.startsWith('pan-')) setFollowing(false);
     pressCameraKey(heldKeys, action, event.code);
   };
   // No filters on release: a Shift let go before = must still release zoom-in.
@@ -241,6 +308,8 @@ export function startApp(
     paintTimeOfDay();
     if (event.detail > 0 && event.currentTarget instanceof HTMLElement) event.currentTarget.blur();
   };
+  // A hot reload re-runs this on the same page; the view starts unfollowed.
+  ui.followTrain?.setAttribute('aria-pressed', 'false');
   // The page survives a hot reload; the scene starts at day, so the buttons must too.
   paintTimeOfDay();
   ui.timeOfDay?.addEventListener('click', onTimeOfDayClick);
@@ -331,12 +400,23 @@ export function startApp(
         maxDistance: controls.maxDistance,
         targetRadius: controls.maxTargetRadius,
       });
-      controls.target.set(next.target.x, 0, next.target.z);
+      controls.target.set(next.target.x, controls.target.y, next.target.z);
       camera.position.set(
         controls.target.x + next.offset.x,
         controls.target.y + next.offset.y,
         controls.target.z + next.offset.z,
       );
+    }
+    if (following && path && locomotive) {
+      const engine = engineWorldPoint(locomotive.position, world.position);
+      const before = controls.target.clone();
+      const engineNow = new Vector3(engine.x, engine.y, engine.z);
+      const after = rideTarget(before, previousEngine ?? engineNow, engineNow, dt);
+      previousEngine = engineNow;
+      controls.target.set(after.x, after.y, after.z);
+      const cam = carryCamera(camera.position, before, after);
+      camera.position.set(cam.x, cam.y, cam.z);
+      followedTarget = controls.target.clone();
     }
     daylight = stepDaylight(daylight, dt);
     if (daylight.blend !== shownBlend) {
@@ -358,8 +438,26 @@ export function startApp(
     // The controls clamp the polar angle to this limit, but before they apply
     // the frame's zoom, so the limit set here is for last frame's distance.
     // Far out it is the plain limit.
+    // After following lets go the radius shrinks back to the pan limit as the
+    // target comes inside it, so the controls never snap the target inward.
+    if (!following) {
+      controls.maxTargetRadius = releaseRadius(controls.maxTargetRadius, panLimit(size.width, size.depth), controls.target.distanceTo(controls.cursor));
+    }
     controls.maxPolarAngle = polarLimit(camera.position.distanceTo(controls.target), clearance);
     controls.update();
+    // With zoom-to-cursor off, only a pan moves the target: a gesture begun
+    // while following that moved it means the person took over.
+    if (following && followedTarget && followReleased(gesture.sinceFollow, followedTarget, controls.target)) setFollowing(false);
+    // Once following lets go the radius limit may still be wider than the
+    // board's short side: keep the centre of the screen over the table.
+    if (!following) {
+      const inside = clampToBoard(controls.target, size.width / 2, size.depth / 2);
+      if (inside.x !== controls.target.x || inside.z !== controls.target.z) {
+        const cam = carryCamera(camera.position, controls.target, inside);
+        camera.position.set(cam.x, cam.y, cam.z);
+        controls.target.set(inside.x, inside.y, inside.z);
+      }
+    }
     // A zoom-in this frame may have brought the camera under the limit for
     // its new distance: lift it back before drawing, so no frame is rendered
     // inside the hill. The controls read the position afresh next update.
@@ -379,10 +477,14 @@ export function startApp(
     window.removeEventListener('keyup', onCameraKeyUp);
     window.removeEventListener('blur', onWindowBlur);
     controls.removeEventListener('start', cancelGlide);
+    controls.removeEventListener('start', noteGestureStart);
+    controls.removeEventListener('end', noteGestureEnd);
     canvas.removeEventListener('dblclick', resetView);
     ui.resetView?.removeEventListener('click', onResetClick);
     ui.timeOfDay?.removeEventListener('click', onTimeOfDayClick);
     ui.runDay?.removeEventListener('click', onRunDayClick);
+    ui.followTrain?.removeEventListener('click', onFollowClick);
+    window.removeEventListener('keydown', onViewKeyDown);
     throttleUi.dispose();
     timer.dispose();
     controls.dispose();

@@ -39,8 +39,9 @@ function main(): void {
   try {
     const resetView = document.querySelector<HTMLElement>('#reset-view');
     const timeOfDay = document.querySelector<HTMLElement>('#time-of-day');
+    const followTrain = document.querySelector<HTMLElement>('#follow-train');
     const runDay = document.querySelector<HTMLElement>('#run-day');
-    dispose = startApp(canvas, sampleLayout, { throttle: throttlePanel, readout, resetView, timeOfDay, runDay });
+    dispose = startApp(canvas, sampleLayout, { throttle: throttlePanel, readout, resetView, timeOfDay, runDay, followTrain });
   } catch (error) {
     console.error(error);
     throttlePanel?.remove();

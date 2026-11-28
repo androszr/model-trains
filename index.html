@@ -90,6 +90,7 @@
         display: flex;
         justify-content: flex-end;
         align-items: flex-start;
+        flex-wrap: wrap;
         gap: 0.5rem;
         pointer-events: none;
         font: 0.875rem/1.4 system-ui, sans-serif;
@@ -117,11 +118,9 @@
           display: inline;
         }
       }
-      #reset-view,
-      #time-of-day,
-      #run-day {
+      #view button {
         flex: none;
-        min-height: 2.5rem;
+        min-height: 2.75rem;
         padding: 0 0.85rem;
         font: inherit;
         background: Canvas;
@@ -131,17 +130,17 @@
         touch-action: manipulation;
         cursor: pointer;
       }
-      #reset-view:focus-visible,
-      #time-of-day:focus-visible,
-      #run-day:focus-visible {
+      #view button:focus-visible {
         outline: 2px solid Highlight;
+        outline-offset: 2px;
+      }
+      #view button[aria-pressed="true"] {
+        background: Highlight;
+        color: HighlightText;
+        border-color: Highlight;
       }
       #time-of-day {
         min-width: 4.5rem;
-      }
-      #run-day[aria-pressed='true'] {
-        background: Highlight;
-        color: HighlightText;
       }
     </style>
   </head>
@@ -162,6 +161,7 @@
         <span class="mouse">Drag to move · Right-drag or Shift-drag to turn · Scroll to zoom · Keys: + − zoom · Q E turn · I J K L move · 0 reset</span
         ><span class="touch">One finger to move · Two fingers to turn and zoom</span>
       </p>
+      <button type="button" id="follow-train" aria-pressed="false" title="Follow the train (F)">Follow train</button>
       <button type="button" id="reset-view">Reset view</button>
       <button type="button" id="time-of-day" aria-label="Time of day: Day">Day</button>
       <button type="button" id="run-day" aria-pressed="false">Run the day</button>
