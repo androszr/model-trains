@@ -91,7 +91,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `tunnelAxis`), the hill's height profile (`hillBounds`, `hillHeightAt`)
   and the camera's `hillClearance`; `geometry.ts` places the tunnel mouths
   (`portalPlacements`) and the lining's walls (`tunnelLiningLines`).
-- `src/layouts/` — data: `sample.ts`, the 24 × 14 board with a 64-piece bent
+- `src/layouts/` — data: `sample.ts`, the board (now 40 × 24; the camera is map-style, drag to slide) with a 64-piece bent
   loop (plan `plans/2026-11-15-expand-map-bent-loop.md`); its `reservedZones`
   export names the station, tunnel and level-crossing cells the follow-up
   cards build on.
@@ -107,6 +107,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `MIN_HILL_WIDTH_CELLS` (3) squares across its tunnel.
 - `src/render/` + `src/app.ts` — rendering. `src/render/*` builds the
   three.js scene graph (board, road, track, scenery, lights, viewport maths,
+  `cameraKeys.ts` (the camera's key map and held-key maths, pure; imports only the type `KeyLike` and `isTypingTarget` from `src/drive/keys.ts`),
   `locomotive.ts`, the engine, its two quartered side rods (`placeRods`,
   pinned where the wheel marks are) and its placement on a pose; `wagons.ts`, wagon
   meshes, placed each frame; `wheels.ts` (`addWheelMark`, `spinWheels`: the
@@ -129,8 +130,10 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   Per frame, `startApp` runs: `Timer` `dt` → `stepThrottle` →
   `advanceDistance(distance, throttle.speed, dt, …)` → `signedStep` → wheel
   angles and `stepSlack(slack, step, dt)` → place engine and wagons, spin
-  their wheels → paint the readout → `controls.update()` → render. The orbit controls
-  never get `listenToKeyEvents`: the keys drive the engine, never the view.
+  their wheels → paint the readout → `controls.update()` → render. The orbit controls'
+  own keyboard handling is never enabled; the camera keys are `cameraKeys.ts`,
+  applied by `src/app.ts` by writing target and position, the throttle keys
+  `src/drive/keys.ts`, and the two key sets are disjoint by test.
 - `src/render/` and `src/app.ts` may import `src/track/` and `src/layouts/`,
   and `src/app.ts` imports `src/drive/`; never the reverse (lint gate).
 

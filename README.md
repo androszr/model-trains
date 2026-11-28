@@ -10,3 +10,4 @@ round the loop, and you drive it.
 - `pnpm test` — run the unit tests
 - `pnpm build` — build the static site into `dist/`; `pnpm preview` serves it
 - Driving: up arrow or W is a notch faster, down arrow or S a notch slower, Space stops, R reverses (while moving, the engine stops first); the same four buttons are on screen. With wagons coupled the train is heavier, so it takes longer to get going and longer to stop.
+- Looking around: drag to move the view, right-drag or Shift-drag to turn it, scroll to zoom (one finger, two fingers and pinch on a touch screen); from the keyboard + and − zoom, Q and E turn, I J K L move the view and 0 resets it, as does the Reset view button or a double-click.
