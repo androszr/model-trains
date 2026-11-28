@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { reservedZones, sampleLayout } from '../layouts/sample';
+import { LAYOUT_OFFSET as O, reservedZones, sampleLayout } from '../layouts/sample';
 import { traceLoops } from './connectivity';
 import { pieceLength } from './geometry';
 import { stationCells, stationRun, stationSpan, stationsOf } from './stations';
@@ -39,7 +39,7 @@ describe('stationRun', () => {
 
 describe('stationCells', () => {
   it('lists the platform squares just south of the run', () => {
-    expect(stationCells(sampleLayout, station1())).toEqual(Array.from({ length: 8 }, (_, i) => ({ col: 8 + i, row: 2 })));
+    expect(stationCells(sampleLayout, station1())).toEqual(Array.from({ length: 8 }, (_, i) => ({ col: 8 + i + O.col, row: 2 + O.row })));
   });
 });
 

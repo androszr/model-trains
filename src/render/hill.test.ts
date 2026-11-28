@@ -1,6 +1,6 @@
 import { Box3, Mesh, MeshBasicMaterial, type Object3D, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { sampleLayout } from '../layouts/sample';
+import { LAYOUT_OFFSET, sampleLayout } from '../layouts/sample';
 import { ARCH_TOP, ARCH_WALL, ARCH_WIDTH } from '../track/constants';
 import { portalPlacements } from '../track/geometry';
 import { hillBounds, hillClearance, orderedTunnelSpan } from '../track/hill';
@@ -14,6 +14,10 @@ import { RAIL_TOP } from './track';
 import { buildWagons, placeWagons } from './wagons';
 
 const hill = sampleLayout.hill as Hill;
+// The tunnel's track runs north–south down this x, between these two z (board space).
+const TUNNEL_X = 1.5 + LAYOUT_OFFSET.col;
+const TUNNEL_NORTH = 5 + LAYOUT_OFFSET.row;
+const TUNNEL_SOUTH = 9 + LAYOUT_OFFSET.row;
 const span = orderedTunnelSpan(sampleLayout.pieces, hill.tunnel.pieceIds) as TrackPiece[];
 
 function mesh(root: Object3D, name: string): Mesh {
@@ -58,7 +62,7 @@ describe('buildHill', () => {
   });
 
   it('never dips into the tunnel over the track', () => {
-    const over = surfaceVertices().filter((v) => Math.abs(v.x - 1.5) < 0.3);
+    const over = surfaceVertices().filter((v) => Math.abs(v.x - TUNNEL_X) < 0.3);
     expect(over.length).toBeGreaterThan(0);
     for (const v of over) expect(v.y).toBeGreaterThanOrEqual(ARCH_TOP);
   });
@@ -88,8 +92,8 @@ describe('buildHill', () => {
         expect(box.max.z).toBeCloseTo(placement.z, 6);
         expect(box.min.z).toBeLessThan(placement.z);
       }
-      expect(box.min.x).toBeCloseTo(0, 6);
-      expect(box.max.x).toBeCloseTo(3, 6);
+      expect(box.min.x).toBeCloseTo(LAYOUT_OFFSET.col, 6);
+      expect(box.max.x).toBeCloseTo(3 + LAYOUT_OFFSET.col, 6);
       expect(box.max.y).toBeCloseTo(0.7 * hill.height, 2);
     }
   });
@@ -104,8 +108,8 @@ describe('buildHill', () => {
     expect(lining.material).toBeInstanceOf(MeshBasicMaterial);
     const box = new Box3().setFromObject(lining);
     // Float32 vertex buffer: six decimal places is its precision.
-    expect(box.min.z).toBeCloseTo(5 + FACADE_THICKNESS, 6);
-    expect(box.max.z).toBeCloseTo(9 - FACADE_THICKNESS, 6);
+    expect(box.min.z).toBeCloseTo(TUNNEL_NORTH + FACADE_THICKNESS, 6);
+    expect(box.max.z).toBeCloseTo(TUNNEL_SOUTH - FACADE_THICKNESS, 6);
     expect(box.max.y).toBeCloseTo(ARCH_TOP, 6);
   });
 
@@ -117,8 +121,8 @@ describe('buildHill', () => {
     // The stone of each mouth ends where the lining begins: they meet, never overlap.
     expect(lining.min.z).toBeGreaterThanOrEqual(north.max.z - 1e-6);
     expect(lining.max.z).toBeLessThanOrEqual(south.min.z + 1e-6);
-    expect(lining.min.z - 5).toBeCloseTo(FACADE_THICKNESS, 6);
-    expect(9 - lining.max.z).toBeCloseTo(FACADE_THICKNESS, 6);
+    expect(lining.min.z - TUNNEL_NORTH).toBeCloseTo(FACADE_THICKNESS, 6);
+    expect(TUNNEL_SOUTH - lining.max.z).toBeCloseTo(FACADE_THICKNESS, 6);
   });
 
   it('builds identically every time (deterministic)', () => {
@@ -152,13 +156,13 @@ describe('buildHill', () => {
     let inside = 0;
     for (let distance = 0; distance < path.length; distance += 0.1) {
       const pose = path.poseAt(distance);
-      if (Math.abs(pose.point.x - 1.5) > 1e-6 || pose.point.z < 5.5 || pose.point.z > 8.5) continue;
+      if (Math.abs(pose.point.x - TUNNEL_X) > 1e-6 || pose.point.z < TUNNEL_NORTH + 0.5 || pose.point.z > TUNNEL_SOUTH - 0.5) continue;
       placeLocomotive(loco, pose);
       placeWagons(wagons, wagonPoses(path, distance - LOCOMOTIVE_LENGTH / 2), RAIL_TOP);
-      for (const model of [loco, ...wagons.children.filter((w) => w.visible && Math.abs(w.position.x - 1.5) < 1e-6 && w.position.z > 5.5 && w.position.z < 8.5)]) {
+      for (const model of [loco, ...wagons.children.filter((w) => w.visible && Math.abs(w.position.x - TUNNEL_X) < 1e-6 && w.position.z > TUNNEL_NORTH + 0.5 && w.position.z < TUNNEL_SOUTH - 0.5)]) {
         model.updateMatrixWorld(true);
         const box = new Box3().setFromObject(model);
-        const across = Math.max(Math.abs(box.min.x - 1.5), Math.abs(box.max.x - 1.5));
+        const across = Math.max(Math.abs(box.min.x - TUNNEL_X), Math.abs(box.max.x - TUNNEL_X));
         expect(across, model.name).toBeLessThan(half);
         expect(box.max.y, model.name).toBeLessThan(archAt(across));
         inside += 1;

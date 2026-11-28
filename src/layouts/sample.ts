@@ -27,6 +27,24 @@ function cells(cols: number[], rows: number[]): Cell[] {
   return cols.flatMap((col) => rows.map((row): Cell => ({ col, row })));
 }
 
+/**
+ * How far the original 24 × 14 layout is moved into the grown board: the
+ * board is 40 × 24, so this leaves eight free columns east and west of it
+ * and five free rows north and south — room to grow. Every cell below is
+ * written in the original (unshifted) numbering and moved by `shiftCell`,
+ * so piece ids such as `s-north-8` and tree ids such as `tree-at-3-3` keep
+ * naming their place in the original layout, and each tree keeps its look.
+ */
+export const LAYOUT_OFFSET: Readonly<Cell> = { col: 8, row: 5 };
+
+/** The grown board. */
+const BOARD = { cols: 40, rows: 24 } as const;
+
+/** `cell` moved by `LAYOUT_OFFSET`, every other field unchanged. */
+function shiftCell<T extends Cell>(cell: T): T {
+  return { ...cell, col: cell.col + LAYOUT_OFFSET.col, row: cell.row + LAYOUT_OFFSET.row };
+}
+
 /** A stretch of the loop set aside for a later card, and the cells kept clear of scenery for it. */
 export interface ReservedZone {
   pieceIds: readonly string[];
@@ -44,33 +62,39 @@ export const reservedZones: Readonly<Record<'station' | 'tunnel' | 'crossing', R
   station: {
     // 's-north-8' … 's-north-15': the platform runs south of them, a strip is kept north.
     pieceIds: straightsAlongRow(1, range(8, 15), 's-north').map((p) => p.id),
-    clearCells: [...cells(range(8, 15), [0]), ...cells(range(8, 15), [2])],
+    clearCells: [...cells(range(8, 15), [0]), ...cells(range(8, 15), [2])].map(shiftCell),
   },
   tunnel: {
     // 's-west-5' … 's-west-8': the hill's footprint straddles them; the
     // track's own cells (col 1) are not scenery cells, so they are left out.
     pieceIds: straightsAlongCol(1, range(5, 8), 's-west').map((p) => p.id),
-    clearCells: cells(range(0, 2), range(4, 9)).filter((c) => c.col !== 1),
+    clearCells: cells(range(0, 2), range(4, 9))
+      .filter((c) => c.col !== 1)
+      .map(shiftCell),
   },
   crossing: {
     // 's-southeast-17' runs west–east, so a north–south road crosses it at right angles.
     pieceIds: ['s-southeast-17'],
-    clearCells: cells([17], range(3, 13)).filter((c) => c.row !== 8),
+    clearCells: cells([17], range(3, 13))
+      .filter((c) => c.row !== 8)
+      .map(shiftCell),
   },
 };
 
 /**
- * The map: a 24 × 14 board carrying one 64-piece bent loop — round the edge
- * with a one-cell margin, and a dog-leg in its south side that leaves an open
+ * The original map, in its own numbering: a 24 × 14 area carrying one
+ * 64-piece bent loop — round the edge with a one-cell margin, and a dog-leg in its south side that leaves an open
  * bay of grass in the south-east (cols 13..21, rows 9..13). A twelve-piece
  * road runs from a village street inside the loop, over the track at the
- * reserved crossing, and off the south edge. A hill with a tunnel stands over
- * the west side's reserved stretch.
+ * reserved crossing, and on south to what is now the board's south edge
+ * (row 18 here, row 23 once shifted). A hill with a tunnel stands over the
+ * west side's reserved stretch. `sampleLayout` is this, moved by
+ * `LAYOUT_OFFSET` onto the grown board.
  */
-export const sampleLayout: Layout = {
+const originalLayout: Layout = {
   version: LAYOUT_VERSION,
   name: 'Bent loop',
-  board: { cols: 24, rows: 14 },
+  board: { ...BOARD },
   pieces: [
     { id: 'c-nw', kind: 'curve', col: 1, row: 1, rotation: 1 },
     ...straightsAlongRow(1, range(2, 21), 's-north'),
@@ -136,12 +160,12 @@ export const sampleLayout: Layout = {
   ],
   // A village street inside the loop, a corner, and a long straight south
   // through the reserved crossing corridor (col 17), over the track at
-  // (17, 8) and off the south edge. In driving order from the village end.
+  // (17, 8) and off the board's south edge. In driving order from the village end.
   road: [
     { id: 'r-town-19', kind: 'straight', col: 19, row: 4, rotation: 0 },
     { id: 'r-town-18', kind: 'straight', col: 18, row: 4, rotation: 0 },
     { id: 'r-corner', kind: 'curve', col: 17, row: 4, rotation: 1 },
-    ...straightsAlongCol(17, range(5, 13), 'r-south'),
+    ...straightsAlongCol(17, range(5, 18), 'r-south'),
   ],
   // The station stands south of the reserved north straight, inside the loop; its door faces row 3.
   structures: [
@@ -155,4 +179,16 @@ export const sampleLayout: Layout = {
     height: 1,
     tunnel: { pieceIds: reservedZones.tunnel.pieceIds },
   },
+};
+
+/**
+ * The map: a 40 × 24 board with the original bent loop, its village, road,
+ * station and hill in the middle, and open grass all round it to build on.
+ */
+export const sampleLayout: Layout = {
+  ...originalLayout,
+  pieces: originalLayout.pieces.map(shiftCell),
+  scenery: originalLayout.scenery.map(shiftCell),
+  road: (originalLayout.road ?? []).map(shiftCell),
+  ...(originalLayout.hill ? { hill: { ...originalLayout.hill, footprint: shiftCell(originalLayout.hill.footprint) } } : {}),
 };
