@@ -13,8 +13,6 @@ const WHEEL_RADIUS = 0.035;
 export const WAGON_WHEEL_RADIUS = WHEEL_RADIUS;
 const WHEEL_WIDTH = 0.02;
 const CHASSIS_HEIGHT = 0.02;
-/** The chassis's height, so a coach can build a chassis of its own length. */
-export const WAGON_CHASSIS_HEIGHT = CHASSIS_HEIGHT;
 const FLOOR_HEIGHT = 0.02;
 const WALL_HEIGHT = 0.12;
 const WALL_THICKNESS = 0.02;
