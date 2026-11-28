@@ -6,6 +6,7 @@ import { loadedConfig, type TrainLoad, travelGradient } from './drive/load';
 import { applyAction, createThrottle, DEFAULT_THROTTLE_CONFIG, stepThrottle } from './drive/throttle';
 import {
   carryCamera,
+  clampToBoard,
   engineWorldPoint,
   followKeyPressed,
   followReleased,
@@ -287,6 +288,16 @@ export function startApp(
     // With zoom-to-cursor off, only a pan moves the target: a gesture begun
     // while following that moved it means the person took over.
     if (following && followedTarget && followReleased(gesture.sinceFollow, followedTarget, controls.target)) setFollowing(false);
+    // Once following lets go the radius limit may still be wider than the
+    // board's short side: keep the centre of the screen over the table.
+    if (!following) {
+      const inside = clampToBoard(controls.target, size.width / 2, size.depth / 2);
+      if (inside.x !== controls.target.x || inside.z !== controls.target.z) {
+        const cam = carryCamera(camera.position, controls.target, inside);
+        camera.position.set(cam.x, cam.y, cam.z);
+        controls.target.set(inside.x, inside.y, inside.z);
+      }
+    }
     // A zoom-in this frame may have brought the camera under the limit for
     // its new distance: lift it back before drawing, so no frame is rendered
     // inside the hill. The controls read the position afresh next update.

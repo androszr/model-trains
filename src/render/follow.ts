@@ -52,6 +52,22 @@ export function releaseRadius(current: number, limit: number, targetDistance: nu
   return Math.max(limit, Math.min(current, targetDistance));
 }
 
+/**
+ * `target` held inside the board's rectangle, centred on the origin. After
+ * following lets go, the controls' radius limit can briefly be wider than the
+ * board's short side (see `releaseRadius`); without this, a pan sliding the
+ * target round that wider circle would carry the centre of the screen off the
+ * table. A no-op while the radius limit is the plain pan limit, whose circle
+ * lies inside the board.
+ */
+export function clampToBoard(target: Point3, halfWidth: number, halfDepth: number): Point3 {
+  return {
+    x: Math.min(halfWidth, Math.max(-halfWidth, target.x)),
+    y: target.y,
+    z: Math.min(halfDepth, Math.max(-halfDepth, target.z)),
+  };
+}
+
 /** Moves the camera by the delta the target moved, keeping the orbit offset. */
 export function carryCamera(camera: Point3, before: Point3, after: Point3): Point3 {
   return { x: camera.x + (after.x - before.x), y: camera.y + (after.y - before.y), z: camera.z + (after.z - before.z) };

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   carryCamera,
+  clampToBoard,
   engineWorldPoint,
   followKeyPressed,
   followReleased,
@@ -177,5 +178,17 @@ describe('gesture state', () => {
     const state = gestureEnded(gestureStarted());
     expect(followReleased(followStarted(NO_GESTURE).sinceFollow, a, b)).toBe(false);
     expect(followReleased(state.sinceFollow, a, b)).toBe(true);
+  });
+});
+
+describe('clampToBoard', () => {
+  it('leaves a target on the board alone', () => {
+    expect(clampToBoard({ x: 3, y: 0.1, z: -2 }, 8, 5)).toEqual({ x: 3, y: 0.1, z: -2 });
+  });
+  it('holds the target at the edge when the wide release circle would carry it off the short side', () => {
+    // Board 16 x 10: the release radius after following a corner can be ~9,
+    // and a pan sliding round that circle reaches straight north at z = -9.
+    expect(clampToBoard({ x: 0, y: 0.1, z: -9 }, 8, 5)).toEqual({ x: 0, y: 0.1, z: -5 });
+    expect(clampToBoard({ x: 8.5, y: 0.1, z: 6 }, 8, 5)).toEqual({ x: 8, y: 0.1, z: 5 });
   });
 });
