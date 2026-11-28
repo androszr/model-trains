@@ -177,15 +177,19 @@ describe('applyDaylight', () => {
 
   it('lights every glow part at dusk and darkens it by day (glow)', () => {
     const { scene, world } = sampleScene();
-    const parts: MeshStandardMaterial[] = [];
+    // Each part follows its own mark: the station and house parts go 0 → 1, the cab panes faint → lit.
+    const parts: { material: MeshStandardMaterial; glow: { day: number; dusk: number } }[] = [];
     world.traverse((node) => {
-      if (node.userData.glow && node instanceof Mesh) parts.push(node.material as MeshStandardMaterial);
+      if (node.userData.glow && node instanceof Mesh) {
+        parts.push({ material: node.material as MeshStandardMaterial, glow: node.userData.glow as { day: number; dusk: number } });
+      }
     });
     expect(parts.length).toBeGreaterThan(2);
     applyDaylight(scene, world, 1);
-    for (const m of parts) expect(m.emissiveIntensity).toBe(1);
+    for (const { material, glow } of parts) expect(material.emissiveIntensity).toBe(glow.dusk);
     applyDaylight(scene, world, 0);
-    for (const m of parts) expect(m.emissiveIntensity).toBe(0);
+    for (const { material, glow } of parts) expect(material.emissiveIntensity).toBe(glow.day);
+    for (const { glow } of parts) expect(glow.dusk).toBeGreaterThan(glow.day);
   });
 });
 

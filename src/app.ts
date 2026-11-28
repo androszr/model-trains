@@ -17,6 +17,7 @@ import { loadedConfig, type TrainLoad, travelGradient } from './drive/load';
 import { applyAction, createThrottle, DEFAULT_THROTTLE_CONFIG, stepThrottle } from './drive/throttle';
 import { findCrossings, placeCrossing } from './render/crossing';
 import { applyDaylight, createDaylight, stepDaylight, toggleTimeOfDay } from './render/daylight';
+import { flickerFirebox } from './render/engineGlow';
 import { createLights } from './render/lights';
 import { setTrainLamps } from './render/lamps';
 import { findLocomotive, LOCOMOTIVE_LENGTH, LOCOMOTIVE_WHEEL_RADIUS, placeLocomotive, placeRods } from './render/locomotive';
@@ -271,6 +272,8 @@ export function startApp(
       shownBlend = daylight.blend;
       applyDaylight(scene, world, daylight.blend);
     }
+    // The firebox is the one glow part written every frame, after the fade so the fade never overwrites it.
+    if (locomotive) flickerFirebox(locomotive, timer.getElapsed(), daylight.blend);
     if (anyCameraKeyHeld(heldKeys)) {
       const step = cameraKeyStep(heldKeys, dt);
       const keyOffset = camera.position.clone().sub(controls.target);

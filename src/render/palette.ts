@@ -46,4 +46,7 @@ export const PALETTE = {
   stationLampGlow: 0xffd27a,
   windowGlass: 0x3a4a5a,
   windowGlow: 0xffc46b,
+  cabGlass: 0x2b2420,
+  cabGlow: 0xffc86a,
+  fireGlow: 0xff6a1a,
 } as const;
