@@ -1,6 +1,9 @@
 import { BoxGeometry, CylinderGeometry, Group, Mesh, type Material, MeshStandardMaterial, type Object3D } from 'three';
 import { CELL_SIZE, TRACK_GAUGE } from '../track/constants';
 import type { Pose } from '../track/path';
+import { markGlow } from './daylight';
+import { CAB_GLOW, CAB_PANE_NAME_PREFIX, FIREBOX_GLOW, FIREBOX_NAME } from './engineGlow';
+import { buildLamp, LAMP_PROUD } from './lamps';
 import { PALETTE } from './palette';
 import { RAIL_TOP } from './track';
 import { crankOffset, QUARTER_TURN } from '../track/wheels';
@@ -35,6 +38,18 @@ const DOME_RADIUS = 0.04;
 /** Wheel centres along the length, three per side. */
 const WHEEL_X = [-0.34 * LENGTH, 0, 0.34 * LENGTH];
 
+// The cab's glowing window panes, one proud of each side wall so they never z-fight it.
+const PANE_WIDTH = 0.45 * CAB_LENGTH;
+const PANE_HEIGHT = 0.3 * CAB_HEIGHT;
+const PANE_DEPTH = 0.006;
+const PANE_Y = FRAME_TOP + 0.68 * CAB_HEIGHT;
+// The firebox fills the gap between the boiler's rear and the cab's front, low on the frame.
+const CAB_FRONT_X = -LENGTH / 2 + CAB_LENGTH;
+const BOILER_REAR_X = LENGTH / 2 - BOILER_LENGTH;
+const FIREBOX_LENGTH = BOILER_REAR_X - CAB_FRONT_X;
+const FIREBOX_WIDTH = 0.8 * TRACK_GAUGE;
+const FIREBOX_HEIGHT = 0.6 * BOILER_RADIUS;
+
 /** Pin radius from the axle; equals the mark's offset so rod and marks coincide. */
 export const CRANK_RADIUS = WHEEL_MARK_OFFSET * WHEEL_RADIUS;
 const ROD_THICKNESS = 0.006;
@@ -65,7 +80,8 @@ function part(name: string, geometry: BoxGeometry | CylinderGeometry, material: 
 
 /**
  * One simple engine: frame, boiler, cab, chimney with a brass cap, a dome and
- * six wheels, each with a brass mark, and two side rods. One fixed model — no hashed variation, nothing random.
+ * six wheels, each with a brass mark, two side rods, a nose lamp, two glowing
+ * cab panes and a firebox. One fixed model — no hashed variation, nothing random.
  */
 export function buildLocomotive(): Group {
   const body = new MeshStandardMaterial({ color: PALETTE.locoBody, roughness: 0.6 });
@@ -99,6 +115,35 @@ export function buildLocomotive(): Group {
   dome.position.set(frontX - BOILER_LENGTH * 0.6, BOILER_TOP + 0.01, 0);
 
   loco.add(frame, boiler, cab, chimney, cap, dome);
+
+  // The headlamp (or red tail lamp when reversing) on the smokebox front, clear of the chimney.
+  const noseLamp = buildLamp('nose', 1);
+  noseLamp.position.set(frontX + LAMP_PROUD, FRAME_TOP + 1.6 * BOILER_RADIUS, 0);
+  loco.add(noseLamp);
+
+  // Two warm cab panes that follow the dusk fade like the station windows.
+  const paneGlass = new MeshStandardMaterial({
+    color: PALETTE.cabGlass,
+    emissive: PALETTE.cabGlow,
+    emissiveIntensity: CAB_GLOW.day,
+    roughness: 0.3,
+  });
+  const paneGeometry = new BoxGeometry(PANE_WIDTH, PANE_HEIGHT, PANE_DEPTH);
+  for (const side of [1, -1] as const) {
+    const pane = part(`${CAB_PANE_NAME_PREFIX}${side === 1 ? 'right' : 'left'}`, paneGeometry, paneGlass);
+    pane.position.set(cab.position.x, PANE_Y, side * (CAB_WIDTH / 2 + PANE_DEPTH / 2));
+    markGlow(pane, CAB_GLOW);
+    loco.add(pane);
+  }
+
+  // The firebox glow under the cab front. Not marked: `flickerFirebox` owns its intensity every frame.
+  const firebox = part(
+    FIREBOX_NAME,
+    new BoxGeometry(FIREBOX_LENGTH, FIREBOX_HEIGHT, FIREBOX_WIDTH),
+    new MeshStandardMaterial({ color: PALETTE.locoBoiler, emissive: PALETTE.fireGlow, emissiveIntensity: FIREBOX_GLOW.day, roughness: 0.8 }),
+  );
+  firebox.position.set((CAB_FRONT_X + BOILER_REAR_X) / 2, FRAME_TOP + FIREBOX_HEIGHT / 2, 0);
+  loco.add(firebox);
 
   let n = 0;
   for (const side of [1, -1] as const) {

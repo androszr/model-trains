@@ -147,7 +147,12 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   and station windows are tagged, and `collectGlow` lists them once at
   start-up so the per-frame loop never walks the scene. The time-of-day
   button (label = the setting shown) and Run the day (`aria-pressed`) sit
-  beside Reset view; `src/app.ts` steps the state each frame)
+  beside Reset view; `src/app.ts` steps the state each frame;
+  the station lamp heads glow `stationLampGlow`, kept apart from the engine
+  headlamp's `lampGlow`; `engineGlow.ts` holds the engine's glow levels, the
+  deterministic `fireboxFlicker(seconds)` and `flickerFirebox`, the one glow
+  part written every frame (plan
+  `plans/2026-11-21-cab-glow-and-firebox-flicker.md`))
   and
   constructs in plain Node, which is the seam the tests use; only `src/app.ts`
   touches `WebGLRenderer` and `OrbitControls`, and no test imports it.

@@ -1,7 +1,9 @@
-import { Box3, Group, Mesh, Vector3 } from 'three';
+import { Box3, BoxGeometry, Group, Mesh, MeshStandardMaterial, type Object3D, Scene, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { CELL_SIZE, TRACK_GAUGE } from '../track/constants';
 import type { Pose } from '../track/path';
+import { applyDaylight } from './daylight';
+import { CAB_GLOW, CAB_PANE_NAME_PREFIX, FIREBOX_NAME } from './engineGlow';
 import { buildLocomotive, findLocomotive, LOCOMOTIVE_NAME, placeLocomotive } from './locomotive';
 import { RAIL_TOP } from './track';
 
@@ -13,11 +15,21 @@ const poseFacing = (x: number, z: number, tangent: { x: number; z: number }): Po
 
 const noseOf = (loco: ReturnType<typeof buildLocomotive>): Vector3 => new Vector3(1, 0, 0).applyQuaternion(loco.quaternion);
 
+/** The model's solid bounds: a lamp's translucent light cone is not part of its body. */
+function solidBounds(root: Object3D): Box3 {
+  const box = new Box3();
+  root.updateMatrixWorld(true);
+  root.traverse((o) => {
+    if (o instanceof Mesh && o.name !== 'glow') box.expandByObject(o);
+  });
+  return box;
+}
+
 describe('buildLocomotive', () => {
   it('is a little wider than the rails, longer than it is wide, and small beside a cell', () => {
     const loco = buildLocomotive();
     expect(loco.name).toBe(LOCOMOTIVE_NAME);
-    const size = new Box3().setFromObject(loco).getSize(new Vector3());
+    const size = solidBounds(loco).getSize(new Vector3());
     expect(size.z).toBeGreaterThan(TRACK_GAUGE);
     expect(size.z).toBeLessThan(2 * TRACK_GAUGE);
     expect(size.x).toBeGreaterThan(size.z);
@@ -26,7 +38,7 @@ describe('buildLocomotive', () => {
 
   it('rests its wheels on y = 0, the top of the rail once placed', () => {
     const loco = buildLocomotive();
-    const box = new Box3().setFromObject(loco);
+    const box = solidBounds(loco);
     expect(box.min.y).toBeCloseTo(0, 6);
     expect(box.max.y).toBeLessThan(CELL_SIZE / 2);
     const wheels = loco.children.filter((c) => c.name.startsWith('wheel-'));
@@ -44,6 +56,18 @@ describe('buildLocomotive', () => {
       expect(mesh.castShadow).toBe(true);
       expect(mesh.receiveShadow).toBe(true);
     }
+  });
+
+  it('carries a nose lamp at the front of the boiler', () => {
+    const loco = buildLocomotive();
+    const lamp = loco.children.find((c) => c.name === 'lamp-nose');
+    const boiler = loco.children.find((c) => c.name === 'boiler');
+    expect(lamp).toBeDefined();
+    expect(boiler).toBeDefined();
+    if (!lamp || !boiler) return;
+    expect(new Box3().setFromObject(lamp).max.x).toBeGreaterThanOrEqual(new Box3().setFromObject(boiler).max.x);
+    expect(lamp.position.y).toBeGreaterThan(0);
+    expect(lamp.position.y).toBeLessThan(CELL_SIZE / 2);
   });
 
   it('builds the same model every time (deterministic)', () => {
@@ -107,5 +131,60 @@ describe('findLocomotive', () => {
     holder.add(impostor);
     root.add(holder);
     expect(findLocomotive(root)).toBeNull();
+  });
+});
+
+describe('the engine glow parts', () => {
+  const byName = (root: Object3D, name: string): Object3D => {
+    const found = root.children.find((c) => c.name === name);
+    if (!found) throw new Error(`no ${name}`);
+    return found;
+  };
+  const intensity = (o: Object3D): number => {
+    const material = (o as Mesh).material;
+    if (!(material instanceof MeshStandardMaterial)) throw new Error('not a standard material');
+    return material.emissiveIntensity;
+  };
+
+  it('has two cab panes just outside the side walls, faint by day and lit at dusk', () => {
+    const loco = buildLocomotive();
+    const panes = loco.children.filter((c) => c.name.startsWith(CAB_PANE_NAME_PREFIX));
+    expect(panes.map((p) => p.name).sort()).toEqual(['cab-pane-left', 'cab-pane-right']);
+    const cabHalfWidth = new Box3().setFromObject(byName(loco, 'cab')).max.z;
+    expect(panes.map((p) => Math.sign(p.position.z)).sort()).toEqual([-1, 1]);
+    for (const pane of panes) {
+      expect(pane).toBeInstanceOf(Mesh);
+      expect(Math.abs(pane.position.z)).toBeGreaterThan(cabHalfWidth);
+      expect(pane.userData.glow).toEqual(CAB_GLOW);
+    }
+    const scene = new Scene();
+    scene.add(loco);
+    applyDaylight(scene, loco, 1);
+    for (const pane of panes) expect(intensity(pane)).toBe(CAB_GLOW.dusk);
+    applyDaylight(scene, loco, 0);
+    for (const pane of panes) expect(intensity(pane)).toBe(CAB_GLOW.day);
+    applyDaylight(scene, loco, 0.5);
+    for (const pane of panes) expect(intensity(pane)).toBeCloseTo((CAB_GLOW.day + CAB_GLOW.dusk) / 2, 12);
+  });
+
+  it('has a firebox low between the boiler and the cab, not marked for the fade', () => {
+    const loco = buildLocomotive();
+    loco.updateMatrixWorld(true);
+    const firebox = byName(loco, FIREBOX_NAME);
+    expect(firebox).toBeInstanceOf(Mesh);
+    expect(firebox.userData.glow).toBeUndefined();
+    const fire = new Box3().setFromObject(firebox);
+    const boiler = byName(loco, 'boiler');
+    const boilerBox = new Box3().setFromObject(boiler);
+    const cabBox = new Box3().setFromObject(byName(loco, 'cab'));
+    const frameBox = new Box3().setFromObject(byName(loco, 'frame'));
+    expect(fire.min.x).toBeGreaterThanOrEqual(cabBox.max.x - 1e-6);
+    expect(fire.max.x).toBeLessThanOrEqual(boilerBox.min.x + 1e-6);
+    expect(fire.min.y).toBeGreaterThanOrEqual(frameBox.max.y - 1e-9);
+    expect(fire.max.y).toBeLessThan(boiler.position.y);
+    // A negative box size would wind the faces inside out; the bounds alone cannot see the sign.
+    const geometry = (firebox as Mesh).geometry as BoxGeometry;
+    expect(geometry.parameters.width).toBeCloseTo(boilerBox.min.x - cabBox.max.x, 6);
+    expect(geometry.parameters.width).toBeGreaterThan(0);
   });
 });

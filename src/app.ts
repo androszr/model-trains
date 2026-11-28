@@ -28,7 +28,9 @@ import {
   stopCycle,
   type TimeOfDay,
 } from './render/daylight';
+import { flickerFirebox } from './render/engineGlow';
 import { createLights } from './render/lights';
+import { setTrainLamps } from './render/lamps';
 import { findLocomotive, LOCOMOTIVE_LENGTH, LOCOMOTIVE_WHEEL_RADIUS, placeLocomotive, placeRods } from './render/locomotive';
 import { PALETTE } from './render/palette';
 import { RAIL_TOP } from './render/track';
@@ -293,6 +295,7 @@ export function startApp(
       const locoRearDistance = distance - LOCOMOTIVE_LENGTH / 2;
       placeWagons(wagons, wagonPoses(path, locoRearDistance, WAGON_COUNT, slack.extraGaps), RAIL_TOP);
       wagons.children.forEach((wagon, k) => spinWheels(wagon, wagonWheelAngles[k] ?? 0));
+      setTrainLamps(locomotive, wagons, throttle.direction);
     }
     throttleUi.render(throttle);
     if (anyCameraKeyHeld(heldKeys)) {
@@ -315,6 +318,8 @@ export function startApp(
       shownBlend = daylight.blend;
       applyDaylight(scene, world, daylight.blend, glow);
     }
+    // The firebox is the one glow part written every frame, after the fade so the fade never overwrites it.
+    if (locomotive) flickerFirebox(locomotive, timer.getElapsed(), daylight.blend);
     if (shownTimeOfDay(daylight) !== paintedTimeOfDay) paintTimeOfDay();
     if (glide) {
       glide.elapsed += dt;

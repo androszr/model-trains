@@ -159,7 +159,7 @@ export function buildStations(layout: Layout): Group {
     sign: new MeshStandardMaterial({ color: PALETTE.signBoard, roughness: 0.8 }),
     bench: new MeshStandardMaterial({ color: PALETTE.bench, roughness: 0.9 }),
     lamp: new MeshStandardMaterial({ color: PALETTE.lampPost, roughness: 0.6, metalness: 0.3 }),
-    lampHead: new MeshStandardMaterial({ color: PALETTE.lampGlass, emissive: PALETTE.lampGlow, emissiveIntensity: 0, roughness: 0.4 }),
+    lampHead: new MeshStandardMaterial({ color: PALETTE.lampGlass, emissive: PALETTE.stationLampGlow, emissiveIntensity: 0, roughness: 0.4 }),
     window: new MeshStandardMaterial({ color: PALETTE.windowGlass, emissive: PALETTE.windowGlow, emissiveIntensity: 0, roughness: 0.3 }),
   };
 

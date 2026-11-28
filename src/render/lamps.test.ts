@@ -1,0 +1,177 @@
+import { AdditiveBlending, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, type Object3D, SpotLight, Vector3 } from 'three';
+import { describe, expect, it } from 'vitest';
+import { buildLamp, HEADLAMP_INTENSITY, lampRoles, setLampRole, setTrainLamps } from './lamps';
+import { buildLocomotive } from './locomotive';
+import { PALETTE } from './palette';
+import { buildWagons } from './wagons';
+
+function part(lamp: Object3D, name: string): Object3D {
+  const found = lamp.getObjectByName(name);
+  if (!found) throw new Error(`no ${name}`);
+  return found;
+}
+
+function lensMaterial(lamp: Object3D): MeshStandardMaterial {
+  const lens = part(lamp, 'lens');
+  if (!(lens instanceof Mesh) || !(lens.material instanceof MeshStandardMaterial)) throw new Error('bad lens');
+  return lens.material;
+}
+
+function glowMaterial(lamp: Object3D): MeshBasicMaterial {
+  const glow = part(lamp, 'glow');
+  if (!(glow instanceof Mesh) || !(glow.material instanceof MeshBasicMaterial)) throw new Error('bad glow');
+  return glow.material;
+}
+
+function beamOf(lamp: Object3D): SpotLight {
+  const beam = part(lamp, 'beam');
+  if (!(beam instanceof SpotLight)) throw new Error('bad beam');
+  return beam;
+}
+
+function roleOf(root: Object3D, name: string): unknown {
+  return part(root, name).userData.role;
+}
+
+describe('buildLamp', () => {
+  it('is a named group with housing, lens, beam and glow', () => {
+    const lamp = buildLamp('nose', 1);
+    expect(lamp).toBeInstanceOf(Group);
+    expect(lamp.name).toBe('lamp-nose');
+    expect(lamp.children.map((c) => c.name)).toEqual(expect.arrayContaining(['housing', 'lens', 'beam', 'glow']));
+  });
+
+  it('casts a shadow from the housing only', () => {
+    const lamp = buildLamp('nose', 1);
+    expect(part(lamp, 'housing').castShadow).toBe(true);
+    expect(part(lamp, 'lens').castShadow).toBe(false);
+    expect(part(lamp, 'glow').castShadow).toBe(false);
+    expect(beamOf(lamp).castShadow).toBe(false);
+  });
+
+  it('makes the glow translucent, additive and depth-neutral', () => {
+    const material = glowMaterial(buildLamp('nose', 1));
+    expect(material.transparent).toBe(true);
+    expect(material.depthWrite).toBe(false);
+    expect(material.blending).toBe(AdditiveBlending);
+  });
+
+  it('opens the glow from a point at the lens out along +x', () => {
+    const lamp = buildLamp('nose', 1);
+    const glow = part(lamp, 'glow');
+    if (!(glow instanceof Mesh)) throw new Error('bad glow');
+    glow.updateMatrix();
+    const position = glow.geometry.getAttribute('position');
+    const points = Array.from({ length: position.count }, (_, i) => new Vector3().fromBufferAttribute(position, i).applyMatrix4(glow.matrix));
+    const nearX = Math.min(...points.map((p) => p.x));
+    const farX = Math.max(...points.map((p) => p.x));
+    const lensX = part(lamp, 'lens').position.x;
+    expect(nearX).toBeGreaterThan(lensX - 0.01);
+    expect(nearX).toBeLessThan(lensX + 0.05);
+    expect(farX).toBeGreaterThan(nearX + 1);
+    const spread = (x: number) => Math.max(...points.filter((p) => Math.abs(p.x - x) < 1e-6).map((p) => Math.hypot(p.y, p.z)));
+    expect(spread(nearX)).toBeLessThan(1e-6);
+    expect(spread(farX)).toBeGreaterThan(0.2);
+  });
+
+  it('keeps the beam target in the lamp group, ahead of it', () => {
+    const lamp = buildLamp('nose', 1);
+    const beam = beamOf(lamp);
+    expect(beam.target.parent).toBe(lamp);
+    expect(beam.target.position.x).toBeGreaterThan(0);
+  });
+
+  it('shines along -x when facing -1', () => {
+    const lamp = buildLamp('tail', -1);
+    expect(lamp.rotation.y).toBe(Math.PI);
+    expect(new Vector3(1, 0, 0).applyQuaternion(lamp.quaternion).x).toBeCloseTo(-1);
+  });
+
+  it('is built off and hidden', () => {
+    const lamp = buildLamp('nose', 1);
+    expect(lamp.userData.role).toBe('off');
+    expect(lamp.visible).toBe(false);
+  });
+});
+
+describe('setLampRole', () => {
+  it('lights a head lamp with lens, beam and glow', () => {
+    const lamp = buildLamp('nose', 1);
+    setLampRole(lamp, 'head');
+    expect(lamp.visible).toBe(true);
+    expect(beamOf(lamp).visible).toBe(true);
+    expect(part(lamp, 'glow').visible).toBe(true);
+    expect(lensMaterial(lamp).emissive.getHex()).toBe(PALETTE.lampGlow);
+    expect(beamOf(lamp).intensity).toBe(HEADLAMP_INTENSITY);
+  });
+
+  it('lights a tail lamp red with no beam or glow', () => {
+    const lamp = buildLamp('tail', -1);
+    setLampRole(lamp, 'head');
+    setLampRole(lamp, 'tail');
+    expect(lamp.visible).toBe(true);
+    expect(beamOf(lamp).visible).toBe(false);
+    expect(part(lamp, 'glow').visible).toBe(false);
+    expect(lensMaterial(lamp).emissive.getHex()).toBe(PALETTE.lampRed);
+  });
+
+  it('hides an off lamp', () => {
+    const lamp = buildLamp('nose', 1);
+    setLampRole(lamp, 'head');
+    setLampRole(lamp, 'off');
+    expect(lamp.visible).toBe(false);
+  });
+
+  it('scales with strength and writes nothing when repeated', () => {
+    const lamp = buildLamp('nose', 1);
+    const numbers = () => [beamOf(lamp).intensity, glowMaterial(lamp).opacity, lensMaterial(lamp).emissiveIntensity];
+    setLampRole(lamp, 'head');
+    const full = numbers();
+    setLampRole(lamp, 'head', 0.5);
+    const half = numbers();
+    expect(half).toEqual(full.map((n) => n * 0.5));
+    setLampRole(lamp, 'head', 0.5);
+    expect(numbers()).toEqual(half);
+  });
+});
+
+describe('lampRoles', () => {
+  it('makes the nose the head going forward', () => {
+    expect(lampRoles('forward')).toEqual({ nose: 'head', tail: 'tail' });
+  });
+
+  it('swaps the ends in reverse', () => {
+    expect(lampRoles('reverse')).toEqual({ nose: 'tail', tail: 'head' });
+  });
+});
+
+describe('setTrainLamps', () => {
+  it('lights the engine and the last visible wagon, and swaps in reverse', () => {
+    const loco = buildLocomotive();
+    const wagons = buildWagons(3);
+    setTrainLamps(loco, wagons, 'forward');
+    expect(roleOf(loco, 'lamp-nose')).toBe('head');
+    expect(roleOf(part(wagons, 'wagon-3'), 'lamp-tail')).toBe('tail');
+    expect(roleOf(part(wagons, 'wagon-1'), 'lamp-tail')).toBe('off');
+    expect(roleOf(part(wagons, 'wagon-2'), 'lamp-tail')).toBe('off');
+
+    part(wagons, 'wagon-3').visible = false;
+    setTrainLamps(loco, wagons, 'forward');
+    expect(roleOf(part(wagons, 'wagon-2'), 'lamp-tail')).toBe('tail');
+    expect(roleOf(part(wagons, 'wagon-3'), 'lamp-tail')).toBe('off');
+
+    setTrainLamps(loco, wagons, 'reverse');
+    expect(roleOf(loco, 'lamp-nose')).toBe('tail');
+    expect(roleOf(part(wagons, 'wagon-2'), 'lamp-tail')).toBe('head');
+  });
+
+  it('gives a lone engine its role in reverse', () => {
+    const loco = buildLocomotive();
+    setTrainLamps(loco, buildWagons(0), 'reverse');
+    expect(roleOf(loco, 'lamp-nose')).toBe('tail');
+  });
+
+  it('does not throw when there are no lamps', () => {
+    expect(() => setTrainLamps(new Group(), new Group(), 'forward')).not.toThrow();
+  });
+});
