@@ -214,6 +214,92 @@ describe('validateLayout', () => {
       const junk = { ...makeLayout([]), road: [null, 3] } as unknown as Layout;
       expect(() => validateLayout(junk)).not.toThrow();
     });
+
+    it('reports each road piece beyond a gap, and nothing for the whole road', () => {
+      const gapped = makeLayout([], 4, 4, [], undefined, [
+        road('r-0', 'straight', 1, 0, 1),
+        road('r-1', 'straight', 1, 1, 1),
+        road('r-3', 'straight', 1, 3, 1),
+      ]);
+      expect(validateLayout(gapped)).toEqual([expect.objectContaining({ code: 'road-disconnected', id: 'r-3' })]);
+      expect(validateLayout(gapped)[0]?.message).toContain('cut off');
+      const whole = makeLayout([], 4, 4, [], undefined, [
+        road('r-0', 'straight', 1, 0, 1),
+        road('r-1', 'straight', 1, 1, 1),
+        road('r-2', 'straight', 1, 2, 1),
+        road('r-3', 'straight', 1, 3, 1),
+      ]);
+      expect(validateLayout(whole)).toEqual([]);
+    });
+
+    it('reports the whole second stretch of two separate stretches, in array order', () => {
+      const layout = makeLayout([], 4, 4, [], undefined, [
+        road('a-0', 'straight', 0, 0, 0),
+        road('a-1', 'straight', 1, 0, 0),
+        road('b-0', 'straight', 0, 3, 0),
+        road('b-1', 'straight', 1, 3, 0),
+        road('b-2', 'straight', 2, 3, 0),
+      ]);
+      expect(codes(layout)).toEqual(['road-disconnected', 'road-disconnected', 'road-disconnected']);
+      expect(validateLayout(layout).map((issue) => issue.id)).toEqual(['b-0', 'b-1', 'b-2']);
+    });
+
+    it('reports a ring of road beside an open road, but not a ring on its own', () => {
+      const beside = makeLayout([], 4, 4, [], undefined, [...circle(2, 2, 'rr'), road('s-0', 'straight', 0, 0, 0)]);
+      expect(validateLayout(beside).map((issue) => issue.id).sort()).toEqual(['rr-ne', 'rr-nw', 'rr-se', 'rr-sw']);
+      expect(codes(beside)).toEqual(['road-disconnected', 'road-disconnected', 'road-disconnected', 'road-disconnected']);
+      expect(validateLayout(makeLayout([], 4, 4, [], undefined, circle(2, 2, 'rr')))).toEqual([]);
+    });
+
+    it('accepts a single lone piece and reports the second of two lone pieces', () => {
+      expect(validateLayout(makeLayout([], 4, 4, [], undefined, [road('one', 'straight', 0, 0, 0)]))).toEqual([]);
+      const two = makeLayout([], 4, 4, [], undefined, [road('one', 'straight', 0, 0, 0), road('two', 'straight', 3, 3, 1)]);
+      expect(validateLayout(two)).toEqual([expect.objectContaining({ code: 'road-disconnected', id: 'two' })]);
+    });
+
+    it('does not report a piece twice for one mistake', () => {
+      const run = [road('r-0', 'straight', 1, 0, 1), road('r-1', 'straight', 1, 1, 1)];
+      const build = (extra: RoadPiece): Layout => makeLayout([], 4, 4, [], undefined, [...run, extra]);
+      const dup = codes(build(road('dup', 'straight', 1, 1, 0)));
+      expect(dup).toEqual(['road-overlap']);
+      expect(dup).not.toContain('road-disconnected');
+      const off = codes(build(road('off', 'straight', 3, 5, 1)));
+      expect(off).toEqual(['road-out-of-bounds']);
+      expect(off).not.toContain('road-disconnected');
+      const bent = codes(build(road('bent', 'straight', 3, 3, 7 as never)));
+      expect(bent).toEqual(['bad-rotation']);
+      expect(bent).not.toContain('road-disconnected');
+    });
+
+    it('judges a whole run on its own when an off-board or unreadable piece comes first in the array', () => {
+      const run = [road('r-0', 'straight', 1, 0, 1), road('r-1', 'straight', 1, 1, 1), road('r-2', 'straight', 1, 2, 1)];
+      const offFirst = makeLayout([], 4, 4, [], undefined, [road('off', 'straight', 3, 5, 1), ...run]);
+      expect(codes(offFirst)).toEqual(['road-out-of-bounds']);
+      const bentFirst = makeLayout([], 4, 4, [], undefined, [road('bent', 'straight', 1, 3, 7 as never), ...run]);
+      expect(codes(bentFirst)).toEqual(['bad-rotation']);
+      const strayed: Layout = { ...sampleLayout, road: [road('off', 'straight', 99, 99, 1), ...(sampleLayout.road ?? [])] };
+      expect(codes(strayed)).toEqual(['road-out-of-bounds']);
+    });
+
+    it('blames only the unreadable piece when it sits in the middle of the road', () => {
+      const swap = (change: Partial<RoadPiece>): Layout => ({
+        ...sampleLayout,
+        road: sampleLayout.road?.map((p) => (p.id === 'r-south-10' ? { ...p, ...change } : p)),
+      });
+      expect(codes(swap({ rotation: 7 as never }))).toEqual(['bad-rotation']);
+      expect(codes(swap({ kind: 'bogus' as never }))).toEqual(['unknown-kind']);
+    });
+
+    it("(success criterion) names the sample road's pieces beyond a removed piece, and nothing when it is whole", () => {
+      const gapped: Layout = { ...sampleLayout, road: sampleLayout.road?.filter((p) => p.id !== 'r-south-10') };
+      expect(validateLayout(gapped)).toEqual(
+        ['r-south-11', 'r-south-12', 'r-south-13', 'r-south-14', 'r-south-15', 'r-south-16', 'r-south-17', 'r-south-18'].map((id) => expect.objectContaining({ code: 'road-disconnected', id })),
+      );
+      const text = formatIssues(validateLayout(gapped));
+      expect(text.startsWith('The track layout has 8 problems')).toBe(true);
+      expect(text).toContain('"r-south-18"');
+      expect(validateLayout(sampleLayout)).toEqual([]);
+    });
   });
 
   describe('stations', () => {
@@ -314,11 +400,11 @@ describe('validateLayout', () => {
     it('turns the sample layout into the page message when a tree stands on its platform, and back when it is moved off', () => {
       const moved: Layout = {
         ...sampleLayout,
-        scenery: sampleLayout.scenery.map((item) => (item.id === 'tree-1' ? { ...item, col: 8, row: 2 } : item)),
+        scenery: sampleLayout.scenery.map((item) => (item.id === 'tree-1' ? { ...item, col: 16, row: 7 } : item)),
       };
       expect(formatIssues(validateLayout(moved))).toBe(
         'The track layout has 1 problem and cannot be shown:\n' +
-          '- Station "station-1" has its platform on tree "tree-1" at column 8, row 2.',
+          '- Station "station-1" has its platform on tree "tree-1" at column 16, row 7.',
       );
       expect(validateLayout(sampleLayout)).toEqual([]);
       expect(formatIssues(validateLayout(sampleLayout))).toBe('');

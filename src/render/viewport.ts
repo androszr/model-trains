@@ -111,6 +111,26 @@ export const NEAR_REACH_BUDGET = 0.25;
 const MAX_DEPTH_STEP = 0.009;
 
 /**
+ * The closest the camera may come to the board's centre of view, before any
+ * hill raises it: a quarter of the board's bounding radius, at least 0.6 —
+ * but never further than `MAX_CLOSEST_ZOOM`, so a bigger board does not take
+ * away how close one can get to a train. The one thing that may push it past
+ * that cap is depth precision: the near clip is an eighth of this, and at
+ * `maxDistance` the depth step (≈ z² / (near · 2²⁴)) must stay under
+ * `MAX_DEPTH_STEP`, which only binds on a big board on a narrow screen.
+ */
+export function closestZoom(boardRadius: number, maxDistance = 0): number {
+  const byBoard = Math.max(0.6, Math.min(boardRadius * 0.25, MAX_CLOSEST_ZOOM));
+  return Math.max(byBoard, (8 * maxDistance ** 2) / (MAX_DEPTH_STEP * 2 ** 24));
+}
+
+/**
+ * The cap on `closestZoom`: what the original 24 × 14 board gave, so its
+ * views are unchanged and a grown board zooms in just as close.
+ */
+export const MAX_CLOSEST_ZOOM = (Math.hypot(24, 14) / 2) * 0.25;
+
+/**
  * The closest zoom, the near clip and the camera's height floor together.
  * `hillClearance` is the height the camera itself must stay above (the hill's
  * peak plus a margin, 0 for none). The near clip rectangle reaches

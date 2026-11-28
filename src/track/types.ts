@@ -136,6 +136,7 @@ export type IssueCode =
   | 'road-out-of-bounds'
   | 'road-overlap'
   | 'road-on-track'
+  | 'road-disconnected'
   | 'scenery-on-road'
   | 'hill-footprint'
   | 'hill-height'

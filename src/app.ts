@@ -1,12 +1,14 @@
 import { Color, PCFShadowMap, PerspectiveCamera, Scene, Timer, Vector3, WebGLRenderer } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { attachThrottleControls } from './drive/controls';
-import { applyAction, createThrottle, stepThrottle } from './drive/throttle';
+import { applyCameraInput, blendOffset, ease, type Offset, RESET_SECONDS, startOffset } from './render/cameraInput';
+import { loadedConfig, type TrainLoad, travelGradient } from './drive/load';
+import { applyAction, createThrottle, DEFAULT_THROTTLE_CONFIG, stepThrottle } from './drive/throttle';
 import { createLights } from './render/lights';
-import { findLocomotive, LOCOMOTIVE_LENGTH, LOCOMOTIVE_WHEEL_RADIUS, placeLocomotive } from './render/locomotive';
+import { findLocomotive, LOCOMOTIVE_LENGTH, LOCOMOTIVE_WHEEL_RADIUS, placeLocomotive, placeRods } from './render/locomotive';
 import { PALETTE } from './render/palette';
 import { RAIL_TOP } from './render/track';
-import { closeLimits, computeViewport, farPlane, fitDistance, liftOffset, MAX_POLAR_ANGLE, panLimit, polarLimit } from './render/viewport';
+import { closeLimits, closestZoom, computeViewport, farPlane, fitDistance, liftOffset, MAX_POLAR_ANGLE, panLimit, polarLimit } from './render/viewport';
 import { buildWagons, placeWagons, WAGON_WHEEL_RADIUS } from './render/wagons';
 import { spinWheels } from './render/wheels';
 import { buildWorld } from './render/world';
@@ -20,16 +22,16 @@ import { WAGON_COUNT, wagonPoses } from './track/wagons';
 import { advanceWheelAngle } from './track/wheels';
 
 const FOV_DEGREES = 45;
-/** The camera's starting elevation above the table, looking from the south. */
-const START_ELEVATION = (50 * Math.PI) / 180;
 /** Room left around the board when framing it. */
 const FRAME_PADDING = 1.1;
 
 /**
  * Draws `layout` on `canvas` and keeps it interactive. Mobile and desktop
- * share this one canvas and scene tree; they differ only in input (mouse
- * drag, wheel and right-drag pan, or one-finger orbit and two-finger pinch
- * and pan — the controls' own handling) and in viewport, both handled here.
+ * share this one canvas and scene tree; they differ only in input (drag to
+ * slide the table, right-drag or Shift-drag to turn it, wheel to zoom toward
+ * the pointer; or one finger to slide, two to turn and pinch — the gesture
+ * map is `cameraInput.ts`) and in viewport, both handled here. A double-click
+ * or the Reset view button glides back to the starting view.
  * Both shells also share the throttle panel; they differ only in whether a
  * tap or a click presses its buttons. The orbit controls never listen to the
  * keyboard: the keys drive the engine, never the view.
@@ -38,7 +40,7 @@ const FRAME_PADDING = 1.1;
 export function startApp(
   canvas: HTMLCanvasElement,
   layout: Layout,
-  ui: { throttle: HTMLElement | null; readout: HTMLElement | null } = { throttle: null, readout: null },
+  ui: { throttle: HTMLElement | null; readout: HTMLElement | null; resetView?: HTMLElement | null } = { throttle: null, readout: null },
 ): () => void {
   const renderer = new WebGLRenderer({ canvas, antialias: true });
   renderer.shadowMap.enabled = true;
@@ -58,7 +60,7 @@ export function startApp(
 
   const camera = new PerspectiveCamera(FOV_DEGREES, 1, 0.05, 200);
   const controls = new OrbitControls(camera, canvas);
-  controls.enableDamping = true;
+  applyCameraInput(controls);
   controls.target.set(0, 0, 0);
   // Just under a quarter turn from straight down: never under the table.
   // Tightened every frame near a hill (see the animation loop).
@@ -68,7 +70,6 @@ export function startApp(
   // `controls.cursor` — the origin, the board's centre. The centre of the
   // screen is therefore always over the table: right-drag or a two-finger pan
   // can neither lose the board nor drop the view under the table.
-  controls.screenSpacePanning = false;
   controls.cursor.set(0, 0, 0);
   controls.maxTargetRadius = panLimit(size.width, size.depth);
 
@@ -89,7 +90,7 @@ export function startApp(
     controls.maxDistance = fit * 2;
     // Never closer than the floor, so `polarLimit` can always hold the height,
     // and the floor high enough that the near clip never cuts into the hill.
-    const close = closeLimits(Math.max(0.6, boardRadius * 0.25), hillTop, FOV_DEGREES, view.aspect, controls.maxDistance);
+    const close = closeLimits(closestZoom(boardRadius, controls.maxDistance), hillTop, FOV_DEGREES, view.aspect, controls.maxDistance);
     controls.minDistance = close.minDistance;
     clearance = close.clearance;
     camera.aspect = view.aspect;
@@ -102,7 +103,8 @@ export function startApp(
     const offset = camera.position.clone().sub(controls.target);
     if (framed === 0 || offset.lengthSq() === 0) {
       // First frame: from the south and above, the whole board in view.
-      offset.copy(new Vector3(0, Math.sin(START_ELEVATION), Math.cos(START_ELEVATION))).multiplyScalar(fit);
+      const start = startOffset(fit);
+      offset.set(start.x, start.y, start.z);
     } else {
       // Keep the person's zoom relative to the new framing, so a phone
       // turning to portrait still shows the whole board.
@@ -117,6 +119,27 @@ export function startApp(
   resize();
   window.addEventListener('resize', resize);
 
+  // Back to the starting view, gliding rather than jumping so the person can
+  // see where they were. Any new drag, pinch or wheel cancels the glide.
+  let glide: { fromTarget: Vector3; fromOffset: Offset; elapsed: number } | null = null;
+  const resetView = (): void => {
+    const offset = camera.position.clone().sub(controls.target);
+    glide = { fromTarget: controls.target.clone(), fromOffset: { x: offset.x, y: offset.y, z: offset.z }, elapsed: 0 };
+  };
+  const cancelGlide = (): void => {
+    glide = null;
+  };
+  controls.addEventListener('start', cancelGlide);
+  canvas.addEventListener('dblclick', resetView);
+  // A mouse click must not leave the button focused: Space stops the engine,
+  // and with the button focused it would press the button instead. A
+  // keyboard press (detail 0) keeps focus where the person put it.
+  const onResetClick = (event: MouseEvent): void => {
+    resetView();
+    if (event.detail > 0 && event.currentTarget instanceof HTMLElement) event.currentTarget.blur();
+  };
+  ui.resetView?.addEventListener('click', onResetClick);
+
   // The throttle starts stopped and facing forward on every visit; nothing is
   // saved. Its one output is the signed speed, in cells per second.
   let throttle = createThrottle();
@@ -127,7 +150,8 @@ export function startApp(
   throttleUi.render(throttle);
 
   // Each frame steps the throttle, moves the engine by its speed, turns every
-  // wheel by the distance it rolled and steps the coupling slack, then places
+  // wheel by the distance it rolled (and moves the engine's side rods on its
+  // wheel angle) and steps the coupling slack, then places
   // the wagons on the stretched gaps. The browser suspends the animation loop
   // while the tab is hidden; on the way back `stepThrottle`, `advanceDistance`
   // and `stepSlack` each cap the long gap, so the engine neither lurches to a
@@ -139,11 +163,14 @@ export function startApp(
   // less than the engine, and their wheels turn only by what they rolled.
   let wagonWheelAngles = new Array<number>(WAGON_COUNT).fill(0);
   let slack = createSlack();
+  // The track is level everywhere today, so the slope under the engine is 0. The "climbing stretch" follow-up card replaces this constant with a lookup along the path at the engine's distance.
+  const slopeUnderEngine = 0;
   renderer.setAnimationLoop((time) => {
     // three.js hands the frame time in milliseconds; the timer turns it into
     // seconds since the previous frame.
     const dt = timer.update(time).getDelta();
-    throttle = stepThrottle(throttle, dt);
+    const load: TrainLoad = { wagonCount: WAGON_COUNT, gradient: travelGradient(slopeUnderEngine, throttle.direction) };
+    throttle = stepThrottle(throttle, dt, loadedConfig(DEFAULT_THROTTLE_CONFIG, load));
     if (path && locomotive) {
       const previous = distance;
       distance = advanceDistance(distance, throttle.speed, dt, path.length);
@@ -157,6 +184,7 @@ export function startApp(
       slack = nextSlack;
       placeLocomotive(locomotive, path.poseAt(distance));
       spinWheels(locomotive, locoWheelAngle);
+      placeRods(locomotive, locoWheelAngle);
       // The engine is placed by its centre; the first coupling hangs off its
       // rear buffer. `wagonPoses` wraps the distance round the loop itself.
       const locoRearDistance = distance - LOCOMOTIVE_LENGTH / 2;
@@ -164,6 +192,14 @@ export function startApp(
       wagons.children.forEach((wagon, k) => spinWheels(wagon, wagonWheelAngles[k] ?? 0));
     }
     throttleUi.render(throttle);
+    if (glide) {
+      glide.elapsed += dt;
+      const t = ease(glide.elapsed / RESET_SECONDS);
+      const offset = blendOffset(glide.fromOffset, startOffset(framed), t);
+      controls.target.copy(glide.fromTarget).multiplyScalar(1 - t);
+      camera.position.set(controls.target.x + offset.x, controls.target.y + offset.y, controls.target.z + offset.z);
+      if (t >= 1) glide = null;
+    }
     // The controls clamp the polar angle to this limit, but before they apply
     // the frame's zoom, so the limit set here is for last frame's distance.
     // Far out it is the plain limit.
@@ -184,6 +220,9 @@ export function startApp(
   return () => {
     renderer.setAnimationLoop(null);
     window.removeEventListener('resize', resize);
+    controls.removeEventListener('start', cancelGlide);
+    canvas.removeEventListener('dblclick', resetView);
+    ui.resetView?.removeEventListener('click', onResetClick);
     throttleUi.dispose();
     timer.dispose();
     controls.dispose();

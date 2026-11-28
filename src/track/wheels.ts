@@ -22,3 +22,27 @@ export function advanceWheelAngle(angle: number, stepDistance: number, radius: n
   // Floating point can land exactly on TAU for a tiny negative input.
   return wrapped >= TAU ? 0 : wrapped;
 }
+
+/** A quarter of a turn: the lead one side of a locomotive has over the other. */
+export const QUARTER_TURN = TAU / 4;
+
+/** Where a pin on a wheel sits relative to the axle, in the model's frame. */
+export interface CrankOffset {
+  readonly along: number;
+  readonly up: number;
+}
+
+/**
+ * Where a pin fixed to a wheel sits relative to the axle, in the model's frame
+ * (`along` the nose, `up` from the axle), given the wheel's forward roll from
+ * `advanceWheelAngle`. The sign matches the wheel marks: at rest the pin is at
+ * the front, and rolling forward carries it down. `phase` sets one side a
+ * quarter-turn ahead of the other. A radius that is not positive, or an input
+ * that is not finite, gives the axle itself.
+ */
+export function crankOffset(angle: number, crankRadius: number, phase = 0): CrankOffset {
+  if (!(crankRadius > 0) || !Number.isFinite(crankRadius) || !Number.isFinite(angle) || !Number.isFinite(phase)) {
+    return { along: 0, up: 0 };
+  }
+  return { along: crankRadius * Math.cos(angle + phase), up: -crankRadius * Math.sin(angle + phase) };
+}

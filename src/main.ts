@@ -17,8 +17,10 @@ function main(): void {
   // The panel drives nothing without a running scene, so every failure path
   // removes it rather than leaving dead buttons on screen.
   const throttlePanel = document.querySelector<HTMLElement>('#throttle');
+  const viewPanel = document.querySelector<HTMLElement>('#view');
   if (!canvas) {
     throttlePanel?.remove();
+    viewPanel?.remove();
     showMessage(message, 'The page is missing its drawing area.');
     return;
   }
@@ -26,6 +28,7 @@ function main(): void {
   const issues = validateLayout(sampleLayout);
   if (issues.length > 0) {
     throttlePanel?.remove();
+    viewPanel?.remove();
     showMessage(message, formatIssues(issues));
     return;
   }
@@ -34,10 +37,12 @@ function main(): void {
 
   let dispose: (() => void) | undefined;
   try {
-    dispose = startApp(canvas, sampleLayout, { throttle: throttlePanel, readout });
+    const resetView = document.querySelector<HTMLElement>('#reset-view');
+    dispose = startApp(canvas, sampleLayout, { throttle: throttlePanel, readout, resetView });
   } catch (error) {
     console.error(error);
     throttlePanel?.remove();
+    viewPanel?.remove();
     showMessage(message, NO_3D);
     return;
   }

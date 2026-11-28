@@ -79,12 +79,13 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `wagons.ts` (wagon placement over the track-path sampler, pure; optional
   per-coupling `extraGaps`),
   `wheels.ts` (`advanceWheelAngle`: rolling without slipping, wrapped to a
-  turn), `slack.ts` (`stepSlack`: per-coupling extra gap from the signed step
+  turn; `crankOffset`: where a pin on a wheel sits for a given roll and
+  quartering phase), `slack.ts` (`stepSlack`: per-coupling extra gap from the signed step
   and the frame time, capped, rippling down the train; `wagonSteps`: how far
   each wagon really rolled, which turns its wheels).
   `types.ts` also carries the optional `road` key (`RoadPiece[]`, the track's
   straight/curve grid pieces drawn as road; read as `[]` when absent),
-  `connectivity.ts` has `roadRoute` (the road's ids in driving order), and
+  `connectivity.ts` has `roadRoute` (the road's ids in driving order), the checker refuses a road with a gap in it (`'road-disconnected'`, one issue per sound road piece `roadRoute` never reaches; skipped while a road piece is unreadable or shares a square, so one mistake is reported once), and
   `geometry.ts` has `roadCenterline`/`roadEdges`/`scatterInCell`.
   `connectivity.ts` also has `traceSiding` (a turnout's branch walked to where
   it ends: `rejoins`, `main-port`, `self`, `loose`, `repeat`). `validate.ts`
@@ -117,7 +118,8 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `MIN_HILL_WIDTH_CELLS` (3) squares across its tunnel.
 - `src/render/` + `src/app.ts` — rendering. `src/render/*` builds the
   three.js scene graph (board, road, track, scenery, lights, viewport maths,
-  `locomotive.ts`, the engine and its placement on a pose; `wagons.ts`, wagon
+  `locomotive.ts`, the engine, its two quartered side rods (`placeRods`,
+  pinned where the wheel marks are) and its placement on a pose; `wagons.ts`, wagon
   meshes, placed each frame; `wheels.ts` (`addWheelMark`, `spinWheels`: the
   one place that knows the wheel spin sign); `road.ts` draws the
   road under the ballast, `sweep.ts` holds the profile sweep the road, track
@@ -131,6 +133,10 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `keys.ts` key → action, `controls.ts` the one DOM adapter); imports nothing
   from `src/render/` or `three`; `src/app.ts` joins `throttle.speed` to the
   locomotive once per frame (plan `plans/2026-11-15-locomotive-throttle.md`).
+  `load.ts` (plan `plans/2026-11-15-braking-gradient-and-weight.md`):
+  `trainMass`, `loadedConfig(config, load)` returns a `ThrottleConfig` whose
+  rates account for wagon count and gradient; `travelGradient` signs the slope
+  by direction; the gradient input is 0 until a sloped stretch exists.
   Per frame, `startApp` runs: `Timer` `dt` → `stepThrottle` →
   `advanceDistance(distance, throttle.speed, dt, …)` → `signedStep` → wheel
   angles and `stepSlack(slack, step, dt)` → place engine and wagons, spin
@@ -198,6 +204,12 @@ four gates on every push and pull request.
   through route, so path, station and tunnel code needed no change.
 - Turnouts are fixed: the train keeps to the main route. `version` stays 1;
   an older build shows an `unknown-kind` issue rather than drawing.
+
+**Decisions** (2026-11-15, plan `2026-11-15-braking-gradient-and-weight`):
+
+- Weight and gradient enter the throttle only through a per-frame
+  `ThrottleConfig` from `loadedConfig`; the gradient input is 0 until a sloped
+  stretch exists.
 
 ## Conventions
 
