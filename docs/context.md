@@ -134,16 +134,24 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   lamps; `placeCrossing` moves the arms and lamps each frame);
   `viewport.ts` also holds the camera's
   `polarLimit`, `closeLimits` and `liftOffset`, which keep it above the hill;
-  `daylight.ts` (plan `plans/2026-11-15-time-of-day-dusk.md`) holds the
-  Day/Dusk fade state `stepDaylight`, `daylightAt(blend)` for every light
-  value, and `applyDaylight`, which moves the sun, recolours the sky light and
-  background and sets `emissiveIntensity` on any mesh tagged with `markGlow` —
-  the station lamp heads and the house and station windows are tagged; the
-  Dusk button sits beside Reset view and `src/app.ts` steps the fade each
-  frame; the station lamp heads glow `stationLampGlow`, kept apart from the
-  engine headlamp's `lampGlow`; `engineGlow.ts` holds the engine's glow
-  levels, the deterministic `fireboxFlicker(seconds)` and `flickerFirebox`,
-  the one glow part written every frame (plan
+  `daylight.ts` (plans `plans/2026-11-15-time-of-day-dusk.md` and
+  `plans/2026-11-21-night-and-day-cycle.md`) holds the three-way `TimeOfDay`
+  (`'day' | 'dusk' | 'night'`, in `TIME_OF_DAY_ORDER`) and its state: `blend`
+  is a position in `[0, 2]` (0 day, 1 dusk, 2 night), `cycleTimeOfDay` steps
+  the target, `startCycle`/`stopCycle` run the day by itself and
+  `stepDaylight` moves either; `daylightAt(position)` blends every light value
+  between the two neighbouring keyframes; `applyDaylight` moves the sun (the
+  moon at night), recolours the sky light and background and sets
+  `emissiveIntensity` on every mesh tagged with `markGlow` (`{ day, dusk,
+  night? }`, night defaulting to dusk) — the station lamp heads and the house
+  and station windows are tagged, and `collectGlow` lists them once at
+  start-up so the per-frame loop never walks the scene. The time-of-day
+  button (label = the setting shown) and Run the day (`aria-pressed`) sit
+  beside Reset view; `src/app.ts` steps the state each frame;
+  the station lamp heads glow `stationLampGlow`, kept apart from the engine
+  headlamp's `lampGlow`; `engineGlow.ts` holds the engine's glow levels, the
+  deterministic `fireboxFlicker(seconds)` and `flickerFirebox`, the one glow
+  part written every frame (plan
   `plans/2026-11-21-cab-glow-and-firebox-flicker.md`))
   and
   constructs in plain Node, which is the seam the tests use; only `src/app.ts`
@@ -237,6 +245,19 @@ four gates on every push and pull request.
 - Lamps and windows glow by emissive materials only, no point lights. The fade
   lasts 1.5 s (`DUSK_SECONDS`), eased with `ease`. The sun moves on a sphere of
   constant radius so its shadow camera stays valid. Nothing is persisted.
+
+**Decisions** (2026-11-28, plan `2026-11-21-night-and-day-cycle`):
+
+- Night is a third keyframe; the blend is piecewise between neighbours, so the
+  day and dusk ends are pinned to exactly what the Day/Dusk card set. A manual
+  step fades one setting per `DUSK_SECONDS`, so Night → Day passes back
+  through dusk. The moon is the same directional light on the same radius,
+  higher (about 50°) and from the east.
+- Run the day: `CYCLE_SECONDS = 240` for day → dusk → night → dusk → day, no
+  holds at the ends; a long frame moves it at most `DUSK_SECONDS` worth.
+  Stopping settles to the nearest setting (not a literal freeze) so the button
+  label stays true; the time-of-day button during a run stops it and aims one
+  past the nearest.
 
 ## Conventions
 

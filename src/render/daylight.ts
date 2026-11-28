@@ -6,51 +6,140 @@ import { PALETTE } from './palette';
 export const SUN_NAME = 'sun';
 export const SKY_LIGHT_NAME = 'sky-light';
 
-export type TimeOfDay = 'day' | 'dusk';
+export type TimeOfDay = 'day' | 'dusk' | 'night';
 
-/** `blend` is how far into dusk the scene is: 0 is full day, 1 is full dusk. */
+/** The settings in blend order: `blend` 0 is day, 1 is dusk, 2 is night. */
+export const TIME_OF_DAY_ORDER = ['day', 'dusk', 'night'] as const;
+
+/** What the time-of-day button says for each setting. */
+export const TIME_OF_DAY_LABEL: Record<TimeOfDay, string> = { day: 'Day', dusk: 'Dusk', night: 'Night' };
+
+/**
+ * `blend` is where in the day the scene is, from 0 (day) through 1 (dusk) to
+ * 2 (night). While `running`, the day moves by itself in `direction`; otherwise
+ * `blend` fades toward `target`. In memory only: nothing here is saved.
+ */
 export interface DaylightState {
   target: TimeOfDay;
   blend: number;
+  running: boolean;
+  direction: 1 | -1;
 }
 
-/** Seconds a full fade between day and dusk takes. */
+/** Seconds a fade between two neighbouring settings takes. */
 export const DUSK_SECONDS = 1.5;
+/** Seconds the running day takes for a whole loop: day, dusk, night, dusk, day. */
+export const CYCLE_SECONDS = 240;
 
-/** Where the sun sits today, as a unit vector from the table's centre. */
+const LAST = TIME_OF_DAY_ORDER.length - 1;
+
+/** Where the sun sits by day, as a unit vector from the table's centre. */
 export const DAY_SUN_DIRECTION: Vector3 = new Vector3(-0.6, 1.6, 0.9).normalize();
 /** Low in the west: an elevation of about 17 degrees. */
 export const DUSK_SUN_DIRECTION: Vector3 = new Vector3(-0.93, 0.29, 0.22).normalize();
+/** The moon: high in the east, an elevation of about 50 degrees, so night shadows fall short and the other way. */
+export const NIGHT_SUN_DIRECTION: Vector3 = new Vector3(0.55, 0.77, -0.32).normalize();
 
 const DAY_SUN_INTENSITY = 2.4;
 const DUSK_SUN_INTENSITY = 1.5;
+const NIGHT_SUN_INTENSITY = 0.5;
 const DAY_SKY_INTENSITY = 1.2;
 const DUSK_SKY_INTENSITY = 0.55;
+const NIGHT_SKY_INTENSITY = 0.25;
 
 /** How far the sun stands from the table's centre for a shadow `reach`; the same at every time of day. */
 export function sunDistance(reach: number): number {
   return reach * Math.hypot(-0.6, 1.6, 0.9);
 }
 
+export function timeOfDayPosition(t: TimeOfDay): number {
+  return TIME_OF_DAY_ORDER.indexOf(t);
+}
+
+/** The setting nearest a blend position; halfway rounds toward day. */
+export function nearestTimeOfDay(position: number): TimeOfDay {
+  const p = Number.isFinite(position) ? Math.min(LAST, Math.max(0, position)) : 0;
+  return TIME_OF_DAY_ORDER[Math.ceil(p - 0.5)] ?? 'day';
+}
+
+/** The setting after `t` on the button: day, dusk, night, then day again. */
+export function nextTimeOfDay(t: TimeOfDay): TimeOfDay {
+  return TIME_OF_DAY_ORDER[(timeOfDayPosition(t) + 1) % TIME_OF_DAY_ORDER.length] ?? 'day';
+}
+
 export function createDaylight(): DaylightState {
-  return { target: 'day', blend: 0 };
+  return { target: 'day', blend: 0, running: false, direction: 1 };
 }
 
-export function toggleTimeOfDay(state: DaylightState): DaylightState {
-  return { ...state, target: state.target === 'day' ? 'dusk' : 'day' };
+/** The time-of-day button: stops any run and aims one setting past the one shown. */
+export function cycleTimeOfDay(state: DaylightState): DaylightState {
+  return { ...state, running: false, target: nextTimeOfDay(shownTimeOfDay(state)) };
 }
 
-/** Moves `blend` toward the target by `dt` of a fade; a long gap moves it one fade at most. */
+/** Run the day from where the light is now; from night it heads back toward dawn. */
+export function startCycle(state: DaylightState): DaylightState {
+  return { ...state, running: true, direction: state.blend >= LAST ? -1 : 1 };
+}
+
+/** Stop the run; the light settles to the nearest setting so the button stays truthful. */
+export function stopCycle(state: DaylightState): DaylightState {
+  return { ...state, running: false, target: nearestTimeOfDay(state.blend) };
+}
+
+/** The setting the button names: the nearest one while running, else the one chosen. */
+export function shownTimeOfDay(state: DaylightState): TimeOfDay {
+  return state.running ? nearestTimeOfDay(state.blend) : state.target;
+}
+
+/**
+ * Moves the day on by `dt`. A long gap (a hidden tab) moves it by at most
+ * `DUSK_SECONDS` of time, so the light carries on rather than jumping.
+ */
 export function stepDaylight(state: DaylightState, dt: number): DaylightState {
   if (!Number.isFinite(dt) || dt < 0) return state;
-  const goal = state.target === 'dusk' ? 1 : 0;
-  const step = Math.min(dt, DUSK_SECONDS) / DUSK_SECONDS;
-  const blend = goal > state.blend ? Math.min(goal, state.blend + step) : Math.max(goal, state.blend - step);
+  const step = Math.min(dt, DUSK_SECONDS);
+  if (state.running) {
+    let blend = state.blend + (state.direction * step * 4) / CYCLE_SECONDS;
+    let direction = state.direction;
+    if (blend > LAST) {
+      blend = 2 * LAST - blend;
+      direction = -1;
+    } else if (blend < 0) {
+      blend = -blend;
+      direction = 1;
+    }
+    return { ...state, blend, direction };
+  }
+  const goal = timeOfDayPosition(state.target);
+  const move = step / DUSK_SECONDS;
+  const blend = goal > state.blend ? Math.min(goal, state.blend + move) : Math.max(goal, state.blend - move);
   return { ...state, blend };
 }
 
+/** The two bits of a button `paintDaylightButtons` writes; a real `HTMLElement` is one. */
+export interface ButtonLike {
+  textContent: string | null;
+  setAttribute(name: string, value: string): void;
+}
+
+/**
+ * Writes the state onto the two buttons: the time-of-day button names the
+ * setting shown (text and `aria-label`), Run the day reports `aria-pressed`.
+ * Returns the setting it painted, so a caller repaints only when it changes.
+ */
+export function paintDaylightButtons(state: DaylightState, timeOfDay?: ButtonLike | null, runDay?: ButtonLike | null): TimeOfDay {
+  const shown = shownTimeOfDay(state);
+  const label = TIME_OF_DAY_LABEL[shown];
+  if (timeOfDay) {
+    timeOfDay.textContent = label;
+    timeOfDay.setAttribute('aria-label', `Time of day: ${label}`);
+  }
+  runDay?.setAttribute('aria-pressed', String(state.running));
+  return shown;
+}
+
 export function isSettled(state: DaylightState): boolean {
-  return state.blend === (state.target === 'dusk' ? 1 : 0);
+  return !state.running && state.blend === timeOfDayPosition(state.target);
 }
 
 export interface Daylight {
@@ -58,49 +147,96 @@ export interface Daylight {
   sky: Color;
   ground: Color;
   skyIntensity: number;
-  /** 0 by day, 1 at dusk, eased. */
+  /** How lit a lamp marked `{ day: 0, dusk: 1 }` is: 0 by day, 1 at dusk and all night. */
   glow: number;
+  /** Which pair of settings the position is between: 0 is day to dusk, 1 is dusk to night. */
+  segment: 0 | 1;
+  /** How far along that pair, eased: 0 at the earlier setting, 1 at the later. */
+  t: number;
 }
 
-/** Every light value for `blend` (0 day, 1 dusk); the day end is exactly what the scene used before dusk existed. */
-export function daylightAt(blend: number): Daylight {
-  const t = ease(blend);
-  const mix = (from: number, to: number): number => from + (to - from) * t;
+interface Keyframe {
+  sun: number;
+  sunIntensity: number;
+  direction: Vector3;
+  sky: number;
+  ground: number;
+  skyIntensity: number;
+}
+
+const KEYFRAMES: readonly Keyframe[] = [
+  { sun: PALETTE.sun, sunIntensity: DAY_SUN_INTENSITY, direction: DAY_SUN_DIRECTION, sky: PALETTE.sky, ground: PALETTE.grass, skyIntensity: DAY_SKY_INTENSITY },
+  { sun: PALETTE.duskSun, sunIntensity: DUSK_SUN_INTENSITY, direction: DUSK_SUN_DIRECTION, sky: PALETTE.duskSky, ground: PALETTE.duskGround, skyIntensity: DUSK_SKY_INTENSITY },
+  { sun: PALETTE.nightSun, sunIntensity: NIGHT_SUN_INTENSITY, direction: NIGHT_SUN_DIRECTION, sky: PALETTE.nightSky, ground: PALETTE.nightGround, skyIntensity: NIGHT_SKY_INTENSITY },
+];
+
+/**
+ * Every light value for a position (0 day, 1 dusk, 2 night), blended between
+ * the two neighbouring settings; the day and dusk ends are exactly what they
+ * were before night existed.
+ */
+export function daylightAt(position: number): Daylight {
+  const p = Number.isFinite(position) ? Math.min(LAST, Math.max(0, position)) : 0;
+  const segment = Math.min(LAST - 1, Math.floor(p)) as 0 | 1;
+  const from = KEYFRAMES[segment] as Keyframe;
+  const to = KEYFRAMES[segment + 1] as Keyframe;
+  const t = ease(p - segment);
+  const mix = (a: number, b: number): number => a + (b - a) * t;
   return {
     sun: {
-      color: new Color().lerpColors(new Color(PALETTE.sun), new Color(PALETTE.duskSun), t),
-      intensity: mix(DAY_SUN_INTENSITY, DUSK_SUN_INTENSITY),
-      direction: new Vector3().lerpVectors(DAY_SUN_DIRECTION, DUSK_SUN_DIRECTION, t).normalize(),
+      color: new Color().lerpColors(new Color(from.sun), new Color(to.sun), t),
+      intensity: mix(from.sunIntensity, to.sunIntensity),
+      direction: new Vector3().lerpVectors(from.direction, to.direction, t).normalize(),
     },
-    sky: new Color().lerpColors(new Color(PALETTE.sky), new Color(PALETTE.duskSky), t),
-    ground: new Color().lerpColors(new Color(PALETTE.grass), new Color(PALETTE.duskGround), t),
-    skyIntensity: mix(DAY_SKY_INTENSITY, DUSK_SKY_INTENSITY),
-    glow: t,
+    sky: new Color().lerpColors(new Color(from.sky), new Color(to.sky), t),
+    ground: new Color().lerpColors(new Color(from.ground), new Color(to.ground), t),
+    skyIntensity: mix(from.skyIntensity, to.skyIntensity),
+    glow: segment === 0 ? t : 1,
+    segment,
+    t,
   };
 }
 
-/** Marks a mesh to glow: its emissive intensity is `day` by day and `dusk` at dusk. */
-export function markGlow(mesh: Mesh, glow: { day: number; dusk: number }): void {
-  mesh.userData.glow = { day: glow.day, dusk: glow.dusk };
+interface GlowMark {
+  day: number;
+  dusk: number;
+  night?: number;
 }
 
-function glowOf(value: unknown): { day: number; dusk: number } | null {
+/** Marks a mesh to glow: its emissive intensity is `day` by day, `dusk` at dusk and `night` (default `dusk`) at night. */
+export function markGlow(mesh: Mesh, glow: GlowMark): void {
+  mesh.userData.glow = glow.night === undefined ? { day: glow.day, dusk: glow.dusk } : { day: glow.day, dusk: glow.dusk, night: glow.night };
+}
+
+/** Reads a glow mark; one written before night existed reads its night as its dusk. */
+function glowOf(value: unknown): Required<GlowMark> | null {
   if (typeof value !== 'object' || value === null) return null;
-  const { day, dusk } = value as { day?: unknown; dusk?: unknown };
-  return typeof day === 'number' && typeof dusk === 'number' ? { day, dusk } : null;
+  const { day, dusk, night } = value as { day?: unknown; dusk?: unknown; night?: unknown };
+  if (typeof day !== 'number' || typeof dusk !== 'number') return null;
+  return { day, dusk, night: typeof night === 'number' ? night : dusk };
 }
 
-/** Sets the sun, the sky light, the background and every marked glow part to `blend`. */
-export function applyDaylight(scene: Scene, world: Object3D, blend: number): void {
-  const light = daylightAt(blend);
-  const sun = scene.getObjectByName(SUN_NAME);
+/** Every marked glow part in `world`. Walk the scene once and reuse the list every frame. */
+export function collectGlow(world: Object3D): Mesh[] {
+  const found: Mesh[] = [];
+  world.traverse((object) => {
+    if (glowOf(object.userData.glow) && (object as Mesh).material instanceof MeshStandardMaterial) found.push(object as Mesh);
+  });
+  return found;
+}
+
+/** Sets the sun, the sky light, the background and every glow part to a position (0 day, 1 dusk, 2 night). */
+export function applyDaylight(scene: Scene, world: Object3D, position: number, glow: readonly Mesh[] = collectGlow(world)): void {
+  const light = daylightAt(position);
+  // The lights hang straight off the scene: look there only, never down through the world.
+  const sun = scene.children.find((child) => child.name === SUN_NAME);
   if (sun instanceof DirectionalLight) {
     const radius = sun.position.length();
     sun.color.copy(light.sun.color);
     sun.intensity = light.sun.intensity;
     sun.position.copy(light.sun.direction).multiplyScalar(radius);
   }
-  const sky = scene.getObjectByName(SKY_LIGHT_NAME);
+  const sky = scene.children.find((child) => child.name === SKY_LIGHT_NAME);
   if (sky instanceof HemisphereLight) {
     sky.color.copy(light.sky);
     sky.groundColor.copy(light.ground);
@@ -108,10 +244,11 @@ export function applyDaylight(scene: Scene, world: Object3D, blend: number): voi
   }
   if (scene.background instanceof Color) scene.background.copy(light.sky);
 
-  world.traverse((object) => {
-    const glow = glowOf(object.userData.glow);
-    if (!glow) return;
-    const material = (object as Mesh).material;
-    if (material instanceof MeshStandardMaterial) material.emissiveIntensity = glow.day + (glow.dusk - glow.day) * light.glow;
-  });
+  for (const mesh of glow) {
+    const mark = glowOf(mesh.userData.glow);
+    const material = mesh.material;
+    if (!mark || !(material instanceof MeshStandardMaterial)) continue;
+    const [from, to] = light.segment === 0 ? [mark.day, mark.dusk] : [mark.dusk, mark.night];
+    material.emissiveIntensity = from + (to - from) * light.t;
+  }
 }

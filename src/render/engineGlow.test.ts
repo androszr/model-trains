@@ -62,7 +62,7 @@ describe('fireboxLevel', () => {
     markGlow(mesh, FIREBOX_GLOW);
     group.add(mesh);
     scene.add(group);
-    for (const blend of [0, 0.3, 0.75, 1]) {
+    for (const blend of [0, 0.3, 0.75, 1, 1.5, 2]) {
       applyDaylight(scene, group, blend);
       expect(mesh.material.emissiveIntensity).toBeCloseTo(fireboxLevel(blend), 12);
     }
