@@ -37,7 +37,7 @@ them hardcodes one. `pnpm test` is `vitest run` (Node environment, files
 
 ## Reviewers
 
-One row per domain reviewer. `/ship` Phase 6.8 greps the changed-file list
+One row per domain reviewer. `/buildidea` Phase 6.8 greps the changed-file list
 against each regex and spawns every reviewer that matches; `/review --deep`
 hands the diff to the first one. The regex is a floor — a reviewer is also
 spawned on judgment when the diff touches its domain through other files.
@@ -132,8 +132,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   three.js scene graph (board, road, track, scenery, lights, viewport maths,
   `cameraKeys.ts` (the camera's key map and held-key maths, pure; imports only the type `KeyLike` and `isTypingTarget` from `src/drive/keys.ts`),
   `locomotive.ts`, the engine, its two quartered side rods (`placeRods`,
-  pinned where the wheel marks are) and its placement on a pose; `wagons.ts`, wagon
-  meshes, placed each frame; `coaches.ts`, passenger coaches on the wagons' underframe (`placeWagons`/`spinWheels` place them); `wheels.ts` (`addWheelMark`, `spinWheels`: the
+  pinned where the wheel marks are) and its placement on a pose; `wagons.ts`, the freight consist — coal wagon, tanker, brake van (`consistKinds`; `setConsistLength` re-dresses the pool so the brake van is last), one frame and wheel set shared by every kind, placed each frame; `coaches.ts`, passenger coaches on the wagons' underframe (`placeWagons`/`spinWheels` place them); `wheels.ts` (`addWheelMark`, `spinWheels`: the
   one place that knows the wheel spin sign); `road.ts` draws the
   road under the ballast, `sweep.ts` holds the profile sweep the road, track
   and tunnel lining share; `hill.ts` draws the mound, the two stone portals
@@ -377,7 +376,7 @@ coding.
    variation comes from a hash of an id. *(bug auditor)*
 10. **Never commit or push** unless explicitly asked.
 
-The pack's preflight profile (`.claude/skills/ship/PREFLIGHT-web.md`) and the
+The pack's preflight profile (`.claude/skills/buildidea/PREFLIGHT-web.md`) and the
 verifier's standing greps are still written for a generic web app with a
 server; conventions 4 and 6 are worded so that those checks come back empty
 here.
@@ -397,7 +396,7 @@ frame. Green proves nothing about these surfaces:
 
 ## Interview branches
 
-`/ship` asks at most three questions from `.claude/skills/ship/templates/questions.md`.
+`/buildidea` asks at most three questions from `.claude/skills/buildidea/templates/questions.md`.
 Branches that the architecture above already settles should be answered from
 this file rather than asked.
 <!-- END DARK ARMY PACK -->
