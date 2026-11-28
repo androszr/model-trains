@@ -4,7 +4,7 @@ import { roadRoute } from './connectivity';
 import { pieceLength } from './geometry';
 import { buildRoadPath, type RoadPath } from './roadPath';
 import { makeLayout } from './testLayouts';
-import type { Layout, Point2, TrackPiece } from './types';
+import type { Layout, Point2, RoadPiece, TrackPiece } from './types';
 
 const dist = (a: Point2, b: Point2): number => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -14,12 +14,14 @@ function sample(): RoadPath {
   return path;
 }
 
-const roadPieces = (): TrackPiece[] => sampleLayout.road ?? [];
+const roadPieces = (): RoadPiece[] => sampleLayout.road ?? [];
+/** The shape a car drives on a sample road piece: the sample route takes its tee straight through. */
+const driven = (piece: RoadPiece): TrackPiece => ({ ...piece, kind: piece.kind === 'tee' ? 'straight' : piece.kind }) as TrackPiece;
 
 describe('buildRoadPath', () => {
   it('is as long as its pieces add up to', () => {
     const route = roadRoute(sampleLayout);
-    const expected = route.reduce((sum, id) => sum + pieceLength(roadPieces().find((p) => p.id === id) as TrackPiece), 0);
+    const expected = route.reduce((sum, id) => sum + pieceLength(driven(roadPieces().find((p) => p.id === id) as RoadPiece)), 0);
     expect(sample().length).toBeCloseTo(expected, 12);
   });
 
@@ -27,13 +29,20 @@ describe('buildRoadPath', () => {
     expect(sample().pieceIds).toEqual(roadRoute(sampleLayout));
   });
 
-  it('starts at the village end facing west', () => {
+  it('starts at the west end of the station street facing east', () => {
     const pose = sample().poseAt(0);
-    expect(pose.point.x).toBeCloseTo(28, 9);
-    expect(pose.point.z).toBeCloseTo(9.5, 9);
-    expect(pose.tangent.x).toBeCloseTo(-1, 9);
+    expect(pose.point.x).toBeCloseTo(16, 9);
+    expect(pose.point.z).toBeCloseTo(8.5, 9);
+    expect(pose.tangent.x).toBeCloseTo(1, 9);
     expect(pose.tangent.z).toBeCloseTo(0, 9);
-    expect(pose.heading).toBeCloseTo(Math.PI, 9);
+    expect(pose.heading).toBeCloseTo(0, 9);
+  });
+
+  it('drives straight through the T-junction and leaves the village street as a branch', () => {
+    const ids = sample().pieceIds;
+    expect(ids).toContain('r-junction');
+    expect(ids).not.toContain('r-town-18');
+    expect(ids.indexOf('r-south-5')).toBe(ids.indexOf('r-junction') + 1);
   });
 
   it('ends at the south edge facing south', () => {
@@ -48,7 +57,7 @@ describe('buildRoadPath', () => {
   it('puts each piece midpoint inside that piece cell', () => {
     const path = sample();
     path.pieceIds.forEach((id, i) => {
-      const piece = roadPieces().find((p) => p.id === id) as TrackPiece;
+      const piece = driven(roadPieces().find((p) => p.id === id) as RoadPiece);
       const mid = path.poseAt((path.starts[i] as number) + pieceLength(piece) / 2).point;
       expect(Math.floor(mid.x)).toBe(piece.col);
       expect(Math.floor(mid.z)).toBe(piece.row);
@@ -98,6 +107,23 @@ describe('buildRoadPath', () => {
     const bare: Layout = { ...sampleLayout };
     delete bare.road;
     expect(buildRoadPath(bare)).toBeNull();
+  });
+
+  it('turns a quarter when a tee is entered by its stem', () => {
+    // A tee at rotation 0 runs through W–E with its stem to the S; come up the stem from the south.
+    const layout: Layout = {
+      ...makeLayout([]),
+      road: [
+        { id: 'stem', kind: 'straight', col: 1, row: 1, rotation: 1 },
+        { id: 'tee', kind: 'tee', col: 1, row: 0, rotation: 0 },
+      ],
+    };
+    const path = buildRoadPath(layout);
+    expect(path).not.toBeNull();
+    if (!path) return;
+    expect(path.length).toBeCloseTo(1 + Math.PI / 4, 12);
+    const turn = Math.abs(path.poseAt(path.length).heading - path.poseAt(0.5).heading);
+    expect(turn).toBeCloseTo(Math.PI / 2, 6);
   });
 
   it('turns a quarter across a straight into a curve', () => {

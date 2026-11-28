@@ -7,6 +7,8 @@ import type { Layout } from '../track/types';
 import { BENCH, PLATFORM_TOP } from './station';
 import { boardSize } from '../track/geometry';
 import { buildPeople, COATS, coatCount, FORECOURT_GROUND_Y } from './people';
+import { SIDEWALK_TOP } from './road';
+import { ROAD_WIDTH, SIDEWALK_WIDTH } from '../track/constants';
 
 const { width, depth } = boardSize(sampleLayout);
 
@@ -65,7 +67,7 @@ describe('buildPeople', () => {
       const torso = torsoM[i];
       if (!leg || !torso) throw new Error('missing instance');
       if (p.role === 'standing') expect(leg.position.y - leg.scale.y / 2).toBeCloseTo(PLATFORM_TOP, 6);
-      if (p.role === 'walking') expect(leg.position.y - leg.scale.y / 2).toBeCloseTo(FORECOURT_GROUND_Y, 6);
+      if (p.role === 'walking') expect(leg.position.y - leg.scale.y / 2).toBeCloseTo(SIDEWALK_TOP, 6);
       if (p.role === 'sitting') expect(torso.position.y - torso.scale.y / 2).toBeCloseTo(PLATFORM_TOP + BENCH.height, 6);
     });
     expect(placements.filter((p) => p.role === 'standing')).toHaveLength(6);
@@ -89,6 +91,40 @@ describe('buildPeople', () => {
     expect(box.max.x).toBeLessThanOrEqual(16 + O.col - width / 2 + 1e-6);
     expect(box.min.z).toBeGreaterThanOrEqual(1.8 + O.row - depth / 2 - 1e-6);
     expect(box.max.z).toBeLessThanOrEqual(4.0 + O.row - depth / 2 + 1e-6);
+  });
+
+  it('keeps walkers on the station-side pavement, never over the road surface, at pavement height', () => {
+    const fresh = buildPeople(sampleLayout);
+    const world = new Group();
+    world.add(fresh.group);
+    const mesh = parts(fresh.group)[0] as InstancedMesh;
+    const roles = fresh.people[0]?.placements.map((p) => p.role) ?? [];
+    const streetCentre = 3 + O.row + 0.5;
+    for (const seconds of [0, 1, 2.5, 4, 7, 11, 20]) {
+      fresh.place(seconds);
+      world.updateMatrixWorld(true);
+      matrices(mesh).forEach((m, i) => {
+        if (roles[i] !== 'walking') return;
+        const { position, scale } = decompose(m.clone().premultiply(mesh.matrixWorld));
+        const off = streetCentre - position.z;
+        expect(off).toBeGreaterThanOrEqual(ROAD_WIDTH / 2);
+        expect(off).toBeLessThanOrEqual(ROAD_WIDTH / 2 + SIDEWALK_WIDTH);
+        expect(position.y - scale.y / 2).toBeCloseTo(SIDEWALK_TOP, 6);
+      });
+    }
+  });
+
+  it('keeps a station with no street walking on the bare ground', () => {
+    const bare = { ...sampleLayout, road: [] };
+    const fresh = buildPeople(bare);
+    const mesh = parts(fresh.group)[0] as InstancedMesh;
+    const placements = fresh.people[0]?.placements ?? [];
+    expect(placements.filter((p) => p.role === 'walking')).toHaveLength(5);
+    matrices(mesh).forEach((m, i) => {
+      if (placements[i]?.role !== 'walking') return;
+      const { position, scale } = decompose(m);
+      expect(position.y - scale.y / 2).toBeCloseTo(FORECOURT_GROUND_Y, 6);
+    });
   });
 
   it('moves walkers but not sitters between place(0) and place(3)', () => {

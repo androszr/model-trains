@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { LAYOUT_OFFSET as O, reservedZones, sampleLayout } from '../layouts/sample';
 import { traceLoops } from './connectivity';
 import { pieceLength } from './geometry';
-import { forecourtCells, forecourtClear, spanContains, stationCells, stationRun, stationSpan, stationsOf, trainAtPlatform } from './stations';
+import { forecourtCells, forecourtClear, forecourtHasStreet, spanContains, stationCells, stationRun, stationSpan, stationsOf, trainAtPlatform } from './stations';
 import { circle, makeLayout } from './testLayouts';
 import type { Station, TrackPiece } from './types';
 
@@ -81,6 +81,28 @@ describe('forecourt', () => {
 
   it('forecourtClear is false with a road piece in the forecourt', () => {
     const road = [...(sampleLayout.road ?? []), { id: 'road-x', kind: 'straight' as const, col: 12 + O.col, row: 3 + O.row, rotation: 0 as const }];
+    expect(forecourtClear({ ...sampleLayout, road }, station1())).toBe(false);
+  });
+
+  it('forecourtClear stays true with a sidewalked street in the forecourt', () => {
+    const street = (sampleLayout.road ?? []).filter((p) => p.row === 3 + O.row && p.sidewalks === true);
+    expect(street.length).toBeGreaterThanOrEqual(8);
+    expect(forecourtClear(sampleLayout, station1())).toBe(true);
+  });
+
+  it('forecourtHasStreet is true for the sample station street', () => {
+    expect(forecourtHasStreet(sampleLayout, station1())).toBe(true);
+  });
+
+  it('forecourtHasStreet is false, and the forecourt blocked, when the street covers only part of the front', () => {
+    const road = (sampleLayout.road ?? []).filter((p) => !(p.row === 3 + O.row && p.col === 12 + O.col));
+    expect(forecourtHasStreet({ ...sampleLayout, road }, station1())).toBe(false);
+    expect(forecourtClear({ ...sampleLayout, road }, station1())).toBe(false);
+  });
+
+  it('forecourtHasStreet is false for a sidewalked road running across the forecourt', () => {
+    const road = (sampleLayout.road ?? []).map((p) => (p.row === 3 + O.row && p.col === 12 + O.col ? { ...p, rotation: 1 as const } : p));
+    expect(forecourtHasStreet({ ...sampleLayout, road }, station1())).toBe(false);
     expect(forecourtClear({ ...sampleLayout, road }, station1())).toBe(false);
   });
 

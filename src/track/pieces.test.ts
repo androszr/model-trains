@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allPortsOf, cellKey, divergingPort, headingStep, isPieceKind, isRoadKind, oppositeHeading, portsOf, rotateHeading } from './pieces';
+import { allPortsOf, cellKey, divergingPort, headingStep, isPieceKind, isRoadKind, oppositeHeading, portsOf, roadPortsOf, rotateHeading, teeStem } from './pieces';
 import type { Heading, Rotation } from './types';
 
 const HEADINGS: Heading[] = ['N', 'E', 'S', 'W'];
@@ -102,5 +102,33 @@ describe('turnouts', () => {
     expect(isRoadKind('turnout-left')).toBe(false);
     expect(isRoadKind('straight')).toBe(true);
     expect(isRoadKind('curve')).toBe(true);
+  });
+});
+
+describe('road tee', () => {
+  it('has three distinct ports, the through pair first and the stem last, at every rotation', () => {
+    const expected: Heading[][] = [
+      ['W', 'E', 'S'],
+      ['N', 'S', 'W'],
+      ['E', 'W', 'N'],
+      ['S', 'N', 'E'],
+    ];
+    for (const rotation of [0, 1, 2, 3] as const) {
+      const ports = roadPortsOf({ kind: 'tee', rotation });
+      expect(ports).toEqual(expected[rotation]);
+      expect(new Set(ports).size).toBe(3);
+      expect(teeStem({ rotation })).toBe(ports[2]);
+    }
+  });
+
+  it('gives a straight and a curve their two ports', () => {
+    expect(roadPortsOf({ kind: 'straight', rotation: 1 })).toEqual(['N', 'S']);
+    expect(roadPortsOf({ kind: 'curve', rotation: 2 })).toEqual(['S', 'W']);
+  });
+
+  it('accepts tee as a road kind but not roundabout', () => {
+    expect(isRoadKind('tee')).toBe(true);
+    expect(isRoadKind('roundabout')).toBe(false);
+    expect(isPieceKind('tee')).toBe(false);
   });
 });

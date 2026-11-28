@@ -21,7 +21,7 @@ export function makeLayout(
 }
 
 /** The smallest closed loop: four curves in a 2 × 2 block whose top-left is (col, row). */
-export function circle(col: number, row: number, prefix = 'c'): TrackPiece[] {
+export function circle(col: number, row: number, prefix = 'c'): (TrackPiece & RoadPiece)[] {
   return [
     { id: `${prefix}-nw`, kind: 'curve', col, row, rotation: 1 },
     { id: `${prefix}-ne`, kind: 'curve', col: col + 1, row, rotation: 2 },

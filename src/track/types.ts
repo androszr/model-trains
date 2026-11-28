@@ -51,11 +51,25 @@ export interface Station {
 
 export type Structure = Station;
 
+/** The kinds a road may be made of: the track's two, plus the road-only T-junction. */
+export type RoadPieceKind = 'straight' | 'curve' | 'tee';
+
 /**
  * A piece of road: the same grid semantics as a `TrackPiece` (a straight or a
  * quarter curve on one cell, ports on cell-edge midpoints), drawn as road.
+ * A `tee` has three ports: at rotation 0 it runs through W and E with its stem
+ * to the S; each rotation step turns all three clockwise. `sidewalks` is
+ * optional: absent (or anything but `true`) means a plain road with no
+ * sidewalks.
  */
-export type RoadPiece = TrackPiece;
+export interface RoadPiece {
+  id: string;
+  kind: RoadPieceKind;
+  col: number;
+  row: number;
+  rotation: Rotation;
+  sidewalks?: boolean;
+}
 
 export interface Layout {
   version: 1;

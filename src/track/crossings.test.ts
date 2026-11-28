@@ -18,8 +18,8 @@ import { buildLoopPath } from './path';
 import { circle, makeLayout } from './testLayouts';
 import type { RoadPiece, TrackPiece } from './types';
 
-const straight = (id: string, col: number, row: number, rotation: 0 | 1 | 2 | 3): TrackPiece => ({ id, kind: 'straight', col, row, rotation });
-const roadOver = (piece: TrackPiece): RoadPiece[] => [piece];
+const straight = (id: string, col: number, row: number, rotation: 0 | 1 | 2 | 3): TrackPiece & RoadPiece => ({ id, kind: 'straight', col, row, rotation });
+const roadOver = (piece: RoadPiece): RoadPiece[] => [piece];
 
 describe('levelCrossings', () => {
   it('finds exactly the reserved crossing on the sample table', () => {

@@ -41,9 +41,9 @@ describe('buildWorld', () => {
     expect(position.z).toBeCloseTo(-size.depth / 2, 9);
   });
 
-  it('draws the road as two strips below the track surface', () => {
+  it('draws the road as asphalt, a centre line and sidewalks below the track surface', () => {
     const road = find(built(), 'road');
-    expect(road.children.map((c) => c.name)).toEqual(['asphalt', 'road-line']);
+    expect(road.children.map((c) => c.name)).toEqual(['asphalt', 'road-line', 'sidewalk']);
     for (const strip of road.children) {
       const mesh = strip as Mesh;
       expect(mesh.geometry.getAttribute('position').count).toBeGreaterThan(0);
@@ -59,6 +59,20 @@ describe('buildWorld', () => {
     expect(box.max.z).toBeLessThanOrEqual(size.depth / 2 + 1e-9);
     const line = new Box3().setFromObject(find(road, 'road-line'));
     expect(line.max.y).toBeLessThanOrEqual(0.02);
+    const sidewalk = new Box3().setFromObject(find(road, 'sidewalk'));
+    expect(sidewalk.min.y).toBeGreaterThanOrEqual(0);
+    expect(sidewalk.max.y).toBeLessThanOrEqual(0.03);
+    expect(sidewalk.min.x).toBeGreaterThanOrEqual(-size.width / 2);
+    expect(sidewalk.max.x).toBeLessThanOrEqual(size.width / 2);
+    expect(sidewalk.min.z).toBeGreaterThanOrEqual(-size.depth / 2);
+    expect(sidewalk.max.z).toBeLessThanOrEqual(size.depth / 2 + 1e-9);
+    expect((find(road, 'sidewalk') as Mesh).castShadow).toBe(false);
+  });
+
+  it('draws no sidewalk mesh when no road piece has sidewalks', () => {
+    const plain = { ...sampleLayout, road: (sampleLayout.road ?? []).map(({ sidewalks, ...rest }) => (void sidewalks, rest)) };
+    const road = buildRoad(plain);
+    expect(road.children.map((c) => c.name)).toEqual(['asphalt', 'road-line']);
   });
 
   it('draws an empty road group for a layout without a road', () => {

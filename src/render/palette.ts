@@ -7,6 +7,7 @@ export const PALETTE = {
   sleeperWood: 0x5b3a24,
   asphalt: 0x4a4a4f,
   roadLine: 0xe8e2cf,
+  pavement: 0xb9b3a8,
   treeTrunk: 0x6b4423,
   foliage: 0x2f6b2a,
   wall: 0xd9cbb0,

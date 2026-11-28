@@ -1,5 +1,5 @@
 import { LAYOUT_VERSION } from '../track/constants';
-import type { Layout, TrackPiece } from '../track/types';
+import type { Layout, RoadPiece, TrackPiece } from '../track/types';
 
 /** A cell on the board, by column and row. */
 export interface Cell {
@@ -13,13 +13,18 @@ function range(from: number, to: number): number[] {
 }
 
 /** West–east straights along `row`, one per column, ids `<prefix>-<col>`. */
-function straightsAlongRow(row: number, cols: number[], prefix: string): TrackPiece[] {
-  return cols.map((col): TrackPiece => ({ id: `${prefix}-${col}`, kind: 'straight', col, row, rotation: 0 }));
+function straightsAlongRow(row: number, cols: number[], prefix: string): (TrackPiece & RoadPiece)[] {
+  return cols.map((col): TrackPiece & RoadPiece => ({ id: `${prefix}-${col}`, kind: 'straight', col, row, rotation: 0 }));
 }
 
 /** North–south straights along `col`, one per row, ids `<prefix>-<row>`. */
-function straightsAlongCol(col: number, rows: number[], prefix: string): TrackPiece[] {
-  return rows.map((row): TrackPiece => ({ id: `${prefix}-${row}`, kind: 'straight', col, row, rotation: 1 }));
+function straightsAlongCol(col: number, rows: number[], prefix: string): (TrackPiece & RoadPiece)[] {
+  return rows.map((row): TrackPiece & RoadPiece => ({ id: `${prefix}-${row}`, kind: 'straight', col, row, rotation: 1 }));
+}
+
+/** The same road pieces, each marked as having sidewalks. */
+function withSidewalks(pieces: RoadPiece[]): RoadPiece[] {
+  return pieces.map((piece): RoadPiece => ({ ...piece, sidewalks: true }));
 }
 
 /** Every cell in the rectangle `cols` × `rows`. */
@@ -167,13 +172,20 @@ const originalLayout: Layout = {
     { id: 'tree-at-10-5', kind: 'tree', col: 10, row: 5 },
     { id: 'tree-at-7-7', kind: 'tree', col: 7, row: 7 },
   ],
-  // A village street inside the loop, a corner, and a long straight south
-  // through the reserved crossing corridor (col 17), over the track at
-  // (17, 8) and off the board's south edge. In driving order from the village end.
+  // The station street, then the village street and a long straight south, in
+  // driving order from the street's west end (col 8, a dead end on purpose; a
+  // car drives in from there). The street runs along the station's front
+  // (row 3) with sidewalks, turns the corner at (17, 3) and meets the village
+  // street at the T-junction (17, 4); the village street (cols 18-19) is a side
+  // road off it. The country road runs on south through the reserved crossing
+  // corridor (col 17), over the track at (17, 8) and off the board's south
+  // edge, with no sidewalks. 27 pieces.
   road: [
-    { id: 'r-town-19', kind: 'straight', col: 19, row: 4, rotation: 0 },
-    { id: 'r-town-18', kind: 'straight', col: 18, row: 4, rotation: 0 },
-    { id: 'r-corner', kind: 'curve', col: 17, row: 4, rotation: 1 },
+    ...withSidewalks(straightsAlongRow(3, range(8, 16), 'r-street')),
+    { id: 'r-street-corner', kind: 'curve', col: 17, row: 3, rotation: 2, sidewalks: true },
+    { id: 'r-junction', kind: 'tee', col: 17, row: 4, rotation: 3, sidewalks: true },
+    { id: 'r-town-18', kind: 'straight', col: 18, row: 4, rotation: 0, sidewalks: true },
+    { id: 'r-town-19', kind: 'straight', col: 19, row: 4, rotation: 0, sidewalks: true },
     ...straightsAlongCol(17, range(5, 18), 'r-south'),
   ],
   // The station stands south of the reserved north straight, inside the loop; its door faces row 3.

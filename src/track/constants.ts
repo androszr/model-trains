@@ -22,6 +22,8 @@ export const PLATFORM_EDGE_OFFSET = 0.3;
 export const ROAD_WIDTH = 0.5;
 /** Width of the painted line along the road's centre. */
 export const ROAD_LINE_WIDTH = 0.03;
+/** Width of the kerb strip outside each edge of a road that has sidewalks. */
+export const SIDEWALK_WIDTH = 0.1;
 /** Fraction of a cell, on each axis, within which a tree's trunk may wander from the cell centre. */
 export const TREE_SCATTER = 0.6;
 /** The current version of the stored `Layout` shape. */
