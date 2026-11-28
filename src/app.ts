@@ -1,14 +1,16 @@
 import { Color, PCFShadowMap, PerspectiveCamera, Scene, Timer, Vector3, WebGLRenderer } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { attachThrottleControls } from './drive/controls';
+import { attachThrottleControls, attachTrainControls } from './drive/controls';
 import { applyCameraInput, blendOffset, ease, type Offset, RESET_SECONDS, startOffset } from './render/cameraInput';
 import { loadedConfig, type TrainLoad, travelGradient } from './drive/load';
+import { DEFAULT_TRAIN_KIND, type TrainKind } from './drive/train';
 import { applyAction, createThrottle, DEFAULT_THROTTLE_CONFIG, stepThrottle } from './drive/throttle';
 import { createLights } from './render/lights';
 import { findLocomotive, LOCOMOTIVE_LENGTH, LOCOMOTIVE_WHEEL_RADIUS, placeLocomotive, placeRods } from './render/locomotive';
 import { PALETTE } from './render/palette';
 import { RAIL_TOP } from './render/track';
 import { closeLimits, computeViewport, farPlane, fitDistance, liftOffset, MAX_POLAR_ANGLE, panLimit, polarLimit } from './render/viewport';
+import { buildCoaches } from './render/coaches';
 import { buildWagons, placeWagons, WAGON_WHEEL_RADIUS } from './render/wagons';
 import { spinWheels } from './render/wheels';
 import { buildWorld } from './render/world';
@@ -40,7 +42,7 @@ const FRAME_PADDING = 1.1;
 export function startApp(
   canvas: HTMLCanvasElement,
   layout: Layout,
-  ui: { throttle: HTMLElement | null; readout: HTMLElement | null; resetView?: HTMLElement | null } = { throttle: null, readout: null },
+  ui: { throttle: HTMLElement | null; readout: HTMLElement | null; resetView?: HTMLElement | null; train?: HTMLElement | null } = { throttle: null, readout: null },
 ): () => void {
   const renderer = new WebGLRenderer({ canvas, antialias: true });
   renderer.shadowMap.enabled = true;
@@ -55,7 +57,15 @@ export function startApp(
   // The wagons share the engine's parent, so their board-space poses line up.
   // No loop means no engine, and then no wagons either.
   const wagons = buildWagons();
-  if (path && locomotive) world.add(wagons);
+  const coaches = buildCoaches();
+  if (path && locomotive) world.add(wagons, coaches);
+  let trainKind: TrainKind = DEFAULT_TRAIN_KIND;
+  const consistFor = (kind: TrainKind) => (kind === 'passenger' ? coaches : wagons);
+  const showConsist = (kind: TrainKind): void => {
+    wagons.visible = kind === 'freight';
+    coaches.visible = kind === 'passenger';
+  };
+  showConsist(trainKind);
   scene.add(world, ...createLights(size));
 
   const camera = new PerspectiveCamera(FOV_DEGREES, 1, 0.05, 200);
@@ -149,6 +159,15 @@ export function startApp(
   });
   throttleUi.render(throttle);
 
+  // Only the chosen consist is placed and spun; a switch keeps distance,
+  // speed, wheel angles and slack, so it is seamless.
+  const trainUi = attachTrainControls(ui.train ?? null, (kind) => {
+    trainKind = kind;
+    showConsist(kind);
+    trainUi.render(kind);
+  });
+  trainUi.render(trainKind);
+
   // Each frame steps the throttle, moves the engine by its speed, turns every
   // wheel by the distance it rolled (and moves the engine's side rods on its
   // wheel angle) and steps the coupling slack, then places
@@ -188,8 +207,9 @@ export function startApp(
       // The engine is placed by its centre; the first coupling hangs off its
       // rear buffer. `wagonPoses` wraps the distance round the loop itself.
       const locoRearDistance = distance - LOCOMOTIVE_LENGTH / 2;
-      placeWagons(wagons, wagonPoses(path, locoRearDistance, WAGON_COUNT, slack.extraGaps), RAIL_TOP);
-      wagons.children.forEach((wagon, k) => spinWheels(wagon, wagonWheelAngles[k] ?? 0));
+      const consist = consistFor(trainKind);
+      placeWagons(consist, wagonPoses(path, locoRearDistance, WAGON_COUNT, slack.extraGaps), RAIL_TOP);
+      consist.children.forEach((wagon, k) => spinWheels(wagon, wagonWheelAngles[k] ?? 0));
     }
     throttleUi.render(throttle);
     if (glide) {
@@ -224,6 +244,7 @@ export function startApp(
     canvas.removeEventListener('dblclick', resetView);
     ui.resetView?.removeEventListener('click', onResetClick);
     throttleUi.dispose();
+    trainUi.dispose();
     timer.dispose();
     controls.dispose();
     renderer.dispose();

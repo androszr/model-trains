@@ -3,8 +3,9 @@
  * touches (the suite runs in plain Node with no DOM).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { attachThrottleControls } from './controls';
+import { attachThrottleControls, attachTrainControls } from './controls';
 import { createThrottle, notchUp, type ThrottleAction } from './throttle';
+import type { TrainKind } from './train';
 
 type Listener = (event: unknown) => void;
 
@@ -14,8 +15,19 @@ class FakeElement {
   textContent = '';
   blurred = 0;
   parent: FakeElement | null = null;
-  constructor(readonly tagName: string, action?: string) {
+  id = '';
+  readonly attributes: Record<string, string> = {};
+  readonly children: FakeElement[] = [];
+  constructor(readonly tagName: string, action?: string, train?: string) {
     if (action) this.dataset.action = action;
+    if (train) this.dataset.train = train;
+  }
+  setAttribute(name: string, value: string): void {
+    this.attributes[name] = value;
+  }
+  querySelectorAll(selector: string): FakeElement[] {
+    const key = selector.includes('data-train') ? 'train' : 'action';
+    return this.children.filter((c) => c.dataset[key] !== undefined);
   }
   addEventListener(type: string, listener: Listener): void {
     this.listeners.set(type, listener);
@@ -27,9 +39,12 @@ class FakeElement {
     for (let node = other as FakeElement | null; node; node = node.parent) if (node === this) return true;
     return false;
   }
-  closest(): FakeElement | null {
-    if (this.dataset.action) return this;
-    return this.parent ? this.parent.closest() : null;
+  closest(selector: string): FakeElement | null {
+    if (selector === '#throttle') return this.id === 'throttle' ? this : this.parent ? this.parent.closest(selector) : null;
+    const key = selector.includes('data-train') ? 'train' : 'action';
+    const tagOk = !selector.startsWith('button') || this.tagName === 'BUTTON';
+    if (tagOk && this.dataset[key] !== undefined) return this;
+    return this.parent ? this.parent.closest(selector) : null;
   }
   blur(): void {
     this.blurred += 1;
@@ -124,6 +139,91 @@ describe('attachThrottleControls', () => {
     expect(panel.dataset.phase).toBe('running');
     ui.dispose();
     expect(panel.listeners.size).toBe(0);
+    expect(windowListeners.size).toBe(0);
+  });
+});
+
+function trainSetup() {
+  const panel = new FakeElement('DIV');
+  const freight = new FakeElement('BUTTON', undefined, 'freight');
+  const passenger = new FakeElement('BUTTON', undefined, 'passenger');
+  for (const b of [freight, passenger]) {
+    b.parent = panel;
+    panel.children.push(b);
+  }
+  const chosen: TrainKind[] = [];
+  const ui = attachTrainControls(panel as unknown as HTMLElement, (k) => chosen.push(k));
+  return { panel, freight, passenger, chosen, ui };
+}
+
+describe('attachTrainControls', () => {
+  it('a click on the passenger button chooses passenger', () => {
+    const { panel, passenger, chosen } = trainSetup();
+    panel.listeners.get('click')?.({ target: passenger });
+    expect(chosen).toEqual(['passenger']);
+  });
+
+  it('a click on the freight button chooses freight', () => {
+    const { panel, freight, chosen } = trainSetup();
+    panel.listeners.get('click')?.({ target: freight });
+    expect(chosen).toEqual(['freight']);
+  });
+
+  it('a click on something that is not a train button chooses nothing', () => {
+    const { panel, chosen } = trainSetup();
+    panel.listeners.get('click')?.({ target: new FakeElement('DIV') });
+    expect(chosen).toEqual([]);
+  });
+
+  it('render marks the chosen button pressed and the panel with the kind', () => {
+    const { panel, freight, passenger, ui } = trainSetup();
+    ui.render('passenger');
+    expect(passenger.attributes['aria-pressed']).toBe('true');
+    expect(freight.attributes['aria-pressed']).toBe('false');
+    expect(panel.dataset.train).toBe('passenger');
+  });
+
+  it('a mouse press on a train button drops focus left on a panel button', () => {
+    const { panel, freight, passenger } = trainSetup();
+    const preventDefault = vi.fn();
+    activeElement = freight;
+    panel.listeners.get('mousedown')?.({ target: passenger, preventDefault });
+    expect(preventDefault).toHaveBeenCalledOnce();
+    expect(freight.blurred).toBe(1);
+  });
+
+  it('a mouse press on a train button drops focus held in the throttle row', () => {
+    const { panel, passenger } = trainSetup();
+    const throttle = new FakeElement('DIV');
+    throttle.id = 'throttle';
+    panel.parent = throttle;
+    const faster = new FakeElement('BUTTON', 'notch-up');
+    faster.parent = throttle;
+    throttle.children.push(faster, panel);
+    activeElement = faster;
+    panel.listeners.get('mousedown')?.({ target: passenger, preventDefault: () => undefined });
+    expect(faster.blurred).toBe(1);
+  });
+
+  it('a click in the gap between buttons chooses nothing, even after render', () => {
+    const { panel, chosen, ui } = trainSetup();
+    ui.render('passenger');
+    panel.listeners.get('click')?.({ target: panel });
+    expect(chosen).toEqual([]);
+  });
+
+  it('dispose removes the click and mousedown listeners', () => {
+    const { panel, ui } = trainSetup();
+    ui.dispose();
+    expect(panel.listeners.size).toBe(0);
+  });
+
+  it('a missing panel neither throws nor registers a listener', () => {
+    const ui = attachTrainControls(null, () => undefined);
+    expect(() => {
+      ui.render('passenger');
+      ui.dispose();
+    }).not.toThrow();
     expect(windowListeners.size).toBe(0);
   });
 });

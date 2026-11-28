@@ -253,6 +253,7 @@ describe('the camera at its closest and flattest over the sample hill', () => {
   // in reach near the hill, any compass direction, at the closest zoom and a
   // little further, lying as flat as the limit allows — including a camera a
   // fast zoom left too low, lifted back by `liftOffset`.
+  // An exhaustive sweep: slow under load, so it gets a longer timeout than the 5s default.
   it('never puts a corner of the near clip below the hill top', () => {
     for (const aspect of [390 / 844, 0.3, 16 / 9, 3]) {
       const limits = closeLimits(Math.max(0.6, radius * 0.25), hillClearance(sampleLayout), 45, aspect, fitDistance(24, 14, 45, aspect) * 2.2);
@@ -294,5 +295,5 @@ describe('the camera at its closest and flattest over the sample hill', () => {
       }
       expect(checked).toBeGreaterThan(1000);
     }
-  });
+  }, 30_000);
 });

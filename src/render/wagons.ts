@@ -21,35 +21,61 @@ const WALL_Y = FLOOR_Y + FLOOR_HEIGHT / 2 + WALL_HEIGHT / 2;
 const INNER_LENGTH = WAGON_LENGTH - 0.04;
 const INNER_WIDTH = WAGON_WIDTH - 0.04;
 
-function shadowed(mesh: Mesh): Mesh {
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  return mesh;
-}
+/** The top of the chassis, where a wagon's or a coach's floor begins. */
+export const WAGON_CHASSIS_TOP = 2 * WHEEL_RADIUS + CHASSIS_HEIGHT;
 
-interface Parts {
+interface Parts extends UnderframeParts {
   body: MeshStandardMaterial;
-  iron: MeshStandardMaterial;
-  mark: MeshStandardMaterial;
-  chassis: BoxGeometry;
   floor: BoxGeometry;
   sideWall: BoxGeometry;
   endWall: BoxGeometry;
-  wheel: CylinderGeometry;
 }
 
-function mesh(name: string, geometry: BoxGeometry | CylinderGeometry, material: MeshStandardMaterial, x: number, y: number, z: number): Mesh {
-  const m = shadowed(new Mesh(geometry, material));
+/** A named mesh at a position, casting and receiving shadows. */
+export function shadowedMesh(
+  name: string,
+  geometry: BoxGeometry | CylinderGeometry,
+  material: MeshStandardMaterial,
+  x: number,
+  y: number,
+  z: number,
+): Mesh {
+  const m = new Mesh(geometry, material);
+  m.castShadow = true;
+  m.receiveShadow = true;
   m.name = name;
   m.position.set(x, y, z);
   return m;
+}
+const mesh = shadowedMesh;
+
+/** What the underframe is made of; built once per train and shared. */
+export interface UnderframeParts {
+  iron: MeshStandardMaterial;
+  mark: MeshStandardMaterial;
+  chassis: BoxGeometry;
+  wheel: CylinderGeometry;
+}
+
+/** The chassis and four marked wheels every wagon and coach runs on. */
+export function addUnderframe(vehicle: Group, parts: UnderframeParts): void {
+  vehicle.add(mesh('chassis', parts.chassis, parts.iron, 0, CHASSIS_Y, 0));
+  for (const [end, x] of [['front', BOGIE_SPAN / 2], ['rear', -BOGIE_SPAN / 2]] as const) {
+    for (const [side, z] of [['left', -TRACK_GAUGE / 2], ['right', TRACK_GAUGE / 2]] as const) {
+      const wheel = mesh(`wheel-${end}-${side}`, parts.wheel, parts.iron, x, WHEEL_RADIUS, z);
+      // A cylinder's axis is +y; turn it to lie across the track (along z).
+      wheel.rotation.x = Math.PI / 2;
+      addWheelMark(wheel, WHEEL_RADIUS, WHEEL_WIDTH, parts.mark);
+      vehicle.add(wheel);
+    }
+  }
 }
 
 function buildWagon(index: number, parts: Parts): Group {
   const wagon = new Group();
   wagon.name = `wagon-${index}`;
 
-  wagon.add(mesh('chassis', parts.chassis, parts.iron, 0, CHASSIS_Y, 0));
+  addUnderframe(wagon, parts);
 
   const body = new Group();
   body.name = 'body';
@@ -64,15 +90,6 @@ function buildWagon(index: number, parts: Parts): Group {
   );
   wagon.add(body);
 
-  for (const [end, x] of [['front', BOGIE_SPAN / 2], ['rear', -BOGIE_SPAN / 2]] as const) {
-    for (const [side, z] of [['left', -TRACK_GAUGE / 2], ['right', TRACK_GAUGE / 2]] as const) {
-      const wheel = mesh(`wheel-${end}-${side}`, parts.wheel, parts.iron, x, WHEEL_RADIUS, z);
-      // A cylinder's axis is +y; turn it to lie across the track (along z).
-      wheel.rotation.x = Math.PI / 2;
-      addWheelMark(wheel, WHEEL_RADIUS, WHEEL_WIDTH, parts.mark);
-      wagon.add(wheel);
-    }
-  }
   return wagon;
 }
 
