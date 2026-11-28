@@ -17,6 +17,8 @@ import { applyCameraInput, blendOffset, ease, type Offset, RESET_SECONDS, startO
 import { createSoundCues, stepSoundCues } from './sound/cues';
 import { attachSoundControls } from './sound/controls';
 import { createSoundPlayer } from './sound/player';
+import { cameraPoseSlot, type CameraPose, createSaveTimer, readSetting, trackPose, stepSaveTimer, writeSetting } from './drive/session';
+import { type KeyValueStore, safeStore } from './drive/storage';
 import { loadedConfig, type TrainLoad, travelGradient } from './drive/load';
 import { DEFAULT_TIMETABLE_CONFIG, createTimetable, stepTimetable } from './drive/timetable';
 import { attachTimetablePanel, NO_TIMETABLE_ELEMENTS, type TimetableElements } from './drive/timetablePanel';
@@ -58,7 +60,7 @@ import { buildSmoke, placeSmoke } from './render/smoke';
 import { buildPeople } from './render/people';
 import { buildWaiting } from './render/waiting';
 import { RAIL_TOP } from './render/track';
-import { closeLimits, closestZoom, computeViewport, farPlane, fitDistance, liftOffset, MAX_POLAR_ANGLE, panLimit, polarLimit } from './render/viewport';
+import { clampCameraPose, closeLimits, closestZoom, computeViewport, farPlane, fitDistance, liftOffset, MAX_POLAR_ANGLE, panLimit, polarLimit } from './render/viewport';
 import { buildCoaches } from './render/coaches';
 import { buildWagons, placeWagons, WAGON_WHEEL_RADIUS } from './render/wagons';
 import { spinWheels } from './render/wheels';
@@ -115,6 +117,8 @@ export function startApp(
     wagons?: HTMLElement | null;
     wagonsReadout?: HTMLElement | null;
     timetable?: TimetableElements;
+    /** Where the view is remembered between visits; none means nothing is saved. */
+    store?: KeyValueStore;
   } = { throttle: null, readout: null },
 ): () => void {
   const renderer = new WebGLRenderer({ canvas, antialias: true });
@@ -181,6 +185,9 @@ export function startApp(
   const hillTop = hillClearance(layout);
   let clearance = 0;
   let framed = 0;
+  // The view left last visit, or undefined; applied once, on the first frame, inside today's limits.
+  const store = ui.store ?? safeStore(null);
+  const remembered = readSetting(store, cameraPoseSlot);
 
   const resize = (): void => {
     const view = computeViewport(window.innerWidth, window.innerHeight, window.devicePixelRatio);
@@ -202,7 +209,17 @@ export function startApp(
     camera.far = farPlane(controls.maxDistance, boardRadius);
     camera.updateProjectionMatrix();
     const offset = camera.position.clone().sub(controls.target);
-    if (framed === 0 || offset.lengthSq() === 0) {
+    if (framed === 0 && remembered) {
+      // A remembered view, pulled back inside the limits just computed.
+      const pose = clampCameraPose(remembered, {
+        panLimit: controls.maxTargetRadius,
+        minDistance: controls.minDistance,
+        maxDistance: controls.maxDistance,
+        clearance,
+      });
+      controls.target.set(pose.target.x, pose.target.y, pose.target.z);
+      offset.set(pose.offset.x, pose.offset.y, pose.offset.z);
+    } else if (framed === 0 || offset.lengthSq() === 0) {
       // First frame: from the south and above, the whole board in view.
       const start = startOffset(fit);
       offset.set(start.x, start.y, start.z);
@@ -414,6 +431,25 @@ export function startApp(
   let slack = createSlack(wagonCount);
   let smokeState = createSmoke();
   let smokeBrightness = 1;
+  // The view is written once it has held still for a moment, and when the page is hidden.
+  let saveTimer = createSaveTimer();
+  // `lastPose` is the view last judged to have moved (so slow drift adds up); `latestPose` is where it is now.
+  let lastPose: CameraPose | undefined = remembered;
+  let latestPose: CameraPose | undefined;
+  const currentPose = (): CameraPose => ({
+    target: { x: controls.target.x, y: controls.target.y, z: controls.target.z },
+    offset: { x: camera.position.x - controls.target.x, y: camera.position.y - controls.target.y, z: camera.position.z - controls.target.z },
+  });
+  const onPageHide = (): void => {
+    if (!saveTimer.dirty || !latestPose) return;
+    writeSetting(store, cameraPoseSlot, latestPose);
+    saveTimer = { ...saveTimer, dirty: false };
+  };
+  const onVisibility = (): void => {
+    if (document.visibilityState === 'hidden') onPageHide();
+  };
+  window.addEventListener('pagehide', onPageHide);
+  document.addEventListener('visibilitychange', onVisibility);
   // The track is level everywhere today, so the slope under the engine is 0. The "climbing stretch" follow-up card replaces this constant with a lookup along the path at the engine's distance.
   const slopeUnderEngine = 0;
   // The timetable starts fresh on every visit; nothing is saved.
@@ -581,12 +617,22 @@ export function startApp(
       camera.position.set(controls.target.x + lifted.x, controls.target.y + lifted.y, controls.target.z + lifted.z);
       camera.lookAt(controls.target);
     }
+    const viewNow = currentPose();
+    // Damping nudges the view by invisible amounts for a while; only a real move restarts the wait.
+    const tracked = trackPose(lastPose, viewNow);
+    const stepped = stepSaveTimer(saveTimer, tracked.moved, dt);
+    saveTimer = stepped.timer;
+    lastPose = tracked.anchor;
+    latestPose = viewNow;
+    if (stepped.save) writeSetting(store, cameraPoseSlot, viewNow);
     renderer.render(scene, camera);
   });
 
   return () => {
     renderer.setAnimationLoop(null);
     window.removeEventListener('resize', resize);
+    window.removeEventListener('pagehide', onPageHide);
+    document.removeEventListener('visibilitychange', onVisibility);
     window.removeEventListener('keydown', onCameraKeyDown);
     window.removeEventListener('keyup', onCameraKeyUp);
     window.removeEventListener('blur', onWindowBlur);
