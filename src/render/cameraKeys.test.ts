@@ -56,8 +56,8 @@ describe('cameraKeyOf', () => {
     expect(cameraKeyOf(press('0'))).toBe('reset');
     expect(cameraKeyOf(press('x', { code: 'Numpad0' }))).toBe('reset');
   });
-  it('leaves the arrows, F, H and Escape alone', () => {
-    for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'f', 'F', 'h', 'H', 'Escape'])
+  it('leaves the arrows, F, H, M and Escape alone', () => {
+    for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'f', 'F', 'h', 'H', 'm', 'M', 'Escape'])
       expect(cameraKeyOf(press(key, { code: key }))).toBeNull();
   });
   it('still names the key on release whatever the modifiers', () => {

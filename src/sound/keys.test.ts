@@ -1,0 +1,35 @@
+import { describe, expect, it } from 'vitest';
+import type { KeyLike } from '../drive/keys';
+import { soundActionForKey } from './keys';
+
+function press(key: string, extra: Partial<KeyLike> = {}): KeyLike {
+  return { key, code: `Key${key.toUpperCase()}`, repeat: false, altKey: false, ctrlKey: false, metaKey: false, target: null, ...extra };
+}
+
+describe('soundActionForKey', () => {
+  it('maps h and H to whistle', () => {
+    for (const key of ['h', 'H']) expect(soundActionForKey(press(key))).toBe('whistle');
+  });
+
+  it('maps m and M to mute', () => {
+    for (const key of ['m', 'M']) expect(soundActionForKey(press(key))).toBe('mute');
+  });
+
+  it('ignores a held-down repeat', () => {
+    expect(soundActionForKey(press('h', { repeat: true }))).toBeNull();
+  });
+
+  it('leaves Alt, Control and Command presses to the browser', () => {
+    for (const extra of [{ altKey: true }, { ctrlKey: true }, { metaKey: true }]) {
+      expect(soundActionForKey(press('m', extra))).toBeNull();
+    }
+  });
+
+  it('ignores keys typed into a field', () => {
+    expect(soundActionForKey(press('h', { target: { tagName: 'INPUT' } }))).toBeNull();
+  });
+
+  it('does not take the throttle keys', () => {
+    for (const key of ['w', 's', 'r', ' ', 'ArrowUp']) expect(soundActionForKey(press(key))).toBeNull();
+  });
+});

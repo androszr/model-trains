@@ -1,0 +1,243 @@
+/**
+ * The one Web Audio adapter. It sees only the minimal `AudioContextLike`
+ * surface; `src/app.ts` is the one place that names the real constructor.
+ * Before `unlock()` every method is a no-op and no context exists, because a
+ * browser refuses sound until the person has touched the page.
+ */
+import type { SoundCues } from './cues';
+import { chuffRecipe, clankRecipe, MASTER_GAIN, noiseSamples, squealRecipe, WHISTLE_PEAK, whistleRecipe } from './synth';
+
+export interface AudioParamLike {
+  value: number;
+  setTargetAtTime(target: number, startTime: number, timeConstant: number): unknown;
+  setValueAtTime(value: number, startTime: number): unknown;
+  linearRampToValueAtTime(value: number, endTime: number): unknown;
+  exponentialRampToValueAtTime(value: number, endTime: number): unknown;
+}
+
+export interface AudioNodeLike {
+  connect(destination: unknown): unknown;
+}
+
+export interface GainNodeLike extends AudioNodeLike {
+  readonly gain: AudioParamLike;
+}
+
+export interface OscillatorNodeLike extends AudioNodeLike {
+  type: string;
+  readonly frequency: AudioParamLike;
+  start(when?: number): void;
+  stop(when?: number): void;
+}
+
+export interface BiquadFilterNodeLike extends AudioNodeLike {
+  type: string;
+  readonly frequency: AudioParamLike;
+}
+
+export interface AudioBufferLike {
+  getChannelData(channel: number): Float32Array;
+}
+
+export interface BufferSourceNodeLike extends AudioNodeLike {
+  buffer: AudioBufferLike | null;
+  start(when?: number): void;
+  stop(when?: number): void;
+}
+
+export interface AudioContextLike {
+  readonly currentTime: number;
+  readonly state: string;
+  readonly sampleRate: number;
+  readonly destination: unknown;
+  resume(): Promise<void>;
+  suspend(): Promise<void>;
+  close(): Promise<void>;
+  createGain(): GainNodeLike;
+  createOscillator(): OscillatorNodeLike;
+  createBiquadFilter(): BiquadFilterNodeLike;
+  createBuffer(channels: number, length: number, sampleRate: number): AudioBufferLike;
+  createBufferSource(): BufferSourceNodeLike;
+}
+
+export interface SoundPlayer {
+  unlock(): void;
+  readonly unlocked: boolean;
+  /** True once the context exists and the browser lets it run. */
+  readonly running: boolean;
+  /** True once the browser has refused to make a context at all: sound stays off for good. */
+  readonly unavailable: boolean;
+  setMuted(flag: boolean): void;
+  readonly muted: boolean;
+  play(cues: SoundCues): void;
+  whistle(): void;
+  suspend(): void;
+  resume(): void;
+  dispose(): void;
+}
+
+const NOISE_SECONDS = 0.25;
+const SILENCE = 0.0001;
+
+function swallow(result: Promise<void> | undefined): void {
+  // A browser may still refuse (iOS in silent mode); never throw past a frame.
+  result?.catch(() => undefined);
+}
+
+export function createSoundPlayer(makeContext: () => AudioContextLike): SoundPlayer {
+  let ctx: AudioContextLike | null = null;
+  let master: GainNodeLike | null = null;
+  let noise: AudioBufferLike | null = null;
+  let squealOsc: OscillatorNodeLike | null = null;
+  let squealGain: GainNodeLike | null = null;
+  let muted = false;
+  let unavailable = false;
+
+  const clank = (soft: boolean): void => {
+    if (!ctx || !master) return;
+    const now = ctx.currentTime;
+    const recipe = clankRecipe(soft);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(recipe.peak, now);
+    gain.gain.exponentialRampToValueAtTime(SILENCE, now + recipe.seconds);
+    gain.connect(master);
+    for (const hz of recipe.partials) {
+      const osc = ctx.createOscillator();
+      osc.type = 'square';
+      osc.frequency.value = hz;
+      osc.connect(gain);
+      osc.start(now);
+      osc.stop(now + recipe.seconds);
+    }
+  };
+
+  const chuff = (strength: number): void => {
+    if (!ctx || !master || !noise) return;
+    const now = ctx.currentTime;
+    const recipe = chuffRecipe(strength);
+    const source = ctx.createBufferSource();
+    source.buffer = noise;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = recipe.filterHz;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(recipe.peak, now);
+    gain.gain.exponentialRampToValueAtTime(SILENCE, now + recipe.seconds);
+    source.connect(filter);
+    filter.connect(gain);
+    gain.connect(master);
+    source.start(now);
+    source.stop(now + recipe.seconds);
+  };
+
+  return {
+    unlock() {
+      if (ctx) {
+        // A later gesture retries a context the browser left suspended.
+        if (ctx.state !== 'running') swallow(ctx.resume());
+        return;
+      }
+      if (unavailable) return;
+      // No Web Audio, or the browser refuses another context: stay silent
+      // rather than throw out of every click, and never try again.
+      let made: AudioContextLike | null = null;
+      try {
+        made = makeContext();
+        ctx = made;
+        master = made.createGain();
+        master.gain.value = muted ? 0 : MASTER_GAIN;
+        master.connect(made.destination);
+        const length = Math.floor(made.sampleRate * NOISE_SECONDS);
+        noise = made.createBuffer(1, length, made.sampleRate);
+        noise.getChannelData(0).set(noiseSamples(length, 1));
+        squealGain = made.createGain();
+        squealGain.gain.value = 0;
+        squealGain.connect(master);
+        squealOsc = made.createOscillator();
+        squealOsc.type = 'sawtooth';
+        squealOsc.frequency.value = squealRecipe(0).hz;
+        squealOsc.connect(squealGain);
+        squealOsc.start();
+        swallow(made.resume());
+      } catch {
+        unavailable = true;
+        try {
+          if (made) swallow(made.close());
+        } catch {
+          // Already broken; nothing left to release.
+        }
+        ctx = null;
+        master = null;
+        noise = null;
+        squealOsc = null;
+        squealGain = null;
+      }
+    },
+    get unlocked() {
+      return ctx !== null;
+    },
+    setMuted(flag) {
+      muted = flag;
+      if (ctx && master) master.gain.setTargetAtTime(flag ? 0 : MASTER_GAIN, ctx.currentTime, 0.02);
+    },
+    get running() {
+      return ctx !== null && ctx.state === 'running';
+    },
+    get unavailable() {
+      return unavailable;
+    },
+    get muted() {
+      return muted;
+    },
+    play(cues) {
+      if (!ctx || !master) return;
+      if (squealGain && squealOsc) {
+        const recipe = squealRecipe(cues.squeal);
+        squealGain.gain.setTargetAtTime(recipe.gain, ctx.currentTime, 0.05);
+        squealOsc.frequency.setTargetAtTime(recipe.hz, ctx.currentTime, 0.05);
+      }
+      // A suspended context's clock stands still: one-shots queued now would all
+      // start together as one burst on the next resume.
+      if (ctx.state !== 'running') return;
+      for (let i = 0; i < cues.chuffs; i += 1) chuff(cues.chuffStrength);
+      for (let i = 0; i < cues.clanks; i += 1) clank(false);
+      for (let i = 0; i < cues.softClanks; i += 1) clank(true);
+    },
+    whistle() {
+      if (!ctx || !master || ctx.state !== 'running') return;
+      const now = ctx.currentTime;
+      const recipe = whistleRecipe();
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0, now);
+      gain.gain.linearRampToValueAtTime(WHISTLE_PEAK, now + recipe.attack);
+      gain.gain.setValueAtTime(WHISTLE_PEAK, now + recipe.seconds - recipe.release);
+      gain.gain.linearRampToValueAtTime(0, now + recipe.seconds);
+      gain.connect(master);
+      for (const partial of recipe.partials) {
+        const osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.value = partial.hz;
+        const partialGain = ctx.createGain();
+        partialGain.gain.value = partial.gain / recipe.partials.length;
+        osc.connect(partialGain);
+        partialGain.connect(gain);
+        osc.start(now);
+        osc.stop(now + recipe.seconds);
+      }
+    },
+    suspend() {
+      if (ctx) swallow(ctx.suspend());
+    },
+    resume() {
+      if (ctx) swallow(ctx.resume());
+    },
+    dispose() {
+      if (ctx) swallow(ctx.close());
+      ctx = null;
+      master = null;
+      noise = null;
+      squealOsc = null;
+      squealGain = null;
+    },
+  };
+}
