@@ -1,6 +1,7 @@
 import { Group, Mesh, MeshStandardMaterial } from 'three';
 import { ROAD_LINE_WIDTH } from '../track/constants';
-import { roadEdges } from '../track/geometry';
+import { roadSurface, sidewalkStrips } from '../track/geometry';
+import { isRoadKind, isRotation } from '../track/pieces';
 import type { Layout, RoadPiece } from '../track/types';
 import { PALETTE } from './palette';
 import { Soup, sweepBox } from './sweep';
@@ -11,6 +12,8 @@ import { Soup, sweepBox } from './sweep';
 // track, the ballast, sleepers and rails stay on top without z-fighting.
 const ROAD_TOP = 0.015;
 const LINE_THICKNESS = 0.002;
+// The sidewalk's top: a little proud of the asphalt (and of the ballast's 0.02), so the kerb reads as raised.
+export const SIDEWALK_TOP = 0.025;
 
 /** The road surface and its centre line for every road piece, in board space. */
 export function buildRoad(layout: Layout): Group {
@@ -20,16 +23,23 @@ export function buildRoad(layout: Layout): Group {
   // about a stored layout is trusted, so anything but an array reads as `[]`
   // — the same rule `validateLayout` applies.
   const stored: unknown = (layout as { road?: unknown }).road;
-  const pieces = Array.isArray(stored) ? (stored as RoadPiece[]) : [];
+  const pieces = Array.isArray(stored)
+    ? (stored as RoadPiece[]).filter((p) => typeof p === 'object' && p !== null && isRoadKind(p.kind) && isRotation(p.rotation))
+    : [];
   if (pieces.length === 0) return group;
 
   const asphalt = new Soup();
   const line = new Soup();
+  const sidewalk = new Soup();
+  let anySidewalk = false;
   for (const piece of pieces) {
-    const [left, right] = roadEdges(piece);
-    sweepBox(asphalt, left, right, 0, ROAD_TOP);
-    const [lineLeft, lineRight] = roadEdges(piece, ROAD_LINE_WIDTH);
-    sweepBox(line, lineLeft, lineRight, ROAD_TOP, ROAD_TOP + LINE_THICKNESS);
+    for (const [left, right] of roadSurface(piece)) sweepBox(asphalt, left, right, 0, ROAD_TOP);
+    for (const [left, right] of roadSurface(piece, ROAD_LINE_WIDTH)) sweepBox(line, left, right, ROAD_TOP, ROAD_TOP + LINE_THICKNESS);
+    // Anything but `true` reads as a plain road, as the checker does.
+    if (piece.sidewalks === true) {
+      anySidewalk = true;
+      for (const [left, right] of sidewalkStrips(piece)) sweepBox(sidewalk, left, right, 0, SIDEWALK_TOP);
+    }
   }
 
   const asphaltMesh = new Mesh(asphalt.toGeometry(), new MeshStandardMaterial({ color: PALETTE.asphalt, roughness: 0.95 }));
@@ -43,5 +53,13 @@ export function buildRoad(layout: Layout): Group {
   lineMesh.castShadow = false;
 
   group.add(asphaltMesh, lineMesh);
+
+  if (anySidewalk) {
+    const sidewalkMesh = new Mesh(sidewalk.toGeometry(), new MeshStandardMaterial({ color: PALETTE.pavement, roughness: 0.9 }));
+    sidewalkMesh.name = 'sidewalk';
+    sidewalkMesh.receiveShadow = true;
+    sidewalkMesh.castShadow = false;
+    group.add(sidewalkMesh);
+  }
   return group;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isSingleClosedLoop, roadRoute, traceLoops, traceSiding } from './connectivity';
+import { isSingleClosedLoop, roadConnected, roadRoute, traceLoops, traceSiding } from './connectivity';
 import { circle, makeLayout, passingLoop } from './testLayouts';
 import type { RoadPiece } from './types';
 
@@ -138,5 +138,44 @@ describe('turnouts', () => {
   it('is loose with no pieces for a missing or branchless piece', () => {
     expect(traceSiding(passing(), 'nope')).toEqual({ pieceIds: [], end: 'loose' });
     expect(traceSiding(passing(), 'pl-nw')).toEqual({ pieceIds: [], end: 'loose' });
+  });
+});
+
+describe('roads with a tee', () => {
+  const r = (id: string, kind: RoadPiece['kind'], col: number, row: number, rotation: RoadPiece['rotation']): RoadPiece => ({
+    id,
+    kind,
+    col,
+    row,
+    rotation,
+  });
+  // A tee at (1,1) with the through road N–S (rotation 3: S, N) and the stem E.
+  const withSide = (): RoadPiece[] => [
+    r('n', 'straight', 1, 0, 1),
+    r('t', 'tee', 1, 1, 3),
+    r('s', 'straight', 1, 2, 1),
+    r('side-1', 'straight', 2, 1, 0),
+    r('side-2', 'straight', 3, 1, 0),
+  ];
+
+  it('runs straight through a tee entered by a through port', () => {
+    expect(roadRoute(makeLayout([], 4, 4, [], undefined, withSide()))).toEqual(['n', 't', 's']);
+  });
+
+  it('leaves by the first through port when entered by the stem', () => {
+    const road = [r('side-2', 'straight', 3, 1, 0), r('side-1', 'straight', 2, 1, 0), r('t', 'tee', 1, 1, 3), r('s', 'straight', 1, 2, 1), r('n', 'straight', 1, 0, 1)];
+    expect(roadRoute(makeLayout([], 4, 4, [], undefined, road))).toEqual(['side-2', 'side-1', 't', 's']);
+  });
+
+  it('reaches a side road off a tee that the drive skips, and nothing separated', () => {
+    const layout = makeLayout([], 4, 4, [], undefined, [...withSide(), r('far', 'straight', 0, 3, 0)]);
+    expect(roadRoute(layout)).not.toContain('side-1');
+    const connected = roadConnected(layout);
+    expect(connected.slice().sort()).toEqual(['n', 's', 'side-1', 'side-2', 't']);
+    expect(roadRoute(layout)).not.toContain('far');
+  });
+
+  it('is empty for no road', () => {
+    expect(roadConnected(makeLayout([]))).toEqual([]);
   });
 });

@@ -5,18 +5,20 @@ import {
   COAT_COUNT,
   headingToRotation,
   idleYaw,
+  pavementForecourt,
   type Obstacle,
   type PersonPlacement,
   planPeople,
   type StationFurniture,
   walkerPose,
 } from '../track/people';
-import { forecourtClear, stationRun, stationsOf } from '../track/stations';
+import { forecourtClear, forecourtHasStreet, stationRun, stationsOf } from '../track/stations';
 import type { Layout } from '../track/types';
 import { PALETTE } from './palette';
+import { SIDEWALK_TOP } from './road';
 import { BENCH, benchPositions, CANOPY, CANOPY_NEAR, LAMP, PLATFORM_DEPTH, PLATFORM_TOP, SIGN } from './station';
 
-/** The height of the ground the walkers stand on; the pavement card lifts this by a slab's thickness. */
+/** The height of the bare forecourt ground the walkers stand on; on a pavement they stand at `SIDEWALK_TOP`. */
 export const FORECOURT_GROUND_Y = 0;
 
 export const FIGURE = { legHeight: 0.085, legWidth: 0.05, legDepth: 0.03, torsoHeight: 0.07, torsoWidth: 0.06, torsoDepth: 0.035, headSize: 0.035 };
@@ -30,7 +32,7 @@ export function coatCount(): number {
 }
 
 /** The station's furniture the people must keep clear of, in its local frame. */
-export function furnitureFor(length: number, nearEdge: number, farEdge: number, clear: boolean): StationFurniture {
+export function furnitureFor(length: number, nearEdge: number, farEdge: number, clear: boolean, street = false): StationFurniture {
   const benches = benchPositions(nearEdge).map((b) => ({ x: b.x, z: b.z, length: BENCH.length, depth: BENCH.depth }));
   const lampX = length / 2 - LAMP.fromEnd;
   const postX = CANOPY.length / 2 - CANOPY.postInset;
@@ -49,7 +51,7 @@ export function furnitureFor(length: number, nearEdge: number, farEdge: number, 
     farEdge,
     benches,
     obstacles,
-    forecourt: clear ? { minX: -length / 2 + 0.2, maxX: length / 2 - 0.2, minZ: farEdge + 0.2, maxZ: farEdge + 1.0 } : undefined,
+    forecourt: clear && street ? pavementForecourt(length, farEdge, PLATFORM_EDGE_OFFSET + PLATFORM_DEPTH) : clear ? { minX: -length / 2 + 0.2, maxX: length / 2 - 0.2, minZ: farEdge + 0.2, maxZ: farEdge + 1.0 } : undefined,
   };
 }
 
@@ -61,6 +63,8 @@ export interface PeopleRig {
 }
 
 interface StationPeople {
+  /** The height the walkers' feet stand at. */
+  groundY: number;
   placements: PersonPlacement[];
   legs: InstancedMesh;
   torsos: InstancedMesh;
@@ -98,7 +102,7 @@ function setPose(entry: StationPeople, i: number, person: PersonPlacement, secon
   let sitting = false;
   if (person.role === 'walking' && person.route) {
     const pose = walkerPose(person.route, seconds);
-    origin = new Vector3(pose.x, FORECOURT_GROUND_Y, pose.z);
+    origin = new Vector3(pose.x, entry.groundY, pose.z);
     rotation = headingToRotation(pose.yaw);
   } else if (person.role === 'sitting') {
     origin = new Vector3(person.x, PLATFORM_TOP + BENCH.height, person.z);
@@ -143,7 +147,8 @@ export function buildPeople(layout: Layout): PeopleRig {
     const footprint = platformFootprint(run, station.side, PLATFORM_EDGE_OFFSET, PLATFORM_EDGE_OFFSET + PLATFORM_DEPTH);
     const nearEdge = -footprint.width / 2;
     const farEdge = footprint.width / 2;
-    const placements = planPeople(station.id, furnitureFor(footprint.length, nearEdge, farEdge, forecourtClear(layout, station)));
+    const street = forecourtHasStreet(layout, station);
+    const placements = planPeople(station.id, furnitureFor(footprint.length, nearEdge, farEdge, forecourtClear(layout, station), street));
     if (placements.length === 0) continue;
 
     const legs = buildPart('legs', placements.map((p) => TROUSERS[p.trousers] ?? PALETTE.trousersDark));
@@ -155,7 +160,7 @@ export function buildPeople(layout: Layout): PeopleRig {
     holder.rotation.y = footprint.angle;
     holder.add(legs, torsos, heads);
     group.add(holder);
-    entries.push({ placements, legs, torsos, heads });
+    entries.push({ groundY: street ? SIDEWALK_TOP : FORECOURT_GROUND_Y, placements, legs, torsos, heads });
     people.push({ stationId: station.id, placements });
   }
 

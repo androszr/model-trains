@@ -165,6 +165,14 @@ describe('validateLayout', () => {
       expect(codes(makeLayout(oval(), 4, 3, [], undefined, [road('r', 'straight', 1, 2, 2)]))).toEqual(['road-on-track']);
     });
 
+    it('rejects a tee on a straight track and sidewalks on the crossing', () => {
+      expect(codes(makeLayout(oval(), 4, 3, [], undefined, [road('r', 'tee', 1, 2, 1)]))).toEqual(['road-on-track']);
+      const walked = makeLayout(oval(), 4, 3, [], undefined, [{ ...road('r', 'straight', 1, 2, 1), sidewalks: true }]);
+      const issues = validateLayout(walked);
+      expect(issues).toEqual([expect.objectContaining({ code: 'road-on-track', id: 'r' })]);
+      expect(issues[0]?.message).toContain('no sidewalks');
+    });
+
     it('rejects a straight road on a curve of track', () => {
       expect(codes(makeLayout(oval(), 4, 3, [], undefined, [road('r', 'straight', 0, 0, 1)]))).toEqual(['road-on-track']);
     });
@@ -213,6 +221,38 @@ describe('validateLayout', () => {
       expect(validateLayout(broken)).toEqual([]);
       const junk = { ...makeLayout([]), road: [null, 3] } as unknown as Layout;
       expect(() => validateLayout(junk)).not.toThrow();
+    });
+
+    it('accepts a tee joined on three sides, a tee with an open stem, and a side road off a tee', () => {
+      // Tee at (1,1): through N–S (rotation 3: S, N), stem E.
+      const tee = { ...road('t', 'tee', 1, 1, 3) };
+      const joined = makeLayout([], 4, 4, [], undefined, [
+        road('n', 'straight', 1, 0, 1),
+        tee,
+        road('s', 'straight', 1, 2, 1),
+        road('side-1', 'straight', 2, 1, 0),
+        road('side-2', 'straight', 3, 1, 0),
+      ]);
+      expect(validateLayout(joined)).toEqual([]);
+      const open = makeLayout([], 4, 4, [], undefined, [road('n', 'straight', 1, 0, 1), tee, road('s', 'straight', 1, 2, 1)]);
+      expect(validateLayout(open)).toEqual([]);
+    });
+
+    it('still reports a piece beyond a gap past a tee', () => {
+      const layout = makeLayout([], 4, 4, [], undefined, [
+        road('n', 'straight', 1, 0, 1),
+        road('t', 'tee', 1, 1, 3),
+        road('s', 'straight', 1, 2, 1),
+        road('far', 'straight', 3, 1, 0),
+      ]);
+      expect(validateLayout(layout)).toEqual([expect.objectContaining({ code: 'road-disconnected', id: 'far' })]);
+    });
+
+    it('tolerates a missing or junk sidewalks mark', () => {
+      const plain = makeLayout(oval(), 4, 3, [], undefined, [road('r', 'straight', 1, 2, 1)]);
+      expect(validateLayout(plain)).toEqual([]);
+      const junk = makeLayout(oval(), 4, 3, [], undefined, [{ ...road('r', 'straight', 1, 2, 1), sidewalks: 'yes' as never }]);
+      expect(validateLayout(junk)).toEqual([]);
     });
 
     it('reports each road piece beyond a gap, and nothing for the whole road', () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CELL_SIZE, CURVE_RADIUS, CURVE_SEGMENTS, ROAD_WIDTH, SLEEPER_SPACING, TRACK_GAUGE, TREE_SCATTER } from './constants';
+import { CELL_SIZE, CURVE_RADIUS, CURVE_SEGMENTS, ROAD_WIDTH, SIDEWALK_WIDTH, SLEEPER_SPACING, TRACK_GAUGE, TREE_SCATTER } from './constants';
 import {
   boardSize,
   cellCenter,
@@ -14,6 +14,9 @@ import {
   railLines,
   roadCenterline,
   roadEdges,
+  roadSurface,
+  sidewalkStrips,
+  teeLegs,
   scatterInCell,
   sideSign,
   sleeperPlacements,
@@ -425,6 +428,89 @@ describe('turnouts', () => {
         }
         const toePoint = portPoint(cell.col, cell.row, portsOf(turnout)[0]);
         for (const s of sleepers.slice(10)) expect(Math.hypot(s.x - toePoint.x, s.z - toePoint.z)).toBeGreaterThanOrEqual(0.25);
+      }
+    }
+  });
+});
+
+describe('road tee, surface and sidewalks', () => {
+  const tee = (rotation: Rotation) => ({ kind: 'tee' as const, col: 2, row: 3, rotation });
+  const inCell = (p: Point2, col = 2, row = 3): boolean =>
+    p.x >= col - EPS && p.x <= col + 1 + EPS && p.z >= row - EPS && p.z <= row + 1 + EPS;
+  const centre = cellCenter(2, 3);
+
+  it('treats a tee as its through leg for the centre line and edges', () => {
+    for (const rotation of ROTATIONS) {
+      const straight = { kind: 'straight' as const, col: 2, row: 3, rotation };
+      expect(roadCenterline(tee(rotation))).toEqual(roadCenterline(straight));
+      expect(roadEdges(tee(rotation))).toEqual(roadEdges(straight));
+      expect(teeLegs(tee(rotation)).through.kind).toBe('straight');
+    }
+  });
+
+  it('gives a tee two surface strips inside the cell, the stem strip from the through kerb to the stem port', () => {
+    for (const rotation of ROTATIONS) {
+      const strips = roadSurface(tee(rotation));
+      expect(strips).toHaveLength(2);
+      for (const line of strips.flat(2)) expect(inCell(line)).toBe(true);
+      const [left, right] = strips[1] as [Point2[], Point2[]];
+      const mid = (a: Point2, b: Point2): Point2 => ({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 });
+      const near = mid(left[0] as Point2, right[0] as Point2);
+      const far = mid(left[1] as Point2, right[1] as Point2);
+      expect(dist(near, centre)).toBeCloseTo(ROAD_WIDTH / 2, 9);
+      expect(far.x).toBeCloseTo(portPoint(2, 3, teeLegs(tee(rotation)).stem).x, 9);
+      expect(far.z).toBeCloseTo(portPoint(2, 3, teeLegs(tee(rotation)).stem).z, 9);
+    }
+  });
+
+  it('gives a straight road one surface strip equal to its edges', () => {
+    const p = { kind: 'straight' as const, col: 2, row: 3, rotation: 1 as Rotation };
+    expect(roadSurface(p)).toEqual([roadEdges(p)]);
+  });
+
+  it('gives a straight road two sidewalk strips, each as wide as a sidewalk and starting at the road edge', () => {
+    for (const rotation of ROTATIONS) {
+      const p = { kind: 'straight' as const, col: 2, row: 3, rotation };
+      const strips = sidewalkStrips(p);
+      expect(strips).toHaveLength(2);
+      for (const [a, b] of strips) {
+        expect(dist(a[0] as Point2, b[0] as Point2)).toBeCloseTo(SIDEWALK_WIDTH, 9);
+        const middle = (line: Point2[]): Point2 => ({ x: ((line[0] as Point2).x + (line[1] as Point2).x) / 2, z: ((line[0] as Point2).z + (line[1] as Point2).z) / 2 });
+        const nearer = Math.min(dist(middle(a), cellCenter(2, 3)), dist(middle(b), cellCenter(2, 3)));
+        expect(nearer).toBeCloseTo(ROAD_WIDTH / 2, 9);
+      }
+    }
+  });
+
+  it('keeps a curve sidewalk strip radii positive', () => {
+    for (const rotation of ROTATIONS) {
+      const p = { kind: 'curve' as const, col: 2, row: 3, rotation };
+      for (const [a, b] of sidewalkStrips(p)) {
+        expect(a).toHaveLength(CURVE_SEGMENTS + 1);
+        expect(b).toHaveLength(CURVE_SEGMENTS + 1);
+      }
+      const radii = sidewalkStrips(p).flatMap((strip) => strip.map((line) => dist(line[0] as Point2, offsetCenterline(p, 0)[0] as Point2)));
+      expect(Math.min(...radii)).toBeGreaterThan(0);
+      expect(CURVE_RADIUS - ROAD_WIDTH / 2 - SIDEWALK_WIDTH).toBeGreaterThan(0);
+    }
+  });
+
+  it('gives a tee five sidewalk strips clear of both legs and inside the cell', () => {
+    for (const rotation of ROTATIONS) {
+      const strips = sidewalkStrips(tee(rotation));
+      expect(strips).toHaveLength(5);
+      const { stem } = teeLegs(tee(rotation));
+      const stemPoint = portPoint(2, 3, stem);
+      for (const point of strips.flat(2)) {
+        expect(inCell(point)).toBe(true);
+        // Clear of the through leg's line, and of the stem's line outside the through road's footprint.
+        const through = roadCenterline(tee(rotation));
+        const a = through[0] as Point2;
+        const b = through[1] as Point2;
+        const len = dist(a, b);
+        const across = Math.abs((b.x - a.x) * (a.z - point.z) - (a.x - point.x) * (b.z - a.z)) / len;
+        const alongStem = Math.abs((stemPoint.x - centre.x) * (point.z - centre.z) - (stemPoint.z - centre.z) * (point.x - centre.x)) / 0.5;
+        expect(Math.max(across, alongStem)).toBeGreaterThanOrEqual(ROAD_WIDTH / 2 - EPS);
       }
     }
   });

@@ -1,9 +1,9 @@
 import { MAX_HILL_HEIGHT, MIN_HILL_HEIGHT, MIN_HILL_WIDTH_CELLS } from './constants';
-import { roadRoute, traceLoops, traceSiding } from './connectivity';
+import { roadConnected, traceLoops, traceSiding } from './connectivity';
 import { orderedTunnelSpan, tunnelAxis } from './hill';
 import { allPortsOf, cellKey, headingStep, isPieceKind, isRoadKind, isRotation, isTurnout, oppositeHeading, portsOf } from './pieces';
 import { orderRun } from './stations';
-import type { CellRect, Heading, Layout, LayoutIssue, TrackPiece } from './types';
+import type { CellRect, Heading, Layout, LayoutIssue, RoadPiece, TrackPiece } from './types';
 
 function isHeading(value: unknown): value is Heading {
   return value === 'N' || value === 'E' || value === 'S' || value === 'W';
@@ -258,7 +258,7 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
   // straight road crosses a straight track at right angles (a level crossing).
   const roadCells = new Map<string, string>();
   const soundRoad: { id: string; col: number; row: number }[] = [];
-  const soundPieces: TrackPiece[] = [];
+  const soundPieces: RoadPiece[] = [];
   // A piece on a board square whose kind or turn cannot be read, or two pieces
   // on one square, leave the road's shape unknown there: a gap check would
   // blame the sound pieces beyond it for that one mistake.
@@ -309,7 +309,7 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
       roadCells.set(key, id);
       if (kindOk && rotationOk) {
         soundRoad.push({ id, col, row });
-        soundPieces.push({ id, kind, col, row, rotation });
+        soundPieces.push({ id, kind, col, row, rotation, sidewalks: piece.sidewalks === true });
       } else {
         roadShapeUnknown = true;
       }
@@ -320,13 +320,14 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
       // odd difference; a negative remainder is still non-zero.
       const crossing =
         kind === 'straight' &&
+        piece.sidewalks !== true &&
         track.length > 0 &&
         track.every((other) => other.kind === 'straight' && (rotation - other.rotation) % 2 !== 0);
       if (!crossing) {
         issues.push({
           code: 'road-on-track',
           id,
-          message: `Road piece "${id}" at column ${col}, row ${row} lies on the track; a road may only cross a straight piece of track at right angles.`,
+          message: `Road piece "${id}" at column ${col}, row ${row} lies on the track; a road may only cross a straight piece of track at right angles, and carries no sidewalks there.`,
         });
       }
     }
@@ -335,13 +336,13 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
   // The road must hang together: a car drives it from its open end, and a
   // piece the drive never reaches is a gap in the road, not a road.
   if (boardOk && !roadShapeUnknown && soundRoad.length > 0) {
-    const reached = new Set(roadRoute({ ...layout, road: soundPieces }));
+    const reached = new Set(roadConnected({ ...layout, road: soundPieces }));
     for (const piece of soundRoad) {
       if (!reached.has(piece.id)) {
         issues.push({
           code: 'road-disconnected',
           id: piece.id,
-          message: `Road piece "${piece.id}" at column ${piece.col}, row ${piece.row} is cut off from the rest of the road: a car driving the road from its end would never reach it.`,
+          message: `Road piece "${piece.id}" at column ${piece.col}, row ${piece.row} is cut off from the rest of the road: no walk along the road from its end reaches it.`,
         });
       }
     }

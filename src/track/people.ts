@@ -6,6 +6,7 @@
  * variation is a hash of an id, never a random source, so a reload puts the
  * same figures in the same places. Renderer-free.
  */
+import { CELL_SIZE, ROAD_WIDTH, SIDEWALK_WIDTH } from './constants';
 import { hashUnit } from './hash';
 
 export type PersonRole = 'standing' | 'sitting' | 'walking';
@@ -58,6 +59,27 @@ export interface StationFurniture {
   obstacles: Obstacle[];
   /** Where walkers may pace; `undefined` when the forecourt is not clear. */
   forecourt: Rect | undefined;
+}
+
+/** How far a walker keeps in from the edges of the pavement strip. */
+const PAVEMENT_INSET = 0.02;
+
+/**
+ * Where walkers may pace when a street with sidewalks runs along the
+ * forecourt: only the station-side pavement strip, never the roadway. The
+ * street runs down the middle of the forecourt row, two rows from the track's
+ * own row (the platform is between), so its centreline is `CELL_SIZE * 2` from the track's own
+ * centreline. In the station's local frame the platform's far edge is at
+ * `farEdge` and lies `trackToFarEdge` from the track's centreline.
+ */
+export function pavementForecourt(length: number, farEdge: number, trackToFarEdge: number): Rect {
+  const street = farEdge + CELL_SIZE * 2 - trackToFarEdge;
+  return {
+    minX: -length / 2 + 0.2,
+    maxX: length / 2 - 0.2,
+    minZ: street - ROAD_WIDTH / 2 - SIDEWALK_WIDTH + PAVEMENT_INSET,
+    maxZ: street - ROAD_WIDTH / 2 - PAVEMENT_INSET,
+  };
 }
 
 export const STANDING_COUNT = 6;

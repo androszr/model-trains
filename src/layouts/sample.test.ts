@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LAYOUT_VERSION } from '../track/constants';
-import { roadRoute, traceLoops, traceSiding } from '../track/connectivity';
+import { roadConnected, roadRoute, traceLoops, traceSiding } from '../track/connectivity';
 import { levelCrossings } from '../track/crossings';
 import { pieceCenterline, pieceLength } from '../track/geometry';
 import { stationCells, stationsOf } from '../track/stations';
@@ -136,19 +136,42 @@ describe('sampleLayout', () => {
     expect(sampleLayout.scenery).toHaveLength(40);
   });
 
-  it('the road is one open run of 17 pieces from the village to the south edge', () => {
+  it('the road is a station street, a junction and a country road: 27 pieces, 25 on the drive', () => {
     const route = roadRoute(sampleLayout);
-    expect(route).toHaveLength(17);
-    expect(route[0]).toBe('r-town-19');
+    expect(road).toHaveLength(27);
+    expect(route).toHaveLength(25);
+    expect(route[0]).toBe('r-street-8');
     expect(route[route.length - 1]).toBe('r-south-18');
+    expect(route).toContain('r-junction');
     expect(route).toContain('r-south-8');
-    expect(road).toHaveLength(17);
+    expect(route).not.toContain('r-town-18');
+    const connected = roadConnected(sampleLayout);
+    expect(connected).toHaveLength(27);
+    expect(connected).toContain('r-town-18');
+    expect(connected).toContain('r-town-19');
     for (const piece of road) {
-      expect(route.filter((id) => id === piece.id), piece.id).toHaveLength(1);
+      expect(connected.filter((id) => id === piece.id), piece.id).toHaveLength(1);
     }
+    expect(road.find((p) => p.id === 'r-corner')).toBeUndefined();
+    expect(road.find((p) => p.id === 'r-junction')?.kind).toBe('tee');
     // The south end leaves the board through its S port.
     const last = road.find((p) => p.id === 'r-south-18');
     expect(last).toMatchObject({ col: 17 + O.col, row: sampleLayout.board.rows - 1, kind: 'straight' });
+  });
+
+  it('puts sidewalks on the station street and the village street, and none on the country road', () => {
+    for (let col = 8 + O.col; col <= 15 + O.col; col += 1) {
+      const here = road.find((p) => p.col === col && p.row === 3 + O.row);
+      expect(here?.sidewalks, `street at ${col}`).toBe(true);
+    }
+    for (const id of ['r-street-corner', 'r-junction', 'r-town-18', 'r-town-19']) {
+      expect(road.find((p) => p.id === id)?.sidewalks, id).toBe(true);
+    }
+    for (const piece of road.filter((p) => p.id.startsWith('r-south-'))) {
+      expect(piece.sidewalks, piece.id).toBeUndefined();
+    }
+    const crossing = road.find((p) => key(p) === key({ col: 17 + O.col, row: 8 + O.row }));
+    expect(crossing?.sidewalks).toBeUndefined();
   });
 
   it('has exactly one level crossing, on the reserved piece', () => {
