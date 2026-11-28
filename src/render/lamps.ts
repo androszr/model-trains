@@ -11,6 +11,7 @@ import {
   SpotLight,
 } from 'three';
 import { CELL_SIZE } from '../track/constants';
+import { markGlow } from './daylight';
 import { PALETTE } from './palette';
 
 /** Name prefix of a lamp fitting; the full name is `lamp-<name>`. */
@@ -29,12 +30,27 @@ const LENS_EMISSIVE = 1.5;
 export const HEADLAMP_INTENSITY = 8;
 const BEAM_REACH = 2.5 * CELL_SIZE;
 const BEAM_ANGLE = Math.PI / 7;
+/** Name of the narrow, dusk-only spotlight that lights the rails ahead of a head lamp. */
+export const RAIL_BEAM_NAME = 'rail-beam';
+/**
+ * The rail beam: built dark, brought up by the dusk fade (`markGlow`), shown
+ * only on a head lamp. Short and tight, so it is a pool on the rails and not a wash.
+ */
+export const RAIL_BEAM = {
+  intensity: 3,
+  distance: 1.5 * CELL_SIZE,
+  angle: Math.PI / 16,
+  penumbra: 0.5,
+  aimAhead: 0.8 * CELL_SIZE,
+  aimDrop: 0.3,
+} as const;
 const GLOW_RADIUS = 0.22;
 const GLOW_LENGTH = 1.2 * CELL_SIZE;
 const GLOW_OPACITY = 0.12;
 
 /**
- * One lamp fitting. Its local +x is the direction it shines (`facing` -1
+ * One lamp fitting, with two non-shadow spotlights: the wide `beam` (on by
+ * day, for the tunnel) and the narrow dusk-only `rail-beam`. Its local +x is the direction it shines (`facing` -1
  * turns it half a turn). Built `off`; `setLampRole` lights it.
  */
 export function buildLamp(name: string, facing: 1 | -1): Group {
@@ -72,6 +88,18 @@ export function buildLamp(name: string, facing: 1 | -1): Group {
   beam.target.position.set(BEAM_REACH, -0.1, 0);
   lamp.add(beam.target);
   lamp.add(beam);
+
+  // The second, narrow light: no shadows, in the scene from build at zero, and its
+  // intensity is the dusk fade's alone (never written here), so toggling the day
+  // changes no light count.
+  const railBeam = new SpotLight(PALETTE.lampGlow, 0, RAIL_BEAM.distance, RAIL_BEAM.angle, RAIL_BEAM.penumbra);
+  railBeam.name = RAIL_BEAM_NAME;
+  railBeam.castShadow = false;
+  railBeam.position.copy(beam.position);
+  railBeam.target.position.set(RAIL_BEAM.aimAhead, -RAIL_BEAM.aimDrop, 0);
+  lamp.add(railBeam.target);
+  lamp.add(railBeam);
+  markGlow(railBeam, { day: 0, dusk: RAIL_BEAM.intensity });
 
   const glow = new Mesh(
     new ConeGeometry(GLOW_RADIUS, GLOW_LENGTH, 16, 1, true),
@@ -122,6 +150,9 @@ export function setLampRole(lamp: Object3D, role: LampRole, strength = 1): void 
     beam.visible = role === 'head';
     beam.intensity = HEADLAMP_INTENSITY * strength;
   }
+  // Its intensity is applyDaylight's alone; `strength` never scales it.
+  const railBeam = lamp.getObjectByName(RAIL_BEAM_NAME);
+  if (railBeam instanceof SpotLight) railBeam.visible = role === 'head';
   if (glow instanceof Mesh && glow.material instanceof MeshBasicMaterial) {
     glow.visible = role === 'head';
     glow.material.opacity = GLOW_OPACITY * strength;

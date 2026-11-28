@@ -1,6 +1,8 @@
-import { AdditiveBlending, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, type Object3D, SpotLight, Vector3 } from 'three';
+import { AdditiveBlending, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, type Object3D, Scene, SpotLight, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { buildLamp, HEADLAMP_INTENSITY, lampRoles, setLampRole, setTrainLamps } from './lamps';
+import { applyDaylight } from './daylight';
+import { buildLamp, HEADLAMP_INTENSITY, lampRoles, RAIL_BEAM, RAIL_BEAM_NAME, setLampRole, setTrainLamps } from './lamps';
+import { CELL_SIZE } from '../track/constants';
 import { buildCoaches } from './coaches';
 import { buildLocomotive } from './locomotive';
 import { PALETTE } from './palette';
@@ -27,6 +29,12 @@ function glowMaterial(lamp: Object3D): MeshBasicMaterial {
 function beamOf(lamp: Object3D): SpotLight {
   const beam = part(lamp, 'beam');
   if (!(beam instanceof SpotLight)) throw new Error('bad beam');
+  return beam;
+}
+
+function railBeamOf(lamp: Object3D): SpotLight {
+  const beam = part(lamp, RAIL_BEAM_NAME);
+  if (!(beam instanceof SpotLight)) throw new Error('bad rail beam');
   return beam;
 }
 
@@ -197,5 +205,110 @@ describe('setTrainLamps', () => {
 
   it('does not throw when there are no lamps', () => {
     expect(() => setTrainLamps(new Group(), new Group(), 'forward')).not.toThrow();
+  });
+});
+
+describe('the rail beam', () => {
+  it('is built dark, narrow, short and shadowless (rails)', () => {
+    const lamp = buildLamp('nose', 1);
+    const rail = railBeamOf(lamp);
+    expect(rail.intensity).toBe(0);
+    expect(rail.castShadow).toBe(false);
+    expect(rail.shadow.map).toBeNull();
+    expect(rail.distance).toBe(RAIL_BEAM.distance);
+    expect(rail.distance).toBeGreaterThan(0);
+    expect(rail.distance).toBeLessThanOrEqual(2 * CELL_SIZE);
+    expect(rail.angle).toBe(RAIL_BEAM.angle);
+    expect(rail.angle).toBeLessThan(beamOf(lamp).angle);
+    expect(rail.color.getHex()).toBe(PALETTE.lampGlow);
+    expect(rail.target.parent).toBe(lamp);
+    expect(rail.target.position.x).toBeGreaterThan(0);
+    expect(rail.target.position.y).toBeLessThan(0);
+    expect(rail.userData.glow).toEqual({ day: 0, dusk: RAIL_BEAM.intensity });
+  });
+
+  it('lands on the rail top within reach from the engine and from a wagon (rails)', () => {
+    const loco = buildLocomotive();
+    const wagons = buildWagons(1);
+    const cases: { root: Object3D; lampName: string; ahead: 1 | -1 }[] = [
+      { root: loco, lampName: 'lamp-nose', ahead: 1 },
+      { root: part(wagons, 'wagon-1'), lampName: 'lamp-tail', ahead: -1 },
+    ];
+    for (const { root, lampName, ahead } of cases) {
+      root.updateMatrixWorld(true);
+      const rail = railBeamOf(part(root, lampName));
+      const light = rail.getWorldPosition(new Vector3());
+      const dir = rail.target.getWorldPosition(new Vector3()).sub(light);
+      expect(light.y).toBeGreaterThan(0);
+      expect(dir.y).toBeLessThan(0);
+      const hit = light.clone().addScaledVector(dir, light.y / -dir.y);
+      expect(hit.y).toBeCloseTo(0, 9);
+      expect(hit.distanceTo(light)).toBeGreaterThan(0);
+      expect(hit.distanceTo(light)).toBeLessThanOrEqual(RAIL_BEAM.distance);
+      expect(Math.sign(hit.x - light.x)).toBe(ahead);
+    }
+  });
+
+  it('shows only on a head lamp and ignores strength (rails)', () => {
+    const lamp = buildLamp('nose', 1);
+    setLampRole(lamp, 'head');
+    expect(railBeamOf(lamp).visible).toBe(true);
+    expect(railBeamOf(lamp).visible).toBe(beamOf(lamp).visible);
+    setLampRole(lamp, 'tail');
+    expect(railBeamOf(lamp).visible).toBe(false);
+    expect(railBeamOf(lamp).visible).toBe(beamOf(lamp).visible);
+    setLampRole(lamp, 'off');
+    expect(lamp.visible).toBe(false);
+    setLampRole(lamp, 'head', 0.5);
+    expect(beamOf(lamp).intensity).toBe(HEADLAMP_INTENSITY / 2);
+    expect(railBeamOf(lamp).intensity).toBe(0);
+  });
+
+  it('fades with the day on the whole train without adding a light (rails)', () => {
+    const scene = new Scene();
+    const world = new Group();
+    const loco = buildLocomotive();
+    const wagons = buildWagons(2);
+    world.add(loco, wagons);
+    scene.add(world);
+    setTrainLamps(loco, wagons, 'forward');
+    const spots = (): SpotLight[] => {
+      const found: SpotLight[] = [];
+      world.traverse((o) => {
+        if (o instanceof SpotLight) found.push(o);
+      });
+      return found;
+    };
+    const rails = (): SpotLight[] => spots().filter((o) => o.name === RAIL_BEAM_NAME);
+    const count = spots().length;
+    expect(count).toBe(8); // two per lamp: the nose, the engine's rear and two wagon tails
+    expect(rails()).toHaveLength(4);
+    applyDaylight(scene, world, 1);
+    for (const r of rails()) expect(r.intensity).toBe(RAIL_BEAM.intensity);
+    for (const b of spots().filter((o) => o.name === 'beam')) expect(b.intensity).toBe(HEADLAMP_INTENSITY);
+    applyDaylight(scene, world, 0.5);
+    for (const r of rails()) expect(r.intensity).toBeCloseTo(RAIL_BEAM.intensity / 2, 12);
+    applyDaylight(scene, world, 0);
+    for (const r of rails()) expect(r.intensity).toBe(0);
+    applyDaylight(scene, world, 1);
+    applyDaylight(scene, world, 0);
+    for (const r of rails()) expect(r.intensity).toBe(0);
+    expect(spots()).toHaveLength(count);
+
+    const visibleRails = (): SpotLight[] => {
+      const found: SpotLight[] = [];
+      world.traverseVisible((o) => {
+        if (o instanceof SpotLight && o.name === RAIL_BEAM_NAME) found.push(o);
+      });
+      return found;
+    };
+    applyDaylight(scene, world, 1);
+    expect(visibleRails()).toHaveLength(1);
+    setTrainLamps(loco, wagons, 'reverse');
+    const shown = visibleRails();
+    expect(shown).toHaveLength(1);
+    expect(shown[0]?.intensity).toBe(RAIL_BEAM.intensity);
+    expect(railBeamOf(part(wagons, 'wagon-2')).visible).toBe(true);
+    expect(railBeamOf(part(loco, 'lamp-nose')).visible).toBe(false);
   });
 });

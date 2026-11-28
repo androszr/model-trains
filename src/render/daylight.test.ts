@@ -1,4 +1,4 @@
-import { Color, DirectionalLight, HemisphereLight, Mesh, MeshStandardMaterial, BoxGeometry, Scene } from 'three';
+import { Color, DirectionalLight, HemisphereLight, Mesh, MeshStandardMaterial, BoxGeometry, Scene, SpotLight } from 'three';
 import { describe, expect, it } from 'vitest';
 import { sampleLayout } from '../layouts/sample';
 import { boardSize } from '../track/geometry';
@@ -29,6 +29,7 @@ import {
   type DaylightState,
   type TimeOfDay,
 } from './daylight';
+import { RAIL_BEAM, RAIL_BEAM_NAME } from './lamps';
 import { createLights, SKY_LIGHT_NAME, SUN_NAME } from './lights';
 import { PALETTE } from './palette';
 import { buildWorld } from './world';
@@ -191,6 +192,44 @@ describe('applyDaylight', () => {
     expect((lit.material as MeshStandardMaterial).emissiveIntensity).toBeCloseTo(1, 12);
     applyDaylight(scene, world, 0);
     expect((lit.material as MeshStandardMaterial).emissiveIntensity).toBeCloseTo(0.2, 12);
+  });
+
+  it('drives marked spotlights and leaves unmarked ones alone (rails)', () => {
+    const { scene, world } = sampleScene();
+    const marked = new SpotLight(0xffffff, 0);
+    markGlow(marked, { day: 0, dusk: 3 });
+    const plain = new SpotLight(0xffffff, 2);
+    const lit = new Mesh(new BoxGeometry(), new MeshStandardMaterial({ emissiveIntensity: 0 }));
+    markGlow(lit, { day: 0.2, dusk: 1 });
+    world.add(marked, plain, lit);
+    applyDaylight(scene, world, 1);
+    expect(marked.intensity).toBe(3);
+    expect(plain.intensity).toBe(2);
+    expect((lit.material as MeshStandardMaterial).emissiveIntensity).toBeCloseTo(1, 12);
+    applyDaylight(scene, world, 0.5);
+    expect(marked.intensity).toBeCloseTo(1.5, 12);
+    expect(plain.intensity).toBe(2);
+    applyDaylight(scene, world, 0);
+    expect(marked.intensity).toBe(0);
+    expect(plain.intensity).toBe(2);
+    applyDaylight(scene, world, 2);
+    expect(marked.intensity).toBe(3);
+  });
+
+  it("lights the engine's rail beam in the sample world (rails)", () => {
+    const { scene, world } = sampleScene();
+    const beams: SpotLight[] = [];
+    world.traverse((node) => {
+      if (node.name === RAIL_BEAM_NAME) {
+        expect(node).toBeInstanceOf(SpotLight);
+        beams.push(node as SpotLight);
+      }
+    });
+    expect(beams.length).toBeGreaterThanOrEqual(1);
+    applyDaylight(scene, world, 1);
+    for (const b of beams) expect(b.intensity).toBe(RAIL_BEAM.intensity);
+    applyDaylight(scene, world, 0);
+    for (const b of beams) expect(b.intensity).toBe(0);
   });
 
   it('lights every glow part at dusk and darkens it by day (glow)', () => {
@@ -421,10 +460,10 @@ describe('collectGlow', () => {
   it('finds every marked mesh, at least every lamp head and window', () => {
     const world = buildWorld(sampleLayout);
     world.updateMatrixWorld(true);
-    const manual: Mesh[] = [];
+    const manual: (Mesh | SpotLight)[] = [];
     let houses = 0;
     world.traverse((node) => {
-      if (node instanceof Mesh && node.userData.glow) manual.push(node);
+      if ((node instanceof Mesh || node instanceof SpotLight) && node.userData.glow) manual.push(node);
       if (node.name === 'window-4') houses += 1;
     });
     const glow = collectGlow(world);
@@ -441,10 +480,9 @@ describe('collectGlow', () => {
     applyDaylight(a.scene, a.world, 2, cached);
     applyDaylight(b.scene, b.world, 2);
     const fresh = collectGlow(b.world);
-    expect(cached.map((m) => (m.material as MeshStandardMaterial).emissiveIntensity)).toEqual(
-      fresh.map((m) => (m.material as MeshStandardMaterial).emissiveIntensity),
-    );
-    for (const m of cached) expect((m.material as MeshStandardMaterial).emissiveIntensity).toBe(1);
+    const level = (m: Mesh | SpotLight): number => (m instanceof SpotLight ? m.intensity : (m.material as MeshStandardMaterial).emissiveIntensity);
+    expect(cached.map(level)).toEqual(fresh.map(level));
+    for (const m of cached) expect(level(m)).toBe(m instanceof SpotLight ? RAIL_BEAM.intensity : 1);
   });
 
   it('reads a mark without night as its dusk value, and honours an explicit night', () => {
