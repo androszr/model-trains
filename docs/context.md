@@ -91,7 +91,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `tunnelAxis`), the hill's height profile (`hillBounds`, `hillHeightAt`)
   and the camera's `hillClearance`; `geometry.ts` places the tunnel mouths
   (`portalPlacements`) and the lining's walls (`tunnelLiningLines`).
-- `src/layouts/` — data: `sample.ts`, the board (now 40 × 24; the camera is map-style, drag to slide) with a 64-piece bent
+- `src/layouts/` — data: `sample.ts`, the 24 × 14 board with a 64-piece bent
   loop (plan `plans/2026-11-15-expand-map-bent-loop.md`); its `reservedZones`
   export names the station, tunnel and level-crossing cells the follow-up
   cards build on.
