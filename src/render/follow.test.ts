@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { carryCamera, engineWorldPoint, followKeyPressed, followReleased, followTarget, releaseRadius, rideTarget, targetMoved } from './follow';
+import {
+  carryCamera,
+  engineWorldPoint,
+  followKeyPressed,
+  followReleased,
+  followStarted,
+  followTarget,
+  gestureEnded,
+  gestureStarted,
+  NO_GESTURE,
+  releaseRadius,
+  rideTarget,
+  targetMoved,
+} from './follow';
 
 const key = (over: Partial<Parameters<typeof followKeyPressed>[0]> = {}): Parameters<typeof followKeyPressed>[0] => ({
   key: 'f',
@@ -146,5 +159,23 @@ describe('releaseRadius', () => {
   });
   it('does not grow past the current radius', () => {
     expect(releaseRadius(8, 7, 12)).toBe(8);
+  });
+});
+
+describe('gesture state', () => {
+  const a = { x: 1, y: 0.1, z: 1 };
+  const b = { x: 1.2, y: 0.1, z: 1 };
+  it('rides out the tail of a drag let go before following started', () => {
+    const state = followStarted(gestureEnded(gestureStarted()));
+    expect(followReleased(state.sinceFollow, a, b)).toBe(false);
+  });
+  it('lets go for a drag still held when following started', () => {
+    const state = followStarted(gestureStarted());
+    expect(followReleased(state.sinceFollow, a, b)).toBe(true);
+  });
+  it('lets go for a drag begun after following started, even once it ends', () => {
+    const state = gestureEnded(gestureStarted());
+    expect(followReleased(followStarted(NO_GESTURE).sinceFollow, a, b)).toBe(false);
+    expect(followReleased(state.sinceFollow, a, b)).toBe(true);
   });
 });

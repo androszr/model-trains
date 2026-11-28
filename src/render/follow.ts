@@ -79,6 +79,34 @@ export function followReleased(gestureSinceFollow: boolean, before: Point3, afte
   return gestureSinceFollow && targetMoved(before, after);
 }
 
+/**
+ * What the follow logic knows about the person's drags, pinches and wheels:
+ * whether one is under way right now, and whether one counts as begun since
+ * following started. A drag still held when following starts counts (the
+ * person is panning); the damped tail of one already let go does not.
+ */
+export interface GestureState {
+  readonly active: boolean;
+  readonly sinceFollow: boolean;
+}
+
+export const NO_GESTURE: GestureState = { active: false, sinceFollow: false };
+
+/** A drag, pinch or wheel began. */
+export function gestureStarted(): GestureState {
+  return { active: true, sinceFollow: true };
+}
+
+/** The drag, pinch or wheel ended; its damped tail may still move the target. */
+export function gestureEnded(state: GestureState): GestureState {
+  return { active: false, sinceFollow: state.sinceFollow };
+}
+
+/** Following just started: only a gesture still held counts as begun since. */
+export function followStarted(state: GestureState): GestureState {
+  return { active: state.active, sinceFollow: state.active };
+}
+
 /** The engine's world-space point: it is a direct child of the shifted world group. */
 export function engineWorldPoint(enginePosition: Point3, worldPosition: Point3): Point3 {
   return { x: enginePosition.x + worldPosition.x, y: enginePosition.y + worldPosition.y, z: enginePosition.z + worldPosition.z };
