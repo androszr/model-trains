@@ -170,9 +170,10 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   touches `WebGLRenderer` and `OrbitControls`, and no test imports it.
   `follow.ts` (follow-the-train target maths and the F key; imports `isTypingTarget` from `src/drive/keys.ts`, pure, as `cameraKeys.ts` does — the only render → drive imports).
 - `src/drive/` — pure driving logic (`throttle.ts` state + `stepThrottle(dt)`,
-  `keys.ts` key → action, `controls.ts` the one DOM adapter); imports nothing
+  `keys.ts` key → action, `controls.ts` the throttle's DOM adapter, `timetablePanel.ts` the timetable's); imports nothing
   from `src/render/` or `three`; `src/app.ts` joins `throttle.speed` to the
   locomotive once per frame (plan `plans/2026-11-15-locomotive-throttle.md`).
+  `timetable.ts` (plan `plans/2026-11-15-timetable-and-passengers.md`): the pure timetable — `stepTimetable(state, dt, input, config)` with a `MAX_STEP_SECONDS` cap, `punctuality`, `describeCountdown`; `timetablePanel.ts` paints it (`attachTimetablePanel`, on change only). `src/track/stations.ts` gains `spanContains`/`trainAtPlatform` (the whole train beside the platform, either direction); `src/render/waiting.ts` (`buildWaiting`) is a pool of platform figures of which the first `n` show (`setCount`).
   `train.ts` (`TrainKind`, `asTrainKind`: freight or passenger, unknown reads as freight); `controls.ts` also holds `attachTrainControls`, the Freight/Passenger buttons.
   `load.ts` (plan `plans/2026-11-15-braking-gradient-and-weight.md`):
   `trainMass`, `loadedConfig(config, load)` returns a `ThrottleConfig` whose
@@ -305,6 +306,12 @@ four gates on every push and pull request.
 
 - Train length changes only while stopped; the eight wagon meshes are built
   once and the surplus hidden by `placeWagons`.
+
+**Decisions** (2026-11-28, plan `2026-11-15-timetable-and-passengers`):
+
+- Timetable numbers are config (`DEFAULT_TIMETABLE_CONFIG`): departures every 60 s from a headway after each stop, arrivals a fixed rate (one per 5 s, no randomness), platform capacity 12, 8 seats per coach, boarding once per stop after a 3 s dwell with the whole train still beside the platform, half of those aboard getting off first, on time within 10 s. Nothing is stored; every visit starts fresh.
+- The waiting people are a separate pool (`buildWaiting`), planned by `planWaiting` clear of the people `buildPeople` always draws; `buildPeople` and its tests are untouched. A train longer than the platform (many coaches on the eight-cell platform) never counts as at the platform and so boards nobody.
+- The coach count for the seat limit is `wagonCount`, the length chosen on screen.
 
 ## Conventions
 

@@ -1,0 +1,45 @@
+import { InstancedMesh } from 'three';
+import { describe, expect, it } from 'vitest';
+import { sampleLayout } from '../layouts/sample';
+import { DEFAULT_TIMETABLE_CONFIG } from '../drive/timetable';
+import { buildWaiting } from './waiting';
+
+const capacity = DEFAULT_TIMETABLE_CONFIG.platformCapacity;
+
+function shown(rig: ReturnType<typeof buildWaiting>): number[] {
+  const holder = rig.group.getObjectByName('waiting-station-1');
+  if (!holder) throw new Error('no waiting-station-1');
+  return (holder.children as InstancedMesh[]).map((m) => m.count);
+}
+
+describe('buildWaiting', () => {
+  it('builds a pool the size of the platform capacity, none showing at first', () => {
+    const rig = buildWaiting(sampleLayout, capacity);
+    expect(rig.group.name).toBe('waiting');
+    expect(shown(rig)).toEqual([0, 0, 0]);
+    rig.setCount(capacity);
+    expect(shown(rig)).toEqual([capacity, capacity, capacity]);
+  });
+
+  it('shows exactly the count asked for, never more than the pool', () => {
+    const rig = buildWaiting(sampleLayout, capacity);
+    rig.setCount(5);
+    expect(shown(rig)).toEqual([5, 5, 5]);
+    rig.setCount(0);
+    expect(shown(rig)).toEqual([0, 0, 0]);
+    rig.setCount(20);
+    expect(shown(rig)).toEqual([12, 12, 12]);
+    rig.setCount(Number.NaN);
+    expect(shown(rig)).toEqual([0, 0, 0]);
+  });
+
+  it('is the same pool every time', () => {
+    const a = buildWaiting(sampleLayout, capacity);
+    const b = buildWaiting(sampleLayout, capacity);
+    a.place(3);
+    b.place(3);
+    const ma = (a.group.getObjectByName('waiting-station-1')?.children[0] as InstancedMesh).instanceMatrix.array;
+    const mb = (b.group.getObjectByName('waiting-station-1')?.children[0] as InstancedMesh).instanceMatrix.array;
+    expect(Array.from(ma)).toEqual(Array.from(mb));
+  });
+});

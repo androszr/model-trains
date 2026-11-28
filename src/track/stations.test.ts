@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { LAYOUT_OFFSET as O, reservedZones, sampleLayout } from '../layouts/sample';
 import { traceLoops } from './connectivity';
 import { pieceLength } from './geometry';
-import { forecourtCells, forecourtClear, stationCells, stationRun, stationSpan, stationsOf } from './stations';
+import { forecourtCells, forecourtClear, spanContains, stationCells, stationRun, stationSpan, stationsOf, trainAtPlatform } from './stations';
 import { circle, makeLayout } from './testLayouts';
 import type { Station, TrackPiece } from './types';
 
@@ -108,5 +108,60 @@ describe('forecourt', () => {
     // The other run's platform squares are (10..11, 3) before the layout offset, which are station-1's forecourt.
     const layout = { ...sampleLayout, pieces, structures: [...(sampleLayout.structures ?? []), other] };
     expect(forecourtClear(layout, station1())).toBe(false);
+  });
+});
+
+describe('spanContains', () => {
+  const span = { start: 10, end: 18 };
+  it('is true inside and at both ends', () => {
+    expect(spanContains(span, 14, 40)).toBe(true);
+    expect(spanContains(span, 10, 40)).toBe(true);
+    expect(spanContains(span, 18, 40)).toBe(true);
+  });
+  it('is false outside', () => {
+    expect(spanContains(span, 9.99, 40)).toBe(false);
+    expect(spanContains(span, 18.01, 40)).toBe(false);
+  });
+  it('wraps a negative or over-long distance into the loop', () => {
+    expect(spanContains(span, 54, 40)).toBe(true);
+    expect(spanContains({ start: 0, end: 3 }, -1, 40)).toBe(false);
+    expect(spanContains({ start: 37, end: 40 }, -1, 40)).toBe(true);
+  });
+  it('covers both halves of a span that runs past the loop end', () => {
+    const wrapped = { start: 38, end: 43 };
+    expect(spanContains(wrapped, 39, 40)).toBe(true);
+    expect(spanContains(wrapped, 2, 40)).toBe(true);
+    expect(spanContains(wrapped, 4, 40)).toBe(false);
+  });
+  it('is false for non-finite input or an empty loop', () => {
+    expect(spanContains(span, Number.NaN, 40)).toBe(false);
+    expect(spanContains(span, 14, 0)).toBe(false);
+    expect(spanContains(span, 14, Number.POSITIVE_INFINITY)).toBe(false);
+  });
+});
+
+describe('trainAtPlatform', () => {
+  const span = stationSpan(sampleLayout, station1());
+  const loop = traceLoops(sampleLayout)[0]?.reduce((sum, id) => sum + pieceLength(byId.get(id) as TrackPiece), 0) ?? 0;
+  it('is true when both ends are within the platform', () => {
+    expect(trainAtPlatform({ start: 10, end: 18 }, 16, 11, 40)).toBe(true);
+  });
+  it('is false when only the front or only the rear is within it', () => {
+    expect(trainAtPlatform({ start: 10, end: 18 }, 16, 9, 40)).toBe(false);
+    expect(trainAtPlatform({ start: 10, end: 18 }, 19, 12, 40)).toBe(false);
+  });
+  it('is the same either way round', () => {
+    expect(trainAtPlatform({ start: 10, end: 18 }, 11, 16, 40)).toBe(true);
+    expect(trainAtPlatform({ start: 10, end: 18 }, 9, 16, 40)).toBe(false);
+  });
+  it('holds for the sample station: a short train inside, the same train a cell early outside', () => {
+    if (!span) throw new Error('no span');
+    expect(trainAtPlatform(span, span.start + 1.5, span.start + 0.1, loop)).toBe(true);
+    expect(trainAtPlatform(span, span.start - 0.5, span.start - 1.9, loop)).toBe(false);
+  });
+  it('holds for a platform that wraps past the start of the loop', () => {
+    expect(trainAtPlatform({ start: 38, end: 43 }, 41, 39, 40)).toBe(true);
+    expect(trainAtPlatform({ start: 38, end: 43 }, 1, 39, 40)).toBe(true);
+    expect(trainAtPlatform({ start: 38, end: 43 }, 5, 39, 40)).toBe(false);
   });
 });

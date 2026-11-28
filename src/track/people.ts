@@ -221,3 +221,32 @@ export function walkerPose(route: WalkRoute, seconds: number): { x: number; z: n
 export function idleYaw(baseYaw: number, phase: number, seconds: number): number {
   return baseYaw + IDLE_SWAY * Math.sin((2 * Math.PI * seconds) / IDLE_PERIOD + phase);
 }
+
+/**
+ * The pool of people who may be waiting on the platform: up to `capacity`
+ * standing figures spread over the whole platform, clear of the furniture and
+ * of `taken` (the people who always stand there). The same list every time;
+ * the first `n` of it are the `n` who are waiting.
+ */
+export function planWaiting(
+  stationId: string,
+  f: StationFurniture,
+  capacity: number,
+  taken: readonly { x: number; z: number }[],
+): PersonPlacement[] {
+  const rect: Rect = {
+    minX: -f.length / 2 + END_MARGIN,
+    maxX: f.length / 2 - END_MARGIN,
+    minZ: f.nearEdge + STANDING_BAND.near,
+    maxZ: f.farEdge - STANDING_BAND.near,
+  };
+  const obstacles: Obstacle[] = [...f.obstacles, ...taken.map((p) => ({ x: p.x, z: p.z, radius: PERSON_SPACING }))];
+  return scatterClear(capacity, rect, obstacles, PERSON_SPACING, `${stationId}-queue`).map((p) => ({
+    id: p.id,
+    role: 'standing',
+    x: p.x,
+    z: p.z,
+    yaw: Math.PI + (hashUnit(p.id, 20) - 0.5) * 0.6,
+    ...look(p.id),
+  }));
+}

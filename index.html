@@ -90,6 +90,35 @@
         border: 1px solid GrayText;
         border-radius: 0.5rem;
       }
+      /* The first item of the #view row, pushed left, so the row's wrapping
+         buttons flow around it and never cover it. */
+      #view > #timetable {
+        margin-right: auto;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.25rem 0.75rem;
+        padding: 0.35rem 0.6rem;
+        box-sizing: border-box;
+        background: color-mix(in srgb, Canvas 80%, transparent);
+        border-radius: 0.5rem;
+        font: 0.875rem/1.4 system-ui, sans-serif;
+        color: CanvasText;
+        pointer-events: none;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      #timetable .label {
+        color: GrayText;
+      }
+      @media (max-width: 40rem) {
+        #timetable {
+          max-width: 50vw;
+          gap: 0 0.5rem;
+        }
+        #timetable .label {
+          display: none;
+        }
+      }
       #view {
         position: fixed;
         top: calc(0.75rem + env(safe-area-inset-top));
@@ -194,6 +223,12 @@
       </div>
     </div>
     <div id="view" role="group" aria-label="View">
+      <div id="timetable" role="group" aria-label="Timetable">
+        <output id="timetable-next" aria-live="off">Next departure in 1:00</output>
+        <span><span class="label">Waiting </span><output id="timetable-waiting" aria-live="off">0</output></span>
+        <span><span class="label">Carried </span><output id="timetable-carried" aria-live="off">0</output></span>
+        <output id="timetable-punctuality">Due</output>
+      </div>
       <p class="view-hint">
         <span class="mouse">Drag to move · Right-drag or Shift-drag to turn · Scroll to zoom · Keys: + − zoom · Q E turn · I J K L move · 0 reset</span
         ><span class="touch">One finger to move · Two fingers to turn and zoom</span>

@@ -129,3 +129,25 @@ export function stationSpan(
   const length = run.reduce((sum, p) => sum + pieceLength(p), 0);
   return { pieceIds, start, end: start + length, length };
 }
+
+/**
+ * Whether `distance` (wrapped into `[0, loopLength)` as `advanceDistance`
+ * does) lies within the platform's stretch. A span running past the loop's end
+ * (`end > loopLength`) is tolerated: it covers both its halves. Anything not
+ * finite, or a loop of no length, is `false`.
+ */
+export function spanContains(span: { start: number; end: number }, distance: number, loopLength: number): boolean {
+  if (![span.start, span.end, distance, loopLength].every(Number.isFinite) || loopLength <= 0) return false;
+  const d = ((distance % loopLength) + loopLength) % loopLength;
+  if (span.end > loopLength) return d >= span.start || d <= span.end - loopLength;
+  return d >= span.start && d <= span.end;
+}
+
+/**
+ * True when the whole train lies beside the platform: both of its ends are
+ * within the span. Direction of travel does not matter, so `front` and `rear`
+ * may be swapped.
+ */
+export function trainAtPlatform(span: { start: number; end: number }, front: number, rear: number, loopLength: number): boolean {
+  return spanContains(span, front, loopLength) && spanContains(span, rear, loopLength);
+}

@@ -19,10 +19,10 @@ import { BENCH, benchPositions, CANOPY, CANOPY_NEAR, LAMP, PLATFORM_DEPTH, PLATF
 /** The height of the ground the walkers stand on; the pavement card lifts this by a slab's thickness. */
 export const FORECOURT_GROUND_Y = 0;
 
-const FIGURE = { legHeight: 0.085, legWidth: 0.05, legDepth: 0.03, torsoHeight: 0.07, torsoWidth: 0.06, torsoDepth: 0.035, headSize: 0.035 };
+export const FIGURE = { legHeight: 0.085, legWidth: 0.05, legDepth: 0.03, torsoHeight: 0.07, torsoWidth: 0.06, torsoDepth: 0.035, headSize: 0.035 };
 
 export const COATS = [PALETTE.coatBlue, PALETTE.coatRed, PALETTE.coatYellow, PALETTE.coatGreen, PALETTE.coatGrey];
-const TROUSERS = [PALETTE.trousersDark, PALETTE.trousersLight];
+export const TROUSERS = [PALETTE.trousersDark, PALETTE.trousersLight];
 
 /** True when the coat list is as long as the placement maths indexes into. */
 export function coatCount(): number {
@@ -30,7 +30,7 @@ export function coatCount(): number {
 }
 
 /** The station's furniture the people must keep clear of, in its local frame. */
-function furnitureFor(length: number, nearEdge: number, farEdge: number, clear: boolean): StationFurniture {
+export function furnitureFor(length: number, nearEdge: number, farEdge: number, clear: boolean): StationFurniture {
   const benches = benchPositions(nearEdge).map((b) => ({ x: b.x, z: b.z, length: BENCH.length, depth: BENCH.depth }));
   const lampX = length / 2 - LAMP.fromEnd;
   const postX = CANOPY.length / 2 - CANOPY.postInset;
@@ -68,7 +68,7 @@ interface StationPeople {
 }
 
 /** One instanced part: a unit box per person, tinted by instance colour. */
-function buildPart(name: string, colours: number[]): InstancedMesh {
+export function buildPart(name: string, colours: number[]): InstancedMesh {
   const mesh = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshStandardMaterial({ roughness: 0.9 }), colours.length);
   mesh.name = name;
   mesh.castShadow = true;
@@ -85,7 +85,7 @@ const turn = new Quaternion();
 const unit = new Vector3(1, 1, 1);
 
 /** The matrix of a box `size` centred `offset` from a figure standing at `origin` turned `rotation` about +y. */
-function partMatrix(origin: Vector3, rotation: number, offset: Vector3, size: Vector3): Matrix4 {
+export function partMatrix(origin: Vector3, rotation: number, offset: Vector3, size: Vector3): Matrix4 {
   figure.compose(origin, turn.setFromAxisAngle(UP, rotation), unit);
   local.compose(offset, turn.identity(), size);
   return new Matrix4().multiplyMatrices(figure, local);

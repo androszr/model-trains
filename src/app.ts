@@ -18,6 +18,8 @@ import { createSoundCues, stepSoundCues } from './sound/cues';
 import { attachSoundControls } from './sound/controls';
 import { createSoundPlayer } from './sound/player';
 import { loadedConfig, type TrainLoad, travelGradient } from './drive/load';
+import { DEFAULT_TIMETABLE_CONFIG, createTimetable, stepTimetable } from './drive/timetable';
+import { attachTimetablePanel, NO_TIMETABLE_ELEMENTS, type TimetableElements } from './drive/timetablePanel';
 import { DEFAULT_TRAIN_KIND, type TrainKind } from './drive/train';
 import { applyAction, createThrottle, DEFAULT_THROTTLE_CONFIG, stepThrottle, throttleEffort, throttlePhase } from './drive/throttle';
 import { findCrossings, placeCrossing } from './render/crossing';
@@ -54,6 +56,7 @@ import { chimneyTop, findLocomotive, LOCOMOTIVE_LENGTH, LOCOMOTIVE_WHEEL_RADIUS,
 import { PALETTE } from './render/palette';
 import { buildSmoke, placeSmoke } from './render/smoke';
 import { buildPeople } from './render/people';
+import { buildWaiting } from './render/waiting';
 import { RAIL_TOP } from './render/track';
 import { closeLimits, closestZoom, computeViewport, farPlane, fitDistance, liftOffset, MAX_POLAR_ANGLE, panLimit, polarLimit } from './render/viewport';
 import { buildCoaches } from './render/coaches';
@@ -62,6 +65,7 @@ import { spinWheels } from './render/wheels';
 import { buildWorld } from './render/world';
 import { barriersWanted, createCrossingState, crossingSpan, levelCrossings, stepCrossing, trainExtent } from './track/crossings';
 import { boardSize } from './track/geometry';
+import { stationSpan, stationsOf, trainAtPlatform } from './track/stations';
 import { hillClearance } from './track/hill';
 import { advanceDistance, signedStep } from './track/motion';
 import { buildLoopPath } from './track/path';
@@ -110,6 +114,7 @@ export function startApp(
     train?: HTMLElement | null;
     wagons?: HTMLElement | null;
     wagonsReadout?: HTMLElement | null;
+    timetable?: TimetableElements;
   } = { throttle: null, readout: null },
 ): () => void {
   const renderer = new WebGLRenderer({ canvas, antialias: true });
@@ -149,6 +154,9 @@ export function startApp(
   // The people at the stations share the world's board space; they are posed each frame from the page's age.
   const people = buildPeople(layout);
   world.add(people.group);
+  // The people the timetable says are waiting: a pool per station of which the first `waiting` show.
+  const waitingFigures = buildWaiting(layout, DEFAULT_TIMETABLE_CONFIG.platformCapacity);
+  world.add(waitingFigures.group);
   scene.add(world, ...createLights(size));
 
   const camera = new PerspectiveCamera(FOV_DEGREES, 1, 0.05, 200);
@@ -408,6 +416,13 @@ export function startApp(
   let smokeBrightness = 1;
   // The track is level everywhere today, so the slope under the engine is 0. The "climbing stretch" follow-up card replaces this constant with a lookup along the path at the engine's distance.
   const slopeUnderEngine = 0;
+  // The timetable starts fresh on every visit; nothing is saved.
+  const station = stationsOf(layout)[0];
+  const span = station ? stationSpan(layout, station) : undefined;
+  let timetable = createTimetable(DEFAULT_TIMETABLE_CONFIG);
+  const timetableUi = attachTimetablePanel(ui.timetable ?? NO_TIMETABLE_ELEMENTS);
+  let shownWaiting = -1;
+  timetableUi.render(timetable);
   renderer.setAnimationLoop((time) => {
     // three.js hands the frame time in milliseconds; the timer turns it into
     // seconds since the previous frame.
@@ -469,8 +484,26 @@ export function startApp(
       placeWagons(consist, wagonPoses(path, locoRearDistance, wagonCount, slack.extraGaps), RAIL_TOP);
       consist.children.forEach((wagon, k) => spinWheels(wagon, wagonWheelAngles[k] ?? 0));
       setTrainLamps(locomotive, consist, throttle.direction);
+      // `extent` is both ends of the train, from the same gap sum the wagons are placed by.
+      timetable = stepTimetable(
+        timetable,
+        dt,
+        {
+          atPlatform: !!span && trainAtPlatform(span, extent.front, extent.rear, path.length),
+          stopped: throttle.speed === 0,
+          passengerTrain: trainKind === 'passenger',
+          coachCount: wagonCount,
+        },
+        DEFAULT_TIMETABLE_CONFIG,
+      );
+      timetableUi.render(timetable);
+      if (timetable.waiting !== shownWaiting) {
+        shownWaiting = timetable.waiting;
+        waitingFigures.setCount(shownWaiting);
+      }
     }
     people.place(timer.getElapsed());
+    waitingFigures.place(timer.getElapsed());
     throttleUi.render(throttle);
     if (anyCameraKeyHeld(heldKeys)) {
       const step = cameraKeyStep(heldKeys, dt);
@@ -567,6 +600,7 @@ export function startApp(
     ui.followTrain?.removeEventListener('click', onFollowClick);
     window.removeEventListener('keydown', onViewKeyDown);
     throttleUi.dispose();
+    timetableUi.dispose();
     soundUi.dispose();
     player.dispose();
     trainUi.dispose();

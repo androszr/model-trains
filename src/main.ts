@@ -18,8 +18,10 @@ function main(): void {
   // removes it rather than leaving dead buttons on screen.
   const throttlePanel = document.querySelector<HTMLElement>('#throttle');
   const viewPanel = document.querySelector<HTMLElement>('#view');
+  const timetablePanel = document.querySelector<HTMLElement>('#timetable');
   if (!canvas) {
     throttlePanel?.remove();
+    timetablePanel?.remove();
     viewPanel?.remove();
     showMessage(message, 'The page is missing its drawing area.');
     return;
@@ -28,6 +30,7 @@ function main(): void {
   const issues = validateLayout(sampleLayout);
   if (issues.length > 0) {
     throttlePanel?.remove();
+    timetablePanel?.remove();
     viewPanel?.remove();
     showMessage(message, formatIssues(issues));
     return;
@@ -45,10 +48,19 @@ function main(): void {
     const wagons = document.querySelector<HTMLElement>('#wagons');
     const wagonsReadout = document.querySelector<HTMLElement>('#wagons-readout');
     const runDay = document.querySelector<HTMLElement>('#run-day');
-    dispose = startApp(canvas, sampleLayout, { throttle: throttlePanel, readout, resetView, timeOfDay, runDay, followTrain, mute, train, wagons, wagonsReadout });
+    dispose = startApp(canvas, sampleLayout, { throttle: throttlePanel, readout, resetView, timeOfDay, runDay, followTrain, mute, train, wagons, wagonsReadout,
+      timetable: {
+        panel: timetablePanel,
+        next: document.querySelector<HTMLElement>('#timetable-next'),
+        waiting: document.querySelector<HTMLElement>('#timetable-waiting'),
+        carried: document.querySelector<HTMLElement>('#timetable-carried'),
+        punctuality: document.querySelector<HTMLElement>('#timetable-punctuality'),
+      },
+    });
   } catch (error) {
     console.error(error);
     throttlePanel?.remove();
+    timetablePanel?.remove();
     viewPanel?.remove();
     showMessage(message, NO_3D);
     return;
