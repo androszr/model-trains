@@ -74,9 +74,9 @@ export interface UnderframeParts {
 }
 
 /** The chassis and four marked wheels every wagon and coach runs on. */
-export function addUnderframe(vehicle: Group, parts: UnderframeParts): void {
+export function addUnderframe(vehicle: Group, parts: UnderframeParts, bogieSpan = BOGIE_SPAN): void {
   vehicle.add(mesh('chassis', parts.chassis, parts.iron, 0, CHASSIS_Y, 0));
-  for (const [end, x] of [['front', BOGIE_SPAN / 2], ['rear', -BOGIE_SPAN / 2]] as const) {
+  for (const [end, x] of [['front', bogieSpan / 2], ['rear', -bogieSpan / 2]] as const) {
     for (const [side, z] of [['left', -TRACK_GAUGE / 2], ['right', TRACK_GAUGE / 2]] as const) {
       const wheel = mesh(`wheel-${end}-${side}`, parts.wheel, parts.iron, x, WHEEL_RADIUS, z);
       // A cylinder's axis is +y; turn it to lie across the track (along z).
@@ -179,17 +179,17 @@ function buildWagon(index: number, kind: WagonKind, parts: Parts): Group {
 }
 
 /** The chassis box and wheel every wagon and coach shares, so the two cannot drift apart. */
-export function underframeGeometry(): Pick<UnderframeParts, 'chassis' | 'wheel'> {
+export function underframeGeometry(length = WAGON_LENGTH): Pick<UnderframeParts, 'chassis' | 'wheel'> {
   return {
-    chassis: new BoxGeometry(WAGON_LENGTH, CHASSIS_HEIGHT, WAGON_WIDTH * 0.8),
+    chassis: new BoxGeometry(length, CHASSIS_HEIGHT, WAGON_WIDTH * 0.8),
     wheel: new CylinderGeometry(WHEEL_RADIUS, WHEEL_RADIUS, WHEEL_WIDTH, 12),
   };
 }
 
 /** A rear `lamp-tail` at the wagon's wall height (not in `body`); lit only on the last visible vehicle. */
-export function addTailLamp(vehicle: Group): void {
+export function addTailLamp(vehicle: Group, length = WAGON_LENGTH): void {
   const tailLamp = buildLamp('tail', -1);
-  tailLamp.position.set(-WAGON_LENGTH / 2 - LAMP_PROUD, WALL_Y, 0);
+  tailLamp.position.set(-length / 2 - LAMP_PROUD, WALL_Y, 0);
   vehicle.add(tailLamp);
 }
 

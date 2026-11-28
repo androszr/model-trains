@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { PLATFORM_EDGE_OFFSET } from './constants';
 import type { Point2 } from './types';
 import {
   BOGIE_SPAN,
@@ -10,6 +11,7 @@ import {
   wagonPoses,
   wrapDistance,
 } from './wagons';
+import { COACH_BOGIE_SPAN, COACH_LENGTH, COACH_SIZE, WAGON_SIZE, WAGON_WIDTH } from './wagons';
 
 /** A straight run along +x from the origin. */
 function lineSampler(length: number): PathSampler {
@@ -173,6 +175,98 @@ describe('wagonPoses with stretched couplings', () => {
       const buffer = frontK - WAGON_LENGTH - frontNext;
       expect(buffer).toBeCloseTo(COUPLING_GAP + at(extra, k + 1), 9);
       expect(buffer).toBeGreaterThanOrEqual(COUPLING_GAP - 1e-12);
+    }
+  });
+});
+
+describe('wagonPoses with vehicle sizes', () => {
+  const COACH_SIZES = [COACH_SIZE, COACH_SIZE, COACH_SIZE];
+  const coachOverhang = (COACH_LENGTH - COACH_BOGIE_SPAN) / 2;
+
+  it('treats an explicit wagon size as the default', () => {
+    const path = lineSampler(100);
+    expect(wagonPoses(path, 5, 3, [], [WAGON_SIZE, WAGON_SIZE, WAGON_SIZE])).toEqual(wagonPoses(path, 5));
+  });
+
+  it('places coaches nose to tail, each one coach length plus a gap apart', () => {
+    const poses = wagonPoses(lineSampler(100), 5, 3, [], COACH_SIZES);
+    poses.forEach((pose, k) => {
+      const front = 5 - COUPLING_GAP - k * (COACH_LENGTH + COUPLING_GAP);
+      expect(pose.position.x + COACH_LENGTH / 2).toBeCloseTo(front, 9);
+      expect(pose.frontBogie.x).toBeCloseTo(front - coachOverhang, 9);
+      expect(pose.rearBogie.x).toBeCloseTo(pose.frontBogie.x - COACH_BOGIE_SPAN, 9);
+    });
+  });
+
+  it('anchors the first coach where the first wagon was', () => {
+    const path = lineSampler(100);
+    const coach = at(wagonPoses(path, 5, 3, [], COACH_SIZES), 0);
+    const wagon = at(wagonPoses(path, 5), 0);
+    expect(coach.position.x + COACH_LENGTH / 2).toBeCloseTo(wagon.position.x + WAGON_LENGTH / 2, 9);
+  });
+
+  it('spaces a mixed train by each vehicle its own length', () => {
+    const sizes = [COACH_SIZE, WAGON_SIZE, COACH_SIZE];
+    const poses = wagonPoses(lineSampler(100), 5, 3, [], sizes);
+    let front = 5;
+    poses.forEach((pose, k) => {
+      const size = at(sizes, k);
+      front -= COUPLING_GAP;
+      expect(pose.position.x + size.length / 2).toBeCloseTo(front, 9);
+      front -= size.length;
+    });
+  });
+
+  it('makes vehicles without an entry wagon-sized', () => {
+    const poses = wagonPoses(lineSampler(100), 5, 3, [], [COACH_SIZE]);
+    expect(at(poses, 0).frontBogie.x - at(poses, 0).rearBogie.x).toBeCloseTo(COACH_BOGIE_SPAN, 9);
+    for (const k of [1, 2]) {
+      expect(at(poses, k).frontBogie.x - at(poses, k).rearBogie.x).toBeCloseTo(BOGIE_SPAN, 9);
+    }
+  });
+
+  it('moves each coach back by the stretches in front of it', () => {
+    const path = lineSampler(100);
+    const rest = wagonPoses(path, 5, 3, [], COACH_SIZES);
+    const stretched = wagonPoses(path, 5, 3, [0.03, 0.01, 0], COACH_SIZES);
+    [0.03, 0.04, 0.04].forEach((shift, k) => {
+      expect(at(rest, k).position.x - at(stretched, k).position.x).toBeCloseTo(shift, 9);
+    });
+  });
+
+  it('keeps both coach bogies on the rails and the body inside the curve', () => {
+    const path = circleSampler(0.5);
+    for (const start of [1, 1.7, 2.4]) {
+      for (const pose of wagonPoses(path, start, 3, [], COACH_SIZES)) {
+        expect(dist(pose.frontBogie)).toBeCloseTo(0.5, 9);
+        expect(dist(pose.rearBogie)).toBeCloseTo(0.5, 9);
+        expect(dist(pose.position)).toBeCloseTo(0.5 * Math.cos(COACH_BOGIE_SPAN / 2 / 0.5), 9);
+        expect(pose.yaw).toBeCloseTo(
+          Math.atan2(-(pose.frontBogie.z - pose.rearBogie.z), pose.frontBogie.x - pose.rearBogie.x),
+          9,
+        );
+      }
+    }
+  });
+
+  it('keeps coaches plainly longer than wagons and clear of the platform on the tightest bend (success criterion)', () => {
+    expect(COACH_LENGTH).toBeGreaterThan(WAGON_LENGTH);
+    expect(COACH_BOGIE_SPAN).toBeGreaterThan(BOGIE_SPAN);
+    expect(COACH_BOGIE_SPAN).toBeLessThan(COACH_LENGTH);
+    const path = circleSampler(0.5);
+    for (const start of [1, 1.3, 1.7, 2.1, 2.4]) {
+      for (const pose of wagonPoses(path, start, 3, [], COACH_SIZES)) {
+        for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const) {
+          const lx = (sx * COACH_LENGTH) / 2;
+          const lz = (sz * WAGON_WIDTH) / 2;
+          // Rotating +x about +y by yaw gives (cos, -sin) in (x, z).
+          const corner = {
+            x: pose.position.x + lx * Math.cos(pose.yaw) + lz * Math.sin(pose.yaw),
+            z: pose.position.z - lx * Math.sin(pose.yaw) + lz * Math.cos(pose.yaw),
+          };
+          expect(Math.abs(dist(corner) - 0.5)).toBeLessThan(PLATFORM_EDGE_OFFSET);
+        }
+      }
     }
   });
 });

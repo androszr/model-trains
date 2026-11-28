@@ -1,9 +1,9 @@
 import { Box3, Group, Mesh, MeshStandardMaterial, type Object3D, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { MAX_WAGON_COUNT, type PathSampler, WAGON_WIDTH, wagonPoses } from '../track/wagons';
+import { BOGIE_SPAN, MAX_WAGON_COUNT, type PathSampler, WAGON_LENGTH, WAGON_WIDTH, wagonPoses } from '../track/wagons';
 import { PALETTE } from './palette';
 import { buildLocomotive } from './locomotive';
-import { addUnderframe, buildWagons, consistKinds, placeWagons, setConsistLength } from './wagons';
+import { addTailLamp, addUnderframe, buildWagons, consistKinds, placeWagons, setConsistLength } from './wagons';
 
 const railTop = 0.075;
 
@@ -152,6 +152,50 @@ describe('addUnderframe', () => {
     for (const w of vehicle.children.filter((c) => c.name.startsWith('wheel-'))) {
       expect(w.children.some((c) => c.name === 'mark')).toBe(true);
     }
+  });
+
+  it('puts the wheels at the bogie span it is given', () => {
+    const wagon = buildWagons(1).children[0];
+    if (!wagon) throw new Error('no wagon');
+    const chassis = wagon.children.find((c) => c.name === 'chassis') as Mesh;
+    const wheel = wagon.children.find((c) => c.name === 'wheel-front-left') as Mesh;
+    const vehicle = new Group();
+    addUnderframe(
+      vehicle,
+      {
+        iron: chassis.material as MeshStandardMaterial,
+        mark: chassis.material as MeshStandardMaterial,
+        chassis: chassis.geometry as never,
+        wheel: wheel.geometry as never,
+      },
+      0.56,
+    );
+    for (const name of ['wheel-front-left', 'wheel-front-right']) {
+      expect(vehicle.getObjectByName(name)?.position.x).toBeCloseTo(0.28, 9);
+    }
+    for (const name of ['wheel-rear-left', 'wheel-rear-right']) {
+      expect(vehicle.getObjectByName(name)?.position.x).toBeCloseTo(-0.28, 9);
+    }
+  });
+
+  it('leaves the goods wagon on its own chassis length and wheel span', () => {
+    const wagon = buildWagons(1).children[0];
+    if (!wagon) throw new Error('no wagon');
+    const chassis = wagon.children.find((c) => c.name === 'chassis') as Mesh;
+    chassis.geometry.computeBoundingBox();
+    expect(chassis.geometry.boundingBox?.getSize(new Vector3()).x).toBeCloseTo(WAGON_LENGTH, 6);
+    expect(wagon.getObjectByName('wheel-front-left')?.position.x).toBeCloseTo(BOGIE_SPAN / 2, 9);
+    expect(wagon.getObjectByName('wheel-rear-left')?.position.x).toBeCloseTo(-BOGIE_SPAN / 2, 9);
+  });
+
+  it('puts the tail lamp at the rear end of a longer vehicle when given its length', () => {
+    const vehicle = new Group();
+    addTailLamp(vehicle, 0.8);
+    const wagonSide = new Group();
+    addTailLamp(wagonSide);
+    const long = vehicle.getObjectByName('lamp-tail')?.position.x ?? 0;
+    const short = wagonSide.getObjectByName('lamp-tail')?.position.x ?? 0;
+    expect(long).toBeLessThan(short - 0.1);
   });
 });
 

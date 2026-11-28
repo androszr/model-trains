@@ -1,19 +1,19 @@
 import { BoxGeometry, type CylinderGeometry, Group, MeshStandardMaterial } from 'three';
-import { WAGON_COUNT, WAGON_LENGTH, WAGON_WIDTH } from '../track/wagons';
+import { COACH_BOGIE_SPAN, COACH_LENGTH, WAGON_COUNT, WAGON_WIDTH } from '../track/wagons';
 import { PALETTE } from './palette';
 import { addTailLamp, addUnderframe, shadowedMesh, underframeGeometry, WAGON_CHASSIS_TOP } from './wagons';
 
 // A passenger coach in its own frame, like a goods wagon: along +x, origin
-// midway between its bogie points at wheel-contact height. It has the same
-// footprint and underframe as a wagon, so `placeWagons` places it unchanged.
+// midway between its bogie points at wheel-contact height. It is longer than a
+// wagon (`COACH_LENGTH`) on wider-set wheels; `placeWagons` places it unchanged.
 const FLOOR_HEIGHT = 0.02;
 const COACH_WALL_HEIGHT = 0.16;
 const WALL_THICKNESS = 0.02;
 const ROOF_HEIGHT = 0.02;
-const WINDOWS_PER_SIDE = 4;
+const WINDOWS_PER_SIDE = 6;
 const FITTING_DEPTH = 0.006;
 
-const INNER_LENGTH = WAGON_LENGTH - 0.04;
+const INNER_LENGTH = COACH_LENGTH - 0.04;
 const INNER_WIDTH = WAGON_WIDTH - 0.04;
 const FLOOR_Y = WAGON_CHASSIS_TOP + FLOOR_HEIGHT / 2;
 const WALL_BOTTOM = WAGON_CHASSIS_TOP + FLOOR_HEIGHT;
@@ -27,7 +27,7 @@ const DOOR_HEIGHT = 0.11;
 const WINDOW_WIDTH = 0.055;
 const WINDOW_HEIGHT = 0.06;
 // A fitting is centred on the wall's outer face, so half its depth stands proud.
-// The four windows and the doors' inner edges share five equal gaps.
+// The six windows and the doors' inner edges share seven equal gaps.
 const DOOR_INNER = DOOR_X - DOOR_WIDTH / 2;
 const WINDOW_GAP = (2 * DOOR_INNER - WINDOWS_PER_SIDE * WINDOW_WIDTH) / (WINDOWS_PER_SIDE + 1);
 
@@ -51,7 +51,7 @@ interface Parts {
 function buildCoach(index: number, parts: Parts): Group {
   const coach = new Group();
   coach.name = `coach-${index}`;
-  addUnderframe(coach, parts);
+  addUnderframe(coach, parts, COACH_BOGIE_SPAN);
 
   const sideZ = INNER_WIDTH / 2 - WALL_THICKNESS / 2;
   const endX = INNER_LENGTH / 2 - WALL_THICKNESS / 2;
@@ -78,7 +78,7 @@ function buildCoach(index: number, parts: Parts): Group {
     );
   }
   coach.add(body);
-  addTailLamp(coach);
+  addTailLamp(coach, COACH_LENGTH);
   return coach;
 }
 
@@ -93,11 +93,11 @@ export function buildCoaches(count = WAGON_COUNT): Group {
     door: new MeshStandardMaterial({ color: PALETTE.coachDoor, roughness: 0.8 }),
     iron: new MeshStandardMaterial({ color: PALETTE.wheelIron, roughness: 0.7 }),
     mark: new MeshStandardMaterial({ color: PALETTE.wheelMark, roughness: 0.6 }),
-    ...underframeGeometry(),
+    ...underframeGeometry(COACH_LENGTH),
     floor: new BoxGeometry(INNER_LENGTH, FLOOR_HEIGHT, INNER_WIDTH),
     sideWall: new BoxGeometry(INNER_LENGTH, COACH_WALL_HEIGHT, WALL_THICKNESS),
     endWall: new BoxGeometry(WALL_THICKNESS, COACH_WALL_HEIGHT, INNER_WIDTH),
-    roofBox: new BoxGeometry(WAGON_LENGTH - 0.02, ROOF_HEIGHT, WAGON_WIDTH - 0.02),
+    roofBox: new BoxGeometry(COACH_LENGTH - 0.02, ROOF_HEIGHT, WAGON_WIDTH - 0.02),
     window: new BoxGeometry(WINDOW_WIDTH, WINDOW_HEIGHT, FITTING_DEPTH),
     doorBox: new BoxGeometry(DOOR_WIDTH, DOOR_HEIGHT, FITTING_DEPTH),
   };
