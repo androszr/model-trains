@@ -80,7 +80,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   (`buildLoopPath`: the loop as one continuous path, `poseAt(distance)`),
   `motion.ts` (`advanceDistance`, `LOCOMOTIVE_SPEED`, `MAX_STEP_SECONDS`,
   `signedStep`),
-  `wagons.ts` (wagon placement over the track-path sampler, pure; optional
+  `wagons.ts` (`WagonKind` and `consistKinds`, which kind stands where in a goods train, then wagon placement over the track-path sampler, pure; optional
   per-coupling `extraGaps` and per-vehicle `sizes` (`VehicleSize`; coaches are `COACH_SIZE`, 0.8 long on a 0.56 bogie span; a missing entry is a wagon); `WAGON_COUNT` opens the game, `MAX_WAGON_COUNT` caps the row),
   `wheels.ts` (`advanceWheelAngle`: rolling without slipping, wrapped to a
   turn; `crankOffset`: where a pin on a wheel sits for a given roll and
@@ -206,7 +206,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `train.ts` (`TrainKind`, `asTrainKind`: freight or passenger, unknown reads as freight); `controls.ts` also holds `attachTrainControls`, the Freight/Passenger buttons.
   `load.ts` (plan `plans/2026-11-15-braking-gradient-and-weight.md`):
   `trainMass`, `loadedConfig(config, load)` returns a `ThrottleConfig` whose
-  rates account for wagon count and gradient; `travelGradient` signs the slope
+  rates account for the wagons and gradient (`WAGON_MASS_BY_KIND`: open 0.25, brake van 0.30, tanker 0.40, coal 0.55; `trainMass` sums the optional `TrainLoad.kinds` from `consistKinds`, and a missing or unknown kind weighs as an open wagon); `travelGradient` signs the slope
   by direction; the gradient input is 0 until a sloped stretch exists.
   `throttle.ts` also has `throttleEffort` (how hard the engine works, 0 to 1).
   `consist.ts` is the train's length (`clampWagonCount`, `canChangeWagons`,

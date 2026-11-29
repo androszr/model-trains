@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { BOGIE_SPAN, MAX_WAGON_COUNT, type PathSampler, WAGON_LENGTH, WAGON_WIDTH, wagonPoses } from '../track/wagons';
 import { PALETTE } from './palette';
 import { buildLocomotive } from './locomotive';
-import { addTailLamp, addUnderframe, buildWagons, consistKinds, placeWagons, setConsistLength } from './wagons';
+import { addTailLamp, addUnderframe, buildWagons, placeWagons, setConsistLength } from './wagons';
 
 const railTop = 0.075;
 
@@ -201,32 +201,6 @@ describe('addUnderframe', () => {
 
 const kindsOf = (g: Group) => g.children.map((c) => c.userData.kind);
 const names = (w: Object3D) => meshes(w).map((m) => m.name);
-
-describe('consistKinds', () => {
-  it('is empty for no wagons', () => {
-    expect(consistKinds(0)).toEqual([]);
-  });
-
-  it('makes a single wagon a coal wagon', () => {
-    expect(consistKinds(1)).toEqual(['coal']);
-  });
-
-  it('puts the brake van behind one coal wagon for two', () => {
-    expect(consistKinds(2)).toEqual(['coal', 'brake']);
-  });
-
-  it('makes three wagons coal, tanker, brake van', () => {
-    expect(consistKinds(3)).toEqual(['coal', 'tanker', 'brake']);
-  });
-
-  it('cycles coal, tanker, open ahead of the van for five', () => {
-    expect(consistKinds(5)).toEqual(['coal', 'tanker', 'open', 'coal', 'brake']);
-  });
-
-  it('always ends in the brake van from two wagons up', () => {
-    for (let n = 2; n <= 8; n += 1) expect(consistKinds(n).at(-1)).toBe('brake');
-  });
-});
 
 describe('wagon kinds', () => {
   const four = () => buildWagons(4, ['open', 'coal', 'tanker', 'brake']).children;

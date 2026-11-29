@@ -1,6 +1,8 @@
 import { BoxGeometry, CylinderGeometry, Group, Mesh, MeshStandardMaterial } from 'three';
 import { TRACK_GAUGE } from '../track/constants';
-import { BOGIE_SPAN, WAGON_COUNT, WAGON_LENGTH, WAGON_WIDTH, type WagonPose } from '../track/wagons';
+import { BOGIE_SPAN, consistKinds, WAGON_COUNT, WAGON_LENGTH, WAGON_WIDTH, type WagonKind, type WagonPose } from '../track/wagons';
+
+export { consistKinds, type WagonKind } from '../track/wagons';
 import { buildLamp, LAMP_PROUD } from './lamps';
 import { PALETTE } from './palette';
 import { addWheelMark } from './wheels';
@@ -85,18 +87,6 @@ export function addUnderframe(vehicle: Group, parts: UnderframeParts, bogieSpan 
       vehicle.add(wheel);
     }
   }
-}
-
-/** What a wagon carries on the shared frame. */
-export type WagonKind = 'open' | 'coal' | 'tanker' | 'brake';
-
-const CYCLE: readonly WagonKind[] = ['coal', 'tanker', 'open'];
-
-/** Which kind stands at each position of a goods train of `count`: the last is the brake van, the rest cycle coal, tanker, open; one wagon is coal. */
-export function consistKinds(count: number): WagonKind[] {
-  if (count <= 0) return [];
-  if (count === 1) return ['coal'];
-  return Array.from({ length: count }, (_, i) => (i === count - 1 ? 'brake' : (CYCLE[i % CYCLE.length] ?? 'open')));
 }
 
 function openBody(parts: Parts): Group {
