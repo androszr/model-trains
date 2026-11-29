@@ -120,6 +120,8 @@ export function stepDaylight(state: DaylightState, dt: number): DaylightState {
 export interface ButtonLike {
   textContent: string | null;
   setAttribute(name: string, value: string): void;
+  /** A real element has it; with a `.label` child the word goes there so an icon beside it survives. */
+  querySelector?(selector: string): { textContent: string | null } | null;
 }
 
 /**
@@ -131,8 +133,9 @@ export function paintDaylightButtons(state: DaylightState, timeOfDay?: ButtonLik
   const shown = shownTimeOfDay(state);
   const label = TIME_OF_DAY_LABEL[shown];
   if (timeOfDay) {
-    timeOfDay.textContent = label;
+    (timeOfDay.querySelector?.('.label') ?? timeOfDay).textContent = label;
     timeOfDay.setAttribute('aria-label', `Time of day: ${label}`);
+    timeOfDay.setAttribute('data-time-of-day', shown);
   }
   runDay?.setAttribute('aria-pressed', String(state.running));
   return shown;

@@ -1,0 +1,543 @@
+/*
+ * The one stylesheet for every on-screen control: a model-railway control
+ * panel. It reads no scene state. The colour tokens live here (outside src/,
+ * so convention 4's grep of src/ stays empty); the contrast test in
+ * src/controlPanel.test.ts parses the two token blocks below, so keep every
+ * token a plain six-digit hex and avoid light-dark().
+ */
+:root {
+  color-scheme: light dark;
+  --panel-bg: #f3e6cc;
+  --panel-ink: #3b2a1a;
+  --panel-muted: #6b5238;
+  --panel-edge: #8a6a43;
+  --btn-bg: #fbf3e0;
+  --btn-ink: #3b2a1a;
+  --btn-shadow: #b08f5e;
+  --lit-bg: #c9962b;
+  --lit-ink: #2a1c0e;
+  --focus: #7a4a00;
+  --state-running: #2f8f4a;
+  --state-braking: #d18a0c;
+  --state-reversing: #2f6fc4;
+  --state-due: #8c8272;
+  --state-on-time: #2f8f4a;
+  --state-late: #c63b2b;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --panel-bg: #2b1f16;
+    --panel-ink: #f3e6cc;
+    --panel-muted: #c9b48f;
+    --panel-edge: #7a5c3a;
+    --btn-bg: #4a3626;
+    --btn-ink: #f7ecd6;
+    --btn-shadow: #140d08;
+    --lit-bg: #d4a23a;
+    --lit-ink: #24180d;
+    --focus: #ffd479;
+    --state-running: #3fae5a;
+    --state-braking: #e0a020;
+    --state-reversing: #4a90e2;
+    --state-due: #9a8f80;
+    --state-on-time: #3fae5a;
+    --state-late: #e04a3a;
+  }
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+#scene {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+/* ---- Panels ---------------------------------------------------------- */
+
+.panel {
+  box-sizing: border-box;
+  padding: 0.5rem 0.75rem 0.75rem;
+  background: var(--panel-bg);
+  color: var(--panel-ink);
+  border: 2px solid var(--panel-edge);
+  border-radius: 0.75rem;
+  box-shadow: 0 4px 10px rgb(0 0 0 / 0.35);
+  font: 1rem/1.5 system-ui, sans-serif;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.panel-title {
+  margin: 0 0 0.35rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--panel-muted);
+}
+
+.sub-title {
+  display: block;
+  margin: 0.4rem 0 0.2rem;
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--panel-muted);
+}
+
+.readout,
+#wagons-readout {
+  display: inline-block;
+  padding: 0.25rem 0.75rem;
+  background: var(--panel-bg);
+  color: var(--panel-ink);
+  border: 2px solid var(--panel-edge);
+  border-radius: 0.5rem;
+  box-shadow: inset 0 2px 4px rgb(0 0 0 / 0.3);
+  font-variant-numeric: tabular-nums;
+  transition: background 120ms;
+}
+
+#wagons-readout {
+  min-width: 6.5rem;
+  text-align: center;
+}
+
+#driving > .readout {
+  display: block;
+  margin-bottom: 0.5rem;
+  text-align: center;
+}
+
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* ---- Buttons --------------------------------------------------------- */
+
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  box-sizing: border-box;
+  min-width: 3rem;
+  min-height: 3rem;
+  padding: 0 0.85rem;
+  font: inherit;
+  background: var(--btn-bg);
+  color: var(--btn-ink);
+  border: 2px solid var(--panel-edge);
+  border-radius: 0.6rem;
+  box-shadow: 0 3px 0 var(--btn-shadow);
+  touch-action: manipulation;
+  cursor: pointer;
+  transition:
+    background 120ms,
+    transform 120ms,
+    box-shadow 120ms;
+}
+
+@media (hover: hover) {
+  button:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--btn-bg) 85%, var(--lit-bg));
+  }
+}
+
+button:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: 0 0 0 var(--btn-shadow);
+}
+
+button[aria-pressed="true"],
+#throttle[data-phase="stopped"] [data-action="stop"],
+#throttle[data-phase="braking"] [data-action="stop"],
+#throttle[data-phase="reversing"] [data-action="reverse"],
+#throttle[data-direction="reverse"] [data-action="reverse"] {
+  background: var(--lit-bg);
+  color: var(--lit-ink);
+  /* Not colour alone: forced-colors can flatten the fill, so weight and border change too. */
+  font-weight: 600;
+  border-color: var(--lit-ink);
+  box-shadow: inset 0 3px 4px rgb(0 0 0 / 0.35);
+  transform: translateY(2px);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+  box-shadow: none;
+  transform: none;
+}
+
+button:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.icon {
+  flex: none;
+  width: 1.1em;
+  height: 1.1em;
+  vertical-align: -0.15em;
+  color: currentColor;
+}
+
+/* Keyboard caps: a small raised key. */
+.cap {
+  padding: 0 0.3rem;
+  font: 0.7em/1.4 ui-monospace, monospace;
+  color: var(--panel-muted);
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-edge);
+  border-radius: 0.25rem;
+  box-shadow: 0 2px 0 var(--btn-shadow);
+}
+
+button[aria-pressed="true"] .cap,
+#throttle[data-phase="stopped"] [data-action="stop"] .cap,
+#throttle[data-phase="braking"] [data-action="stop"] .cap,
+#throttle[data-phase="reversing"] [data-action="reverse"] .cap,
+#throttle[data-direction="reverse"] [data-action="reverse"] .cap {
+  background: var(--lit-bg);
+  color: var(--lit-ink);
+  border-color: var(--lit-ink);
+}
+
+/* Icon swaps for the two buttons whose word changes. */
+#mute[data-muted="true"] .icon-sound,
+#mute:not([data-muted="true"]) .icon-muted {
+  display: none;
+}
+
+#time-of-day .icon-dusk,
+#time-of-day .icon-night {
+  display: none;
+}
+#time-of-day[data-time-of-day="dusk"] .icon-day,
+#time-of-day[data-time-of-day="night"] .icon-day {
+  display: none;
+}
+#time-of-day[data-time-of-day="dusk"] .icon-dusk,
+#time-of-day[data-time-of-day="night"] .icon-night {
+  display: inline-block;
+}
+
+/* ---- Engine state tints --------------------------------------------- */
+
+#throttle[data-phase="running"] .readout {
+  background: color-mix(in srgb, var(--state-running) 25%, var(--panel-bg));
+}
+#throttle[data-phase="braking"] .readout {
+  background: color-mix(in srgb, var(--state-braking) 25%, var(--panel-bg));
+}
+#throttle[data-phase="reversing"] .readout {
+  background: color-mix(in srgb, var(--state-reversing) 25%, var(--panel-bg));
+}
+#throttle[data-phase="stopped"] .readout {
+  background: var(--panel-bg);
+}
+
+/* ---- Timetable ------------------------------------------------------- */
+
+/* One fixed overlay holds both strips in normal flow, so they stack and can never overlap. */
+#overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.5rem;
+  box-sizing: border-box;
+  padding: calc(0.75rem + env(safe-area-inset-top)) 0.75rem calc(0.75rem + env(safe-area-inset-bottom));
+  pointer-events: none;
+  /* Last-resort safety net: scroll rather than clip, at every window size. The overlay itself
+     ignores the pointer (the canvas keeps its drags); a wheel or drag over a panel scrolls it. */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Timetable left, View right, wrapping rather than overlapping. */
+#top-strip {
+  order: -1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.5rem;
+  pointer-events: none;
+}
+
+#timetable {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+  max-width: 100%;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  pointer-events: none;
+}
+
+#timetable .panel-title {
+  flex: 0 0 100%;
+  margin: 0;
+}
+
+#timetable .label {
+  color: var(--panel-muted);
+}
+
+#timetable .dot {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  margin-right: 0.35rem;
+  border-radius: 50%;
+  background: var(--state-due);
+  border: 1px solid var(--panel-edge);
+}
+#timetable[data-state="due"] .dot {
+  background: var(--state-due);
+}
+#timetable[data-state="on-time"] .dot {
+  background: var(--state-on-time);
+}
+#timetable[data-state="late"] .dot {
+  background: var(--state-late);
+}
+
+/* ---- Throttle strip (Driving + Train) -------------------------------- */
+
+#throttle {
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 0.75rem;
+  pointer-events: none;
+  font: 1rem/1.5 system-ui, sans-serif;
+  color: var(--panel-ink);
+}
+
+#train-panel .button-row + .button-row,
+#train-panel #wagons {
+  margin-top: 0.25rem;
+}
+
+.wagon-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* ---- View ------------------------------------------------------------ */
+
+#view {
+  margin-left: auto;
+  max-width: min(28rem, 100%);
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+#view .button-row {
+  justify-content: flex-end;
+}
+
+.view-hint {
+  margin: 0.5rem 0 0;
+  color: var(--panel-muted);
+}
+
+/* The hint swap and the cap hiding are the same query: keep them adjacent. */
+.view-hint .touch {
+  display: none;
+}
+@media (pointer: coarse) {
+  .view-hint .mouse {
+    display: none;
+  }
+  .view-hint .touch {
+    display: inline;
+  }
+  .cap {
+    display: none;
+  }
+}
+
+/* ---- Problem message ------------------------------------------------- */
+
+#message {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  max-width: min(32rem, 90vw);
+  margin: 0;
+  padding: 1rem 1.25rem;
+  font: 1rem/1.5 system-ui, sans-serif;
+  white-space: pre-line;
+  background: var(--panel-bg);
+  color: var(--panel-ink);
+  border: 2px solid var(--panel-edge);
+  border-radius: 0.75rem;
+  box-shadow: 0 4px 10px rgb(0 0 0 / 0.35);
+}
+#message[hidden] {
+  display: none;
+}
+
+/* ---- Phones and short screens ----------------------------------------- */
+
+@media (max-width: 40rem) {
+  #throttle {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.5rem;
+  }
+  #timetable {
+    max-width: 50vw;
+    gap: 0 0.5rem;
+  }
+  #timetable .label {
+    display: none;
+  }
+  .panel-title {
+    font-size: 0.7rem;
+  }
+}
+
+/* Compact: a phone or a short window. Every button keeps its picture and its word. */
+@media (max-width: 40rem), (max-height: 30rem) {
+  .cap {
+    display: none;
+  }
+  #overlay {
+    gap: 0.35rem;
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
+  }
+  .panel {
+    padding: 0.2rem 0.4rem 0.3rem;
+    touch-action: pan-y;
+  }
+  .panel-title {
+    margin-bottom: 0.15rem;
+    font-size: 0.65rem;
+  }
+  .button-row {
+    gap: 0.25rem;
+  }
+  button {
+    padding: 0 0.4rem;
+    gap: 0.2rem;
+    font-size: 0.8rem;
+  }
+  #top-strip {
+    gap: 0.35rem;
+  }
+  #driving,
+  #train-panel {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.2rem 0.4rem;
+  }
+  #driving .panel-title,
+  #train-panel .panel-title {
+    flex: 0 0 100%;
+    margin: 0;
+  }
+  #driving > .readout {
+    display: inline-block;
+    margin: 0;
+  }
+  #train-panel #wagons {
+    margin-top: 0;
+  }
+  .view-hint {
+    margin-top: 0.2rem;
+    font-size: 0.7rem;
+    line-height: 1.2;
+  }
+}
+
+/* Short and wide (a phone on its side): Driving and Train stay side by side, the hint goes. */
+@media (max-height: 30rem) {
+  #throttle {
+    flex-direction: row;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 0.4rem;
+  }
+  .view-hint {
+    display: none;
+  }
+  #view {
+    flex: 1 1 15rem;
+  }
+  #timetable {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    max-width: 50vw;
+    gap: 0;
+  }
+  #timetable .label {
+    display: none;
+  }
+}
+
+/* ---- Preferences ----------------------------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  button,
+  .readout,
+  #wagons-readout {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .panel,
+  #message,
+  .readout,
+  #wagons-readout {
+    background: Canvas;
+    color: CanvasText;
+    border-color: CanvasText;
+  }
+  button {
+    background: ButtonFace;
+    color: ButtonText;
+    border-color: ButtonText;
+  }
+  button[aria-pressed="true"],
+  #throttle[data-phase="stopped"] [data-action="stop"],
+  #throttle[data-phase="braking"] [data-action="stop"],
+  #throttle[data-phase="reversing"] [data-action="reverse"],
+  #throttle[data-direction="reverse"] [data-action="reverse"] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    /* A thick border keeps the focus ring free on a lit button. */
+    border: 4px solid Highlight;
+  }
+  button:focus-visible {
+    outline-color: Highlight;
+  }
+  #timetable .dot {
+    background: CanvasText;
+  }
+}

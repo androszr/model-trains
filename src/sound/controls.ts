@@ -85,7 +85,12 @@ export function attachSoundControls(
       if (muted === lastMuted) return;
       lastMuted = muted;
       // The label says what a press does; no aria-pressed, which would read "Unmute, pressed".
-      if (muteButton) muteButton.textContent = muted ? 'Unmute' : 'Mute';
+      if (muteButton) {
+        // The word goes into the `.label` child so the icon survives; older markup gets the button's own text.
+        const label = muteButton.querySelector?.('.label') ?? muteButton;
+        label.textContent = muted ? 'Unmute' : 'Mute';
+        muteButton.setAttribute('data-muted', String(muted));
+      }
     },
     dispose() {
       throttlePanel?.removeEventListener('click', onPanelClick);
