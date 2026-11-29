@@ -217,7 +217,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   Per frame, `startApp` runs: `Timer` `dt` → `stepThrottle` →
   `advanceDistance(distance, throttle.speed, dt, …)` → `signedStep` → wheel
   angles and `stepSlack(slack, step, dt)` → `stepSoundCues` → `player.play` → step and place the crossings, place engine, `stepSmoke` → `placeSmoke`, place wagons, spin
-  their wheels (only the chosen consist, wagons or coaches, is placed and spun) → step and place the cars (they read this frame's crossing state) → paint the readout → `controls.update()` → render. The orbit controls'
+  their wheels (only the chosen consist, wagons or coaches, is placed and spun) → step and place the cars (they read this frame's crossing state) → paint the readout → `controls.update()` → `player.place(soundPlacement(…))` after the camera lift → render. The orbit controls'
   own keyboard handling is never enabled; the camera keys are `cameraKeys.ts`,
   applied by `src/app.ts` by writing target and position, the throttle keys
   `src/drive/keys.ts`, and the two key sets are disjoint by test.
@@ -238,7 +238,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   from the slack, pure), `synth.ts` (recipes as plain numbers, seeded noise),
   `player.ts` (the one Web Audio adapter over `AudioContextLike`; silent and
   context-free until `unlock()`), `keys.ts` (H, M), `controls.ts` (the DOM
-  adapter: Whistle and Mute buttons; the mute word goes into the button's `.label` child and `data-muted` picks its icon; first-gesture unlock, hidden-tab pause).
+  adapter: Whistle and Mute buttons; the mute word goes into the button's `.label` child and `data-muted` picks its icon; first-gesture unlock, hidden-tab pause), `spatial.ts` (`soundPlacement`: camera-space engine position → stereo pan and distance gain, pure; every sound runs through one spatial gain and stereo panner before the mute master).
   Imports `src/track/` and `src/drive/` only; never `three` or `src/render/`
   (lint gate). `src/app.ts` is the one place that names `new AudioContext()`.
 - `src/render/` and `src/app.ts` may import `src/track/` and `src/layouts/`,
@@ -349,6 +349,10 @@ four gates on every push and pull request.
   bundled or fetched. The audio context is created on the first click, tap or
   key press. The mute flag is in memory only; the remember-session card may
   persist it.
+
+**Decisions** (2026-11-21, plan `2026-11-21-train-sounds-follow-camera`):
+
+- Stereo pan plus gain, not `PannerNode`/HRTF; one shared position for the whole train. The projection uses `|z|` so an engine behind the camera keeps its side instead of flipping. Pan and gain glide with `setTargetAtTime` (`SPATIAL_GLIDE_SECONDS`); without `createStereoPanner` only the distance gain applies.
 
 **Decisions** (2026-11-15, plan `2026-11-15-choose-train-length`):
 
