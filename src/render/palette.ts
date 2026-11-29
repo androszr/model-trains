@@ -1,6 +1,9 @@
 /** The only file in `src/` allowed a colour literal. Numeric `0x` values only. */
 export const PALETTE = {
   boardTimber: 0x8a5a33,
+  boardTimberDark: 0x5e3a1e,
+  verge: 0x8a7658,
+  vergeDark: 0x6e5a40,
   grass: 0x5f8f3e,
   ballast: 0x8c857b,
   railSteel: 0x9aa1a8,

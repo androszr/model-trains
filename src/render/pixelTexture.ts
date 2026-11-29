@@ -68,15 +68,15 @@ export function stripeTexture(name: string, a: number, b: number, period: number
   return build((_x, y) => (Math.floor((y + phase) / period) % 2 === 0 ? a : b));
 }
 
-/** How many times a texture repeats across `span` world units. */
-export function repeatFor(span: number): number {
-  return span / (TEXTURE_SIZE * PIXEL_SIZE);
+/** How many times a texture repeats across `span` world units, each texel covering `texelSize` units. */
+export function repeatFor(span: number, texelSize = PIXEL_SIZE): number {
+  return span / (TEXTURE_SIZE * texelSize);
 }
 
-/** A copy sharing `texture`'s bytes, repeated to suit a face `width` by `height` world units. */
-export function tiled(texture: DataTexture, width: number, height: number): DataTexture {
+/** A copy sharing `texture`'s bytes, repeated to suit a face `width` by `height` world units at `texelSize` units a texel. */
+export function tiled(texture: DataTexture, width: number, height: number, texelSize = PIXEL_SIZE): DataTexture {
   const copy = texture.clone();
-  copy.repeat.set(repeatFor(width), repeatFor(height));
+  copy.repeat.set(repeatFor(width, texelSize), repeatFor(height, texelSize));
   copy.needsUpdate = true;
   return copy;
 }

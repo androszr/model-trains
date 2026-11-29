@@ -3,11 +3,15 @@ import { FRAME_MARGIN, SLAB_BOTTOM } from './board';
 import { markGlow, markRoomSurface, markSkyPane } from './daylight';
 import { PALETTE } from './palette';
 import { buildPerson, SEAT_TOP } from './person';
-import { plankTexture, speckleTexture, stripeTexture, tiled, wallpaperTexture } from './pixelTexture';
+import { PIXEL_SIZE, plankTexture, speckleTexture, stripeTexture, tiled, wallpaperTexture } from './pixelTexture';
 import { DESK_Z, LAPTOP_AHEAD, PERSON_FROM_EAST_WALL, roomBox } from './roomCamera';
 
 export const ROOM_NAME = 'room';
 export const WALL_THICKNESS = 1;
+
+/** The table's apron rails under the slab: how tall and how thick. */
+export const APRON_HEIGHT = 1.5;
+export const APRON_THICKNESS = 0.8;
 
 const WINDOW_SIZE = 30;
 const WINDOW_SILL = 22;
@@ -30,8 +34,8 @@ function plain(color: number, roughness = 1): MeshStandardMaterial {
   return new MeshStandardMaterial({ color, roughness });
 }
 
-function textured(texture: DataTexture, faceWidth: number, faceHeight: number): MeshStandardMaterial {
-  return new MeshStandardMaterial({ map: tiled(texture, faceWidth, faceHeight), roughness: 1 });
+function textured(texture: DataTexture, faceWidth: number, faceHeight: number, texelSize = PIXEL_SIZE): MeshStandardMaterial {
+  return new MeshStandardMaterial({ map: tiled(texture, faceWidth, faceHeight, texelSize), roughness: 1 });
 }
 
 /**
@@ -117,6 +121,16 @@ export function buildRoom(size: { width: number; depth: number }): Group {
     box('leg-NE', [2.4, legHeight, 2.4], timber, [legX, legY, -legZ]),
     box('leg-SE', [2.4, legHeight, 2.4], timber, [legX, legY, legZ]),
     box('leg-SW', [2.4, legHeight, 2.4], timber, [-legX, legY, legZ]),
+  );
+  // The apron: a rail under the slab between each pair of legs, ends hidden in the legs.
+  const apronY = SLAB_BOTTOM - APRON_HEIGHT / 2;
+  const apronWood = (length: number): MeshStandardMaterial =>
+    textured(plankTexture('apron', PALETTE.boardTimber, PALETTE.boardTimberDark), length, APRON_HEIGHT, 0.25);
+  table.add(
+    box('apron-N', [2 * legX, APRON_HEIGHT, APRON_THICKNESS], apronWood(2 * legX), [0, apronY, -legZ]),
+    box('apron-E', [APRON_THICKNESS, APRON_HEIGHT, 2 * legZ], apronWood(2 * legZ), [legX, apronY, 0]),
+    box('apron-S', [2 * legX, APRON_HEIGHT, APRON_THICKNESS], apronWood(2 * legX), [0, apronY, legZ]),
+    box('apron-W', [APRON_THICKNESS, APRON_HEIGHT, 2 * legZ], apronWood(2 * legZ), [-legX, apronY, 0]),
   );
   group.add(table);
 

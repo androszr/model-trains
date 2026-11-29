@@ -63,6 +63,18 @@ describe('channelsOf and tiling', () => {
   });
 });
 
+describe('texel size', () => {
+  it('scales the repeat with the texel size and leaves the default alone', () => {
+    expect(repeatFor(16)).toBe(1);
+    expect(repeatFor(0.4, 0.025)).toBeCloseTo(1, 9);
+    const copy = tiled(plankTexture('fascia', PALETTE.roomFloor, PALETTE.roomFloorDark), 40, 0.37, 0.025);
+    expect(copy.repeat.x).toBeCloseTo(100, 9);
+    expect(copy.repeat.y).toBeCloseTo(0.925, 9);
+    const plain = tiled(plankTexture('floor', PALETTE.roomFloor, PALETTE.roomFloorDark), 16, 16);
+    expect([plain.repeat.x, plain.repeat.y]).toEqual([1, 1]);
+  });
+});
+
 describe('wallpaperTexture', () => {
   it('is calm: vertical stripes with only a few dots, never a speckle', () => {
     const data = wallpaperTexture(PALETTE.roomWall, PALETTE.roomWallDark).image.data as Uint8Array;

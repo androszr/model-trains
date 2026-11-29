@@ -183,16 +183,17 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   birthplace);
   `people.ts` (`buildPeople`: three `InstancedMesh` per station for the people,
   `place(seconds)` each frame));
+  `board.ts` (plan `plans/2026-11-29-realistic-table-edges.md`) builds the board as a slab the size of the grass, the grass, a `verge` of four earth strips on it and a `fascia` (four plank boards from the slab's underside to `LIP_HEIGHT` above the grass, plus four octagonal `corner-*` posts; the outer footprint is still `FRAME_MARGIN` beyond the grass); the fascia is in the shadow pass and is not given the night fill;
   the room (plan `plans/2026-11-28-pixel-art-room-around-board.md`), at toy
   scale (a cell is about 4 cm): `room.ts` builds a closed room 130 × 110 × 65
   around the board in world space, a sibling of the world — the board's table
   stands near the north-west corner (17 units of floor to the west and north,
-  floor 19 below the grass) and the open east end has a desk against the east
+  floor 19 below the grass; four legs joined by an apron of four rails under the slab) and the open east end has a desk against the east
   wall under a window, an office chair, a person typing at a laptop, a lamp, a
   rug, a door, a shelf and a poster, with striped wallpaper, a skirting board
   and a cornice. `person.ts` is the seated figure at real size and
   `animatePerson`, `idle.ts` its pure idle pose, `pixelTexture.ts` the tiny
-  `DataTexture`s every room surface wears, `roomCamera.ts` the pure room maths:
+  `DataTexture`s every room surface wears (`tiled(texture, w, h, texelSize)` takes an optional texel size, so the board tiles them finely), `roomCamera.ts` the pure room maths:
   `clampInsideRoom` keeps the camera inside the walls, floor and ceiling;
   `deskView(room, aspect, fov)` is the Look at desk view (a button beside Focus
   board, and key 9), lengthened on a narrow screen until the seated group fits;
@@ -396,6 +397,10 @@ four gates on every push and pull request.
   only the board, so the table casts no shadow on the floor.
 - Room textures are `DataTexture`s made in code from palette colours
   (`NearestFilter`, no image file, no loader, no network).
+
+**Decisions** (2026-11-29, plan `2026-11-29-realistic-table-edges`):
+
+- The table is legs plus an apron (`apron-N/E/S/W` under the slab, a room part: night fill, no shadows). The fascia is part of the board: sun-lit, in the shadow pass, no night fill. The lip is `LIP_HEIGHT` 0.06 and no track sits on an edge cell; the road's west exit passes through the lip (a notch is a follow-up).
 
 **Decisions** (2026-11-28, plan `2026-11-28-rework-map-three-stations`):
 
