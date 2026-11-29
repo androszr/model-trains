@@ -33,6 +33,7 @@ import {
 import { createSoundCues, stepSoundCues } from './sound/cues';
 import { attachSoundControls } from './sound/controls';
 import { createSoundPlayer } from './sound/player';
+import { soundPlacement } from './sound/spatial';
 import { cameraPoseSlot, type CameraPose, createSaveTimer, readSetting, trackPose, stepSaveTimer, writeSetting } from './drive/session';
 import { type KeyValueStore, safeStore } from './drive/storage';
 import { cameToRest, describeStop, leadingEdge, scoreStop } from './drive/stopScore';
@@ -112,6 +113,8 @@ import {
 import { advanceWheelAngle } from './track/wheels';
 
 const FOV_DEGREES = 45;
+/** Scratch for the engine's position in camera space, one per page. */
+const enginePosition = new Vector3();
 /** Room left around the board when framing it. */
 const FRAME_PADDING = 1.1;
 
@@ -139,7 +142,8 @@ const FRAME_PADDING = 1.1;
  * go through the same per-frame step as the keys.
  * The Whistle button (in the throttle panel) and the Mute button (in the view
  * row) are the same elements for tap and click; sound stays silent until the
- * first click, tap or key press anywhere on the page.
+ * first click, tap or key press anywhere on the page. The engine's sounds are
+ * panned and quietened by where it sits relative to the camera.
  * Throws when the browser cannot create a WebGL context. Returns `dispose`.
  */
 export function startApp(
@@ -938,6 +942,23 @@ export function startApp(
     lastPose = tracked.anchor;
     latestPose = viewNow;
     if (stepped.save) writeSetting(store, cameraPoseSlot, viewNow);
+    if (locomotive) {
+      // The camera's final place for the frame is known; where the engine sits
+      // relative to it decides the stereo pan and loudness of every sound.
+      camera.updateMatrixWorld();
+      locomotive.getWorldPosition(enginePosition).applyMatrix4(camera.matrixWorldInverse);
+      player.place(
+        soundPlacement({
+          x: enginePosition.x,
+          y: enginePosition.y,
+          z: enginePosition.z,
+          tanHalfFov: Math.tan((FOV_DEGREES * Math.PI) / 360),
+          aspect: camera.aspect,
+          closest: controls.minDistance,
+          farthest: controls.maxDistance,
+        }),
+      );
+    }
     renderer.render(scene, camera);
   });
 
