@@ -84,7 +84,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   per-coupling `extraGaps` and per-vehicle `sizes` (`VehicleSize`; coaches are `COACH_SIZE`, 0.8 long on a 0.56 bogie span; a missing entry is a wagon); `WAGON_COUNT` opens the game, `MAX_WAGON_COUNT` caps the row),
   `wheels.ts` (`advanceWheelAngle`: rolling without slipping, wrapped to a
   turn; `crankOffset`: where a pin on a wheel sits for a given roll and
-  quartering phase), `slack.ts` (`stepSlack`: per-coupling extra gap from the signed step
+  quartering phase), `mainRod.ts` (`mainRodPose`: the slider-crank — crosshead position, rod midpoint and tilt from the wheel angle, crank radius and rod length), `slack.ts` (`stepSlack`: per-coupling extra gap from the signed step
   and the frame time, capped, rippling down the train; `wagonSteps`: how far
   each wagon really rolled, which turns its wheels),
   `beats.ts` (`BEATS_PER_TURN`, `beatsCrossed`, `beatFractions`: one beat per
@@ -141,7 +141,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   three.js scene graph (board, road, track, scenery, lights, viewport maths,
   `cameraKeys.ts` (the camera's key map and held-key maths, pure; imports only the type `KeyLike` and `isTypingTarget` from `src/drive/keys.ts`),
   `locomotive.ts`, the engine, its two quartered side rods (`placeRods`,
-  pinned where the wheel marks are) and its placement on a pose; `wagons.ts`, the freight consist — coal wagon, tanker, brake van (`consistKinds`; `setConsistLength` re-dresses the pool so the brake van is last), one frame and wheel set shared by every kind, placed each frame; `coaches.ts`, passenger coaches on the wagons' underframe, longer than a wagon and sized from `COACH_LENGTH` (`placeWagons`/`spinWheels` place them); `wheels.ts` (`addWheelMark`, `spinWheels`: the
+  pinned where the wheel marks are, with brass bosses), its two cylinders with slide bars, sliding crossheads and tilting main rods to the middle wheels (`placeMainRods`, the one rotating part) and its placement on a pose; `wagons.ts`, the freight consist — coal wagon, tanker, brake van (`consistKinds`; `setConsistLength` re-dresses the pool so the brake van is last), one frame and wheel set shared by every kind, placed each frame; `coaches.ts`, passenger coaches on the wagons' underframe, longer than a wagon and sized from `COACH_LENGTH` (`placeWagons`/`spinWheels` place them); `wheels.ts` (`addWheelMark`, `spinWheels`: the
   one place that knows the wheel spin sign); `road.ts` draws the
   road under the ballast, `sweep.ts` holds the profile sweep the road, track
   and tunnel lining share; `hill.ts` draws the mound, the two stone portals
