@@ -1,8 +1,6 @@
 import { BoxGeometry, CylinderGeometry, Group, Mesh, MeshStandardMaterial } from 'three';
 import { TRACK_GAUGE } from '../track/constants';
 import { BOGIE_SPAN, consistKinds, WAGON_COUNT, WAGON_LENGTH, WAGON_WIDTH, type WagonKind, type WagonPose } from '../track/wagons';
-
-export { consistKinds, type WagonKind } from '../track/wagons';
 import { buildLamp, LAMP_PROUD } from './lamps';
 import { PALETTE } from './palette';
 import { addWheelMark } from './wheels';
