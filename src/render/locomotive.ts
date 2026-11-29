@@ -7,6 +7,7 @@ import { buildLamp, LAMP_PROUD } from './lamps';
 import type { Vec3 } from '../track/smoke';
 import { PALETTE } from './palette';
 import { RAIL_TOP } from './track';
+import { mainRodPose } from '../track/mainRod';
 import { crankOffset, QUARTER_TURN } from '../track/wheels';
 import { addWheelMark, WHEEL_MARK_OFFSET, WHEEL_MARK_PROUD } from './wheels';
 
@@ -73,6 +74,36 @@ const PIN_PROUD = 0.002;
 /** Rods are `rod-right` (z > 0, phase 0) and `rod-left` (z < 0, a quarter-turn ahead). */
 export const ROD_NAME_PREFIX = 'rod-';
 
+/** Gap between the side rod's boss face and the new motion parts. */
+const MOTION_CLEAR = 0.001;
+/** Main rod centre across the track; its inner face is `MOTION_INNER`. */
+const MAIN_ROD_Z = ROD_Z + ROD_THICKNESS / 2 + PIN_PROUD + MOTION_CLEAR + ROD_THICKNESS / 2;
+const MOTION_INNER = MAIN_ROD_Z - ROD_THICKNESS / 2;
+const MOTION_WIDTH = 0.028;
+const MOTION_Z = MOTION_INNER + MOTION_WIDTH / 2;
+/** Main rod: middle pin centre to crosshead centre. */
+export const MAIN_ROD_LENGTH = 0.15;
+const MAIN_ROD_END = 0.008;
+const MAIN_PIN_X = WHEEL_X[1] ?? 0;
+const CROSSHEAD_LENGTH = 0.02;
+const CROSSHEAD_HEIGHT = 0.02;
+const PISTON_RADIUS = 0.003;
+export const PISTON_LENGTH = 0.07;
+const CYLINDER_RADIUS = MOTION_WIDTH / 2;
+const CYLINDER_LENGTH = 0.06;
+const CYLINDER_REAR = LENGTH / 2 - CYLINDER_LENGTH;
+const GUIDE_HEIGHT = 0.006;
+const GUIDE_INNER = MAIN_ROD_Z + ROD_THICKNESS / 2 + 0.002;
+const GUIDE_WIDTH = MOTION_INNER + MOTION_WIDTH - GUIDE_INNER;
+const GUIDE_Z = GUIDE_INNER + GUIDE_WIDTH / 2;
+const GUIDE_LENGTH = CYLINDER_REAR - (MAIN_PIN_X + MAIN_ROD_LENGTH - CRANK_RADIUS - CROSSHEAD_LENGTH / 2);
+const GUIDE_X = CYLINDER_REAR - GUIDE_LENGTH / 2;
+/** Names are followed by `right` (z > 0) or `left` (z < 0); none starts with `rod-`. */
+export const MAIN_ROD_NAME_PREFIX = 'main-rod-';
+export const CROSSHEAD_NAME_PREFIX = 'crosshead-';
+export const CYLINDER_NAME_PREFIX = 'cylinder-';
+export const GUIDE_NAME_PREFIX = 'guide-';
+
 /** The quartering phase of a side: the right (+z) is the reference, the left leads it by a quarter-turn. */
 export function rodPhase(side: 1 | -1): number {
   return side === 1 ? 0 : QUARTER_TURN;
@@ -88,7 +119,7 @@ function part(name: string, geometry: BoxGeometry | CylinderGeometry, material: 
 
 /**
  * One simple engine: frame, boiler, cab, chimney with a brass cap, a dome and
- * six wheels, each with a brass mark, two side rods, a nose lamp, two glowing
+ * six wheels, each with a brass mark, two side rods, two cylinders with their slide bars, crossheads and tilting main rods, a nose lamp, two glowing
  * cab panes and a firebox. One fixed model — no hashed variation, nothing random.
  */
 export function buildLocomotive(): Group {
@@ -182,7 +213,32 @@ export function buildLocomotive(): Group {
     });
     loco.add(rod);
   }
+  const cylinderGeometry = new CylinderGeometry(CYLINDER_RADIUS, CYLINDER_RADIUS, CYLINDER_LENGTH, 16);
+  const guideGeometry = new BoxGeometry(GUIDE_LENGTH, GUIDE_HEIGHT, GUIDE_WIDTH);
+  const crossheadGeometry = new BoxGeometry(CROSSHEAD_LENGTH, CROSSHEAD_HEIGHT, MOTION_WIDTH);
+  const pistonGeometry = new CylinderGeometry(PISTON_RADIUS, PISTON_RADIUS, PISTON_LENGTH, 8);
+  const mainRodGeometry = new BoxGeometry(MAIN_ROD_LENGTH + 2 * MAIN_ROD_END, ROD_DEPTH, ROD_THICKNESS);
+  for (const side of [1, -1] as const) {
+    const name = side === 1 ? 'right' : 'left';
+    const cylinder = part(`${CYLINDER_NAME_PREFIX}${name}`, cylinderGeometry, black);
+    cylinder.rotation.z = Math.PI / 2;
+    cylinder.position.set(CYLINDER_REAR + CYLINDER_LENGTH / 2, WHEEL_RADIUS, side * MOTION_Z);
+    const guide = part(`${GUIDE_NAME_PREFIX}${name}`, guideGeometry, steel);
+    guide.position.set(GUIDE_X, WHEEL_RADIUS + CROSSHEAD_HEIGHT / 2 + GUIDE_HEIGHT / 2, side * GUIDE_Z);
+    const crosshead = part(`${CROSSHEAD_NAME_PREFIX}${name}`, crossheadGeometry, steel);
+    crosshead.position.set(MAIN_PIN_X + MAIN_ROD_LENGTH, WHEEL_RADIUS, side * MOTION_Z);
+    crosshead.userData.phase = rodPhase(side);
+    const piston = part('piston-rod', pistonGeometry, steel);
+    piston.rotation.z = Math.PI / 2;
+    piston.position.set(PISTON_LENGTH / 2, 0, 0);
+    crosshead.add(piston);
+    const main = part(`${MAIN_ROD_NAME_PREFIX}${name}`, mainRodGeometry, steel);
+    main.position.z = side * MAIN_ROD_Z;
+    main.userData.phase = rodPhase(side);
+    loco.add(cylinder, guide, crosshead, main);
+  }
   placeRods(loco, 0);
+  placeMainRods(loco, 0);
   return loco;
 }
 
@@ -201,6 +257,27 @@ export function placeRods(loco: Object3D, angle: number): void {
     const pin = crankOffset(angle, CRANK_RADIUS, typeof phase === 'number' ? phase : 0);
     rod.position.x = pin.along;
     rod.position.y = WHEEL_RADIUS + pin.up;
+  }
+}
+
+/**
+ * The first part on the engine that turns as well as moves: each main rod's
+ * rear end is the middle wheel's pin (where that side's `pin-1` boss and mark
+ * are), its front end the crosshead, which slides on the axle line; both come
+ * from `mainRodPose`, so the render code holds no trigonometry. A group with no
+ * main rods (a wagon) is left alone.
+ */
+export function placeMainRods(loco: Object3D, angle: number): void {
+  for (const name of ['right', 'left']) {
+    const main = loco.children.find((c) => c.name === `${MAIN_ROD_NAME_PREFIX}${name}`);
+    const crosshead = loco.children.find((c) => c.name === `${CROSSHEAD_NAME_PREFIX}${name}`);
+    if (!main || !crosshead) continue;
+    const phase: unknown = main.userData.phase;
+    const pose = mainRodPose(angle, CRANK_RADIUS, MAIN_ROD_LENGTH, typeof phase === 'number' ? phase : 0);
+    crosshead.position.x = MAIN_PIN_X + pose.crosshead;
+    main.position.x = MAIN_PIN_X + pose.along;
+    main.position.y = WHEEL_RADIUS + pose.up;
+    main.rotation.z = pose.tilt;
   }
 }
 
