@@ -6,7 +6,7 @@ import { FRAME_MARGIN, SLAB_BOTTOM } from './board';
 import { collectGlow, collectSkyPanes } from './daylight';
 import { HAND_LIFT, HEAD_BOB, idlePose } from './idle';
 import { animatePerson, HAND_REST_Y, HEAD_REST_Y, PERSON_NAME } from './person';
-import { buildRoom, ROOM_NAME } from './room';
+import { APRON_HEIGHT, buildRoom, ROOM_NAME } from './room';
 import { boxInView, CEILING_HEIGHT, deskView, GROUP_FLOOR, roomBox, TABLE_HEIGHT } from './roomCamera';
 
 const size = boardSize(sampleLayout);
@@ -87,8 +87,9 @@ describe('buildRoom', () => {
 
   it('stands the table legs between the floor and the slab, inside its footprint', () => {
     const table = find(built(), 'table');
-    expect(table.children).toHaveLength(4);
-    for (const leg of table.children) {
+    const legs = table.children.filter((c) => c.name.startsWith('leg-'));
+    expect(legs).toHaveLength(4);
+    for (const leg of legs) {
       const box = boxOf(leg);
       expect(box.min.y).toBeCloseTo(-TABLE_HEIGHT, 6);
       expect(box.max.y).toBeCloseTo(SLAB_BOTTOM, 6);
@@ -97,6 +98,30 @@ describe('buildRoom', () => {
       expect(Math.abs(box.min.z)).toBeLessThanOrEqual(size.depth / 2 + FRAME_MARGIN);
       expect(Math.abs(box.max.z)).toBeLessThanOrEqual(size.depth / 2 + FRAME_MARGIN);
     }
+  });
+
+  it('joins the legs with an apron under the slab', () => {
+    const table = find(built(), 'table');
+    expect(table.children.map((c) => c.name)).toEqual([
+      'leg-NW', 'leg-NE', 'leg-SE', 'leg-SW', 'apron-N', 'apron-E', 'apron-S', 'apron-W',
+    ]);
+    const legX = size.width / 2 + FRAME_MARGIN - 1.8;
+    const legZ = size.depth / 2 + FRAME_MARGIN - 1.8;
+    for (const name of ['apron-N', 'apron-E', 'apron-S', 'apron-W']) {
+      const box = boxOf(find(table, name));
+      expect(box.max.y).toBeCloseTo(SLAB_BOTTOM, 6);
+      expect(box.min.y).toBeCloseTo(SLAB_BOTTOM - APRON_HEIGHT, 6);
+      expect(box.min.y).toBeGreaterThan(bounds.minY + 10);
+      expect(Math.abs(box.min.x)).toBeLessThanOrEqual(legX + 1.2);
+      expect(Math.abs(box.max.x)).toBeLessThanOrEqual(legX + 1.2);
+      expect(Math.abs(box.min.z)).toBeLessThanOrEqual(legZ + 1.2);
+      expect(Math.abs(box.max.z)).toBeLessThanOrEqual(legZ + 1.2);
+    }
+    const north = boxOf(find(table, 'apron-N'));
+    expect(north.min.x).toBeCloseTo(-legX, 4);
+    expect(north.max.x).toBeCloseTo(legX, 4);
+    const material = ((find(table, 'apron-N') as Mesh).material as MeshStandardMaterial);
+    expect(material.map).toBeTruthy();
   });
 
   it('glows the laptop screen and the lamp head, and nothing else', () => {
