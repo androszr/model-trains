@@ -35,6 +35,7 @@ import { attachSoundControls } from './sound/controls';
 import { createSoundPlayer } from './sound/player';
 import { cameraPoseSlot, type CameraPose, createSaveTimer, readSetting, trackPose, stepSaveTimer, writeSetting } from './drive/session';
 import { type KeyValueStore, safeStore } from './drive/storage';
+import { cameToRest, describeStop, leadingEdge, scoreStop } from './drive/stopScore';
 import { loadedConfig, type TrainLoad, travelGradient } from './drive/load';
 import { DEFAULT_TIMETABLE_CONFIG, createTimetable, stepTimetable } from './drive/timetable';
 import { attachTimetablePanel, NO_TIMETABLE_ELEMENTS, type TimetableElements } from './drive/timetablePanel';
@@ -147,6 +148,8 @@ export function startApp(
   ui: {
     throttle: HTMLElement | null;
     readout: HTMLElement | null;
+    /** The line that judges a stop alongside a platform; hidden until the first stop is scored. */
+    stopReadout?: HTMLElement | null;
     resetView?: HTMLElement | null;
     timeOfDay?: HTMLElement | null;
     runDay?: HTMLElement | null;
@@ -169,6 +172,18 @@ export function startApp(
   scene.background = new Color(PALETTE.sky);
   const size = boardSize(layout);
   const path = buildLoopPath(layout);
+  const platforms = stationsOf(layout)
+    .map((s) => stationSpan(layout, s))
+    .filter((s) => s !== undefined);
+  // The best stop is per visit and in memory; a hot reload re-runs this on the
+  // same page, so the line goes back to hidden with the best it was showing.
+  let bestStop = 0;
+  let lastStopText = '';
+  if (ui.stopReadout) {
+    ui.stopReadout.hidden = true;
+    ui.stopReadout.textContent = '';
+    delete ui.stopReadout.dataset.grade;
+  }
   const world = buildWorld(layout);
   const locomotive = findLocomotive(world);
   // The wagons share the engine's parent, so their board-space poses line up.
@@ -714,10 +729,27 @@ export function startApp(
     camera.position.copy(controls.target).add(wanted);
     const load: TrainLoad = { wagonCount, gradient: travelGradient(slopeUnderEngine, throttle.direction) };
     const config = loadedConfig(DEFAULT_THROTTLE_CONFIG, load);
+    const wasMoving = throttle.speed;
+    const headed = throttle.direction;
     throttle = stepThrottle(throttle, dt, config);
     if (path && locomotive) {
       const previous = distance;
       distance = advanceDistance(distance, throttle.speed, dt, path.length);
+      if (cameToRest(wasMoving, throttle.speed)) {
+        // Judged against the way the train was going, even if a reverse flips it this frame.
+        const leading = leadingEdge(distance, headed, LOCOMOTIVE_LENGTH, wagonCount, lengthFor(trainKind), COUPLING_GAP, slack.extraGaps);
+        const result = scoreStop(leading, headed, platforms, path.length);
+        if (result) {
+          bestStop = Math.max(bestStop, result.points);
+          const text = describeStop(result, bestStop);
+          if (ui.stopReadout && text !== lastStopText) {
+            lastStopText = text;
+            ui.stopReadout.textContent = text;
+            ui.stopReadout.dataset.grade = result.grade;
+            ui.stopReadout.hidden = false;
+          }
+        }
+      }
       // The distance wraps once a lap; the signed step is what was really moved.
       const step = signedStep(previous, distance, path.length);
       const angleBefore = locoWheelAngle;
