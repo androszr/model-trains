@@ -3,6 +3,7 @@ import { PLATFORM_EDGE_OFFSET } from './constants';
 import type { Point2 } from './types';
 import {
   BOGIE_SPAN,
+  consistKinds,
   COUPLING_GAP,
   type PathSampler,
   WAGON_COUNT,
@@ -269,6 +270,32 @@ describe('wagonPoses with vehicle sizes', () => {
         }
       }
     }
+  });
+});
+
+describe('consistKinds', () => {
+  it('is empty for no wagons', () => {
+    expect(consistKinds(0)).toEqual([]);
+  });
+
+  it('makes a single wagon a coal wagon', () => {
+    expect(consistKinds(1)).toEqual(['coal']);
+  });
+
+  it('puts the brake van behind one coal wagon for two', () => {
+    expect(consistKinds(2)).toEqual(['coal', 'brake']);
+  });
+
+  it('makes three wagons coal, tanker, brake van', () => {
+    expect(consistKinds(3)).toEqual(['coal', 'tanker', 'brake']);
+  });
+
+  it('cycles coal, tanker, open ahead of the van for five', () => {
+    expect(consistKinds(5)).toEqual(['coal', 'tanker', 'open', 'coal', 'brake']);
+  });
+
+  it('always ends in the brake van from two wagons up', () => {
+    for (let n = 2; n <= 8; n += 1) expect(consistKinds(n).at(-1)).toBe('brake');
   });
 });
 

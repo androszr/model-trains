@@ -5,6 +5,7 @@
  * browser refuses sound until the person has touched the page.
  */
 import type { SoundCues } from './cues';
+import { type SoundPlacement, SPATIAL_GLIDE_SECONDS } from './spatial';
 import { chuffRecipe, clankRecipe, MASTER_GAIN, noiseSamples, squealRecipe, WHISTLE_PEAK, whistleRecipe } from './synth';
 
 export interface AudioParamLike {
@@ -45,6 +46,10 @@ export interface BufferSourceNodeLike extends AudioNodeLike {
   stop(when?: number): void;
 }
 
+export interface StereoPannerLike extends AudioNodeLike {
+  readonly pan: AudioParamLike;
+}
+
 export interface AudioContextLike {
   readonly currentTime: number;
   readonly state: string;
@@ -54,6 +59,8 @@ export interface AudioContextLike {
   suspend(): Promise<void>;
   close(): Promise<void>;
   createGain(): GainNodeLike;
+  /** Absent on old browsers: the sounds then keep their distance gain and lose only the pan. */
+  createStereoPanner?(): StereoPannerLike;
   createOscillator(): OscillatorNodeLike;
   createBiquadFilter(): BiquadFilterNodeLike;
   createBuffer(channels: number, length: number, sampleRate: number): AudioBufferLike;
@@ -70,6 +77,8 @@ export interface SoundPlayer {
   setMuted(flag: boolean): void;
   readonly muted: boolean;
   play(cues: SoundCues): void;
+  /** Where the engine sits relative to the camera: glides the stereo pan and the gain. */
+  place(placement: SoundPlacement): void;
   whistle(): void;
   suspend(): void;
   resume(): void;
@@ -87,6 +96,9 @@ function swallow(result: Promise<void> | undefined): void {
 export function createSoundPlayer(makeContext: () => AudioContextLike): SoundPlayer {
   let ctx: AudioContextLike | null = null;
   let master: GainNodeLike | null = null;
+  let spatialGain: GainNodeLike | null = null;
+  let panner: StereoPannerLike | null = null;
+  let placement: SoundPlacement | null = null;
   let noise: AudioBufferLike | null = null;
   let squealOsc: OscillatorNodeLike | null = null;
   let squealGain: GainNodeLike | null = null;
@@ -94,13 +106,13 @@ export function createSoundPlayer(makeContext: () => AudioContextLike): SoundPla
   let unavailable = false;
 
   const clank = (soft: boolean): void => {
-    if (!ctx || !master) return;
+    if (!ctx || !spatialGain) return;
     const now = ctx.currentTime;
     const recipe = clankRecipe(soft);
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(recipe.peak, now);
     gain.gain.exponentialRampToValueAtTime(SILENCE, now + recipe.seconds);
-    gain.connect(master);
+    gain.connect(spatialGain);
     for (const hz of recipe.partials) {
       const osc = ctx.createOscillator();
       osc.type = 'square';
@@ -112,7 +124,7 @@ export function createSoundPlayer(makeContext: () => AudioContextLike): SoundPla
   };
 
   const chuff = (strength: number): void => {
-    if (!ctx || !master || !noise) return;
+    if (!ctx || !spatialGain || !noise) return;
     const now = ctx.currentTime;
     const recipe = chuffRecipe(strength);
     const source = ctx.createBufferSource();
@@ -125,7 +137,7 @@ export function createSoundPlayer(makeContext: () => AudioContextLike): SoundPla
     gain.gain.exponentialRampToValueAtTime(SILENCE, now + recipe.seconds);
     source.connect(filter);
     filter.connect(gain);
-    gain.connect(master);
+    gain.connect(spatialGain);
     source.start(now);
     source.stop(now + recipe.seconds);
   };
@@ -152,7 +164,21 @@ export function createSoundPlayer(makeContext: () => AudioContextLike): SoundPla
         noise.getChannelData(0).set(noiseSamples(length, 1));
         squealGain = made.createGain();
         squealGain.gain.value = 0;
-        squealGain.connect(master);
+        spatialGain = made.createGain();
+        spatialGain.gain.value = 1;
+        if (made.createStereoPanner) {
+          panner = made.createStereoPanner();
+          panner.pan.value = 0;
+          spatialGain.connect(panner);
+          panner.connect(master);
+        } else {
+          spatialGain.connect(master);
+        }
+        if (placement) {
+          spatialGain.gain.setValueAtTime(placement.gain, made.currentTime);
+          panner?.pan.setValueAtTime(placement.pan, made.currentTime);
+        }
+        squealGain.connect(spatialGain);
         squealOsc = made.createOscillator();
         squealOsc.type = 'sawtooth';
         squealOsc.frequency.value = squealRecipe(0).hz;
@@ -168,6 +194,8 @@ export function createSoundPlayer(makeContext: () => AudioContextLike): SoundPla
         }
         ctx = null;
         master = null;
+        spatialGain = null;
+        panner = null;
         noise = null;
         squealOsc = null;
         squealGain = null;
@@ -190,7 +218,7 @@ export function createSoundPlayer(makeContext: () => AudioContextLike): SoundPla
       return muted;
     },
     play(cues) {
-      if (!ctx || !master) return;
+      if (!ctx || !spatialGain) return;
       if (squealGain && squealOsc) {
         const recipe = squealRecipe(cues.squeal);
         squealGain.gain.setTargetAtTime(recipe.gain, ctx.currentTime, 0.05);
@@ -204,7 +232,7 @@ export function createSoundPlayer(makeContext: () => AudioContextLike): SoundPla
       for (let i = 0; i < cues.softClanks; i += 1) clank(true);
     },
     whistle() {
-      if (!ctx || !master || ctx.state !== 'running') return;
+      if (!ctx || !spatialGain || ctx.state !== 'running') return;
       const now = ctx.currentTime;
       const recipe = whistleRecipe();
       const gain = ctx.createGain();
@@ -212,7 +240,7 @@ export function createSoundPlayer(makeContext: () => AudioContextLike): SoundPla
       gain.gain.linearRampToValueAtTime(WHISTLE_PEAK, now + recipe.attack);
       gain.gain.setValueAtTime(WHISTLE_PEAK, now + recipe.seconds - recipe.release);
       gain.gain.linearRampToValueAtTime(0, now + recipe.seconds);
-      gain.connect(master);
+      gain.connect(spatialGain);
       for (const partial of recipe.partials) {
         const osc = ctx.createOscillator();
         osc.type = 'sine';
@@ -235,9 +263,18 @@ export function createSoundPlayer(makeContext: () => AudioContextLike): SoundPla
       if (ctx) swallow(ctx.close());
       ctx = null;
       master = null;
+      spatialGain = null;
+      panner = null;
       noise = null;
       squealOsc = null;
       squealGain = null;
+    },
+    place(next) {
+      placement = next;
+      if (!ctx || !spatialGain) return;
+      const now = ctx.currentTime;
+      spatialGain.gain.setTargetAtTime(next.gain, now, SPATIAL_GLIDE_SECONDS);
+      panner?.pan.setTargetAtTime(next.pan, now, SPATIAL_GLIDE_SECONDS);
     },
   };
 }

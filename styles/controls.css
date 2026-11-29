@@ -119,6 +119,15 @@ body {
   text-align: center;
 }
 
+#driving > #stop-readout {
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+#driving > #stop-readout[hidden] {
+  display: none;
+}
+
 .button-row {
   display: flex;
   flex-wrap: wrap;
@@ -238,16 +247,16 @@ button[aria-pressed="true"] .cap,
 
 /* ---- Engine state tints --------------------------------------------- */
 
-#throttle[data-phase="running"] .readout {
+#throttle[data-phase="running"] #throttle-readout {
   background: color-mix(in srgb, var(--state-running) 25%, var(--panel-bg));
 }
-#throttle[data-phase="braking"] .readout {
+#throttle[data-phase="braking"] #throttle-readout {
   background: color-mix(in srgb, var(--state-braking) 25%, var(--panel-bg));
 }
-#throttle[data-phase="reversing"] .readout {
+#throttle[data-phase="reversing"] #throttle-readout {
   background: color-mix(in srgb, var(--state-reversing) 25%, var(--panel-bg));
 }
-#throttle[data-phase="stopped"] .readout {
+#throttle[data-phase="stopped"] #throttle-readout {
   background: var(--panel-bg);
 }
 

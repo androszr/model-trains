@@ -8,12 +8,24 @@
  * 0.8, braking 1.2): the engine alone reaches top speed in 2.5 s and stops in
  * about 1.7 s. With three wagons (mass 1.75) acceleration is about 0.457, so
  * about 4.4 s to top speed, and braking about 0.686, so about 2.9 s to stop.
+ * Each wagon weighs by its kind (open 0.25, brake van 0.30, tanker 0.40, loaded
+ * coal 0.55): the goods train of coal, tanker and brake van is mass 2.25, so
+ * acceleration 0.3556 gives about 5.6 s to top speed and braking 0.5333 about
+ * 3.75 s to stop. The longest goods train (eight wagons, as `consistKinds(8)`
+ * dresses them) is mass 4.25: acceleration 0.1882 gives about 10.6 s to top
+ * speed and braking 0.2824 about 7.1 s to stop.
  */
+import type { WagonKind } from '../track/wagons';
 import type { Direction, ThrottleConfig } from './throttle';
 
 export interface TrainLoad {
   /** Coupled wagons behind the engine. */
   readonly wagonCount: number;
+  /**
+   * What stands in each position behind the engine, from `consistKinds`; a
+   * position with no entry is an empty open wagon. `wagonCount` says how many.
+   */
+  readonly kinds?: readonly WagonKind[];
   /**
    * Rise over run in the direction the train is moving: positive climbing,
    * negative descending, 0 level. Dimensionless (a 1-in-20 climb is 0.05).
@@ -21,9 +33,26 @@ export interface TrainLoad {
   readonly gradient: number;
 }
 
-/** Relative masses: the engine is the unit, each wagon a quarter of it. */
+/** Relative masses: the engine is the unit. */
 export const LOCOMOTIVE_MASS = 1;
+/** The empty open wagon, a quarter of the engine; the per-kind table starts from it. */
 export const WAGON_MASS = 0.25;
+
+/** Each kind of wagon's mass; adding a kind to `WagonKind` without one is a type error. */
+export const WAGON_MASS_BY_KIND: Readonly<Record<WagonKind, number>> = {
+  open: WAGON_MASS,
+  coal: 0.55,
+  tanker: 0.4,
+  brake: 0.3,
+};
+
+/** A wagon's mass by kind; a missing or unknown kind weighs as an open wagon. */
+export function wagonMass(kind: WagonKind | string | undefined): number {
+  if (typeof kind === 'string' && Object.hasOwn(WAGON_MASS_BY_KIND, kind)) {
+    return WAGON_MASS_BY_KIND[kind as WagonKind];
+  }
+  return WAGON_MASS;
+}
 
 /** Cells/s² of rate lost (uphill) or gained (downhill) per unit gradient. */
 export const GRADIENT_PULL = 4;
@@ -33,7 +62,9 @@ export const MIN_RATE = 0.1;
 
 export function trainMass(load: TrainLoad): number {
   const count = Number.isFinite(load.wagonCount) && load.wagonCount >= 0 ? load.wagonCount : 0;
-  return LOCOMOTIVE_MASS + WAGON_MASS * count;
+  let mass = LOCOMOTIVE_MASS;
+  for (let i = 0; i < count; i += 1) mass += wagonMass(load.kinds?.[i]);
+  return mass;
 }
 
 /**

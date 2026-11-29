@@ -34,8 +34,10 @@ import {
 import { createSoundCues, stepSoundCues } from './sound/cues';
 import { attachSoundControls } from './sound/controls';
 import { createSoundPlayer } from './sound/player';
+import { soundPlacement } from './sound/spatial';
 import { cameraPoseSlot, type CameraPose, createSaveTimer, readSetting, trackPose, stepSaveTimer, writeSetting } from './drive/session';
 import { type KeyValueStore, safeStore } from './drive/storage';
+import { cameToRest, describeStop, leadingEdge, scoreStop } from './drive/stopScore';
 import { loadedConfig, type TrainLoad, travelGradient } from './drive/load';
 import { DEFAULT_TIMETABLE_CONFIG, createTimetable, stepTimetable } from './drive/timetable';
 import { attachTimetablePanel, NO_TIMETABLE_ELEMENTS, type TimetableElements } from './drive/timetablePanel';
@@ -73,7 +75,7 @@ import {
 } from './render/follow';
 import { createLights } from './render/lights';
 import { setTrainLamps } from './render/lamps';
-import { chimneyTop, findLocomotive, LOCOMOTIVE_LENGTH, LOCOMOTIVE_WHEEL_RADIUS, placeLocomotive, placeRods } from './render/locomotive';
+import { chimneyTop, findLocomotive, LOCOMOTIVE_LENGTH, LOCOMOTIVE_WHEEL_RADIUS, placeLocomotive, placeMainRods, placeRods } from './render/locomotive';
 import { PALETTE } from './render/palette';
 import { buildSmoke, placeSmoke } from './render/smoke';
 import { buildPeople } from './render/people';
@@ -106,6 +108,7 @@ import type { Layout } from './track/types';
 import {
   COACH_LENGTH,
   COACH_SIZE,
+  consistKinds,
   COUPLING_GAP,
   MAX_WAGON_COUNT,
   WAGON_COUNT,
@@ -117,6 +120,8 @@ import {
 import { advanceWheelAngle } from './track/wheels';
 
 const FOV_DEGREES = 45;
+/** Scratch for the engine's position in camera space, one per page. */
+const enginePosition = new Vector3();
 /** Room left around the board when framing it. */
 const FRAME_PADDING = 1.1;
 
@@ -144,7 +149,8 @@ const FRAME_PADDING = 1.1;
  * go through the same per-frame step as the keys.
  * The Whistle button (in the throttle panel) and the Mute button (in the view
  * row) are the same elements for tap and click; sound stays silent until the
- * first click, tap or key press anywhere on the page.
+ * first click, tap or key press anywhere on the page. The engine's sounds are
+ * panned and quietened by where it sits relative to the camera.
  * Throws when the browser cannot create a WebGL context. Returns `dispose`.
  */
 export function startApp(
@@ -153,6 +159,8 @@ export function startApp(
   ui: {
     throttle: HTMLElement | null;
     readout: HTMLElement | null;
+    /** The line that judges a stop alongside a platform; hidden until the first stop is scored. */
+    stopReadout?: HTMLElement | null;
     resetView?: HTMLElement | null;
     timeOfDay?: HTMLElement | null;
     runDay?: HTMLElement | null;
@@ -175,6 +183,18 @@ export function startApp(
   scene.background = new Color(PALETTE.sky);
   const size = boardSize(layout);
   const path = buildLoopPath(layout);
+  const platforms = stationsOf(layout)
+    .map((s) => stationSpan(layout, s))
+    .filter((s) => s !== undefined);
+  // The best stop is per visit and in memory; a hot reload re-runs this on the
+  // same page, so the line goes back to hidden with the best it was showing.
+  let bestStop = 0;
+  let lastStopText = '';
+  if (ui.stopReadout) {
+    ui.stopReadout.hidden = true;
+    ui.stopReadout.textContent = '';
+    delete ui.stopReadout.dataset.grade;
+  }
   const world = buildWorld(layout);
   const locomotive = findLocomotive(world);
   // The wagons share the engine's parent, so their board-space poses line up.
@@ -666,7 +686,7 @@ export function startApp(
   }, ui.throttle);
 
   // Each frame steps the throttle, moves the engine by its speed, turns every
-  // wheel by the distance it rolled (and moves the engine's side rods on its
+  // wheel by the distance it rolled (and moves the engine's side rods and main rods on its
   // wheel angle) and steps the coupling slack, puffs smoke from the chimney
   // on the wheel's beats (`stepSmoke`, then `placeSmoke`), then places
   // the wagons on the stretched gaps. The browser suspends the animation loop
@@ -746,8 +766,12 @@ export function startApp(
     const dt = timer.update(time).getDelta();
     // Last frame drew the camera inside the room; work from the offset the person chose.
     camera.position.copy(controls.target).add(wanted);
-    const load: TrainLoad = { wagonCount, gradient: travelGradient(slopeUnderEngine, throttle.direction) };
+    // Weight follows the same kind-order rule the drawing uses; coaches are weighed as open wagons.
+    const kinds = trainKind === 'freight' ? consistKinds(wagonCount) : undefined;
+    const load: TrainLoad = { wagonCount, kinds, gradient: travelGradient(slopeUnderEngine, throttle.direction) };
     const config = loadedConfig(DEFAULT_THROTTLE_CONFIG, load);
+    const wasMoving = throttle.speed;
+    const headed = throttle.direction;
     throttle = stepThrottle(throttle, dt, config);
     if (path && route && locomotive) {
       const reach = trainSpanNow();
@@ -757,7 +781,25 @@ export function startApp(
       distance = ran.distance;
       const step = ran.moved;
       // Crossings and the station read the main loop: where the engine is on it, or the step added on while it is on a branch.
-      loopDistance = loopDistanceAt(route, path, distance) ?? (((loopDistance + step) % path.length) + path.length) % path.length;
+      const onLoop = loopDistanceAt(route, path, distance);
+      loopDistance = onLoop ?? (((loopDistance + step) % path.length) + path.length) % path.length;
+      // A stop is scored only on the main loop: on a branch the loop distance is an estimate, not a place beside a platform.
+      if (onLoop !== null && cameToRest(wasMoving, throttle.speed)) {
+        // Judged against the way the train was going, even if a reverse flips it this frame, on the main loop
+        // (the platforms are measured along it).
+        const leading = leadingEdge(loopDistance, headed, LOCOMOTIVE_LENGTH, wagonCount, lengthFor(trainKind), COUPLING_GAP, slack.extraGaps);
+        const result = scoreStop(leading, headed, platforms, path.length);
+        if (result) {
+          bestStop = Math.max(bestStop, result.points);
+          const text = describeStop(result, bestStop);
+          if (ui.stopReadout && text !== lastStopText) {
+            lastStopText = text;
+            ui.stopReadout.textContent = text;
+            ui.stopReadout.dataset.grade = result.grade;
+            ui.stopReadout.hidden = false;
+          }
+        }
+      }
       const angleBefore = locoWheelAngle;
       locoWheelAngle = advanceWheelAngle(locoWheelAngle, step, LOCOMOTIVE_WHEEL_RADIUS);
       // Uncapped on purpose: `stepSlack` caps it as `advanceDistance` does.
@@ -791,6 +833,7 @@ export function startApp(
       placeLocomotive(locomotive, pose);
       spinWheels(locomotive, locoWheelAngle);
       placeRods(locomotive, locoWheelAngle);
+      placeMainRods(locomotive, locoWheelAngle);
       // Beats count from the wheel's angle before it wrapped, plus how far it turned.
       smokeState = stepSmoke(smokeState, {
         source: chimneyTop(pose),
@@ -944,6 +987,23 @@ export function startApp(
     lastPose = tracked.anchor;
     latestPose = viewNow;
     if (stepped.save) writeSetting(store, cameraPoseSlot, viewNow);
+    if (locomotive) {
+      // The camera's final place for the frame is known; where the engine sits
+      // relative to it decides the stereo pan and loudness of every sound.
+      camera.updateMatrixWorld();
+      locomotive.getWorldPosition(enginePosition).applyMatrix4(camera.matrixWorldInverse);
+      player.place(
+        soundPlacement({
+          x: enginePosition.x,
+          y: enginePosition.y,
+          z: enginePosition.z,
+          tanHalfFov: Math.tan((FOV_DEGREES * Math.PI) / 360),
+          aspect: camera.aspect,
+          closest: controls.minDistance,
+          farthest: controls.maxDistance,
+        }),
+      );
+    }
     renderer.render(scene, camera);
   });
 

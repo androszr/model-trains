@@ -7,13 +7,17 @@ import {
   trainMass,
   travelGradient,
   WAGON_MASS,
+  WAGON_MASS_BY_KIND,
+  wagonMass,
   type TrainLoad,
 } from './load';
-import { MAX_WAGON_COUNT } from '../track/wagons';
+import { consistKinds, MAX_WAGON_COUNT, type WagonKind } from '../track/wagons';
 import { createThrottle, notchUp, stepThrottle, stop, type ThrottleConfig, type ThrottleState } from './throttle';
 
 const BASE: ThrottleConfig = { notchCount: 5, topSpeed: 2, acceleration: 0.8, braking: 1.2 };
 const level = (wagonCount: number): TrainLoad => ({ wagonCount, gradient: 0 });
+const goods = (gradient = 0): TrainLoad => ({ wagonCount: 3, kinds: ['coal', 'tanker', 'brake'], gradient });
+const single = (kind: WagonKind): TrainLoad => ({ wagonCount: 1, kinds: [kind], gradient: 0 });
 
 describe('trainMass', () => {
   it('is the engine alone with no wagons', () => {
@@ -144,6 +148,7 @@ describe('driven through the throttle', () => {
   });
 });
 
+// These eight-wagon cases describe eight open (kind-less) wagons; the goods train the game sends is pinned below.
 describe('the longest train', () => {
   it('eight wagons weigh 3 and give the slow rates (success criterion)', () => {
     const load = level(MAX_WAGON_COUNT);
@@ -161,5 +166,83 @@ describe('the longest train', () => {
     const fullStop = framesToStop(level(MAX_WAGON_COUNT))[0] / 60;
     expect(aloneStop).toBeLessThanOrEqual(1.8);
     expect(fullStop).toBeGreaterThanOrEqual(4.9);
+  });
+});
+
+describe('wagon mass by kind', () => {
+  it('orders the kinds coal > tanker > brake > open, all finite and positive', () => {
+    const m = WAGON_MASS_BY_KIND;
+    expect(m.open).toBe(WAGON_MASS);
+    expect(m.coal).toBeGreaterThan(m.tanker);
+    expect(m.tanker).toBeGreaterThan(m.brake);
+    expect(m.brake).toBeGreaterThan(m.open);
+    for (const v of Object.values(m)) expect(Number.isFinite(v) && v > 0).toBe(true);
+  });
+  it('looks a kind up, and weighs unknown, missing or prototype names as open', () => {
+    expect(wagonMass('coal')).toBe(0.55);
+    expect(wagonMass('open')).toBe(WAGON_MASS);
+    expect(wagonMass(undefined)).toBe(WAGON_MASS);
+    expect(wagonMass('hopper' as never)).toBe(WAGON_MASS);
+    expect(wagonMass('toString')).toBe(WAGON_MASS);
+  });
+  it('sums the goods consist to 2.25 and open kinds to the kind-less mass', () => {
+    expect(trainMass(goods())).toBeCloseTo(2.25, 12);
+    expect(trainMass({ wagonCount: 3, kinds: ['open', 'open', 'open'], gradient: 0 })).toBe(trainMass(level(3)));
+    expect(trainMass(level(3))).toBe(LOCOMOTIVE_MASS + 3 * WAGON_MASS);
+  });
+  it('lets the count win over the list', () => {
+    expect(trainMass({ wagonCount: 3, kinds: ['coal'], gradient: 0 })).toBeCloseTo(1 + 0.55 + 0.25 + 0.25, 12);
+    expect(trainMass({ wagonCount: 1, kinds: ['coal', 'tanker', 'brake'], gradient: 0 })).toBeCloseTo(1.55, 12);
+    expect(trainMass({ wagonCount: 0, kinds: ['coal'], gradient: 0 })).toBe(LOCOMOTIVE_MASS);
+  });
+  it('the goods consist is slower than open wagons and does not mutate a frozen load', () => {
+    const frozen: TrainLoad = Object.freeze({ wagonCount: 3, kinds: Object.freeze(['coal', 'tanker', 'brake'] as WagonKind[]), gradient: 0 });
+    const heavy = loadedConfig(BASE, frozen);
+    const open = loadedConfig(BASE, level(3));
+    expect(heavy.acceleration).toBeLessThan(open.acceleration);
+    expect(heavy.braking).toBeLessThan(open.braking);
+  });
+});
+
+describe('driven through the throttle, by kind', () => {
+  it('one coal wagon is slower to top speed and to stop than one open wagon (success criterion)', () => {
+    expect(framesToTop(single('coal'))[0]).toBeGreaterThan(framesToTop(single('open'))[0]);
+    expect(framesToStop(single('coal'))[0]).toBeGreaterThan(framesToStop(single('open'))[0]);
+  });
+  it('a tanker sits between coal and open; a brake van between open and tanker', () => {
+    for (const f of [framesToTop, framesToStop]) {
+      const open = f(single('open'))[0];
+      const coal = f(single('coal'))[0];
+      const tanker = f(single('tanker'))[0];
+      const brake = f(single('brake'))[0];
+      expect(tanker).toBeGreaterThan(open);
+      expect(tanker).toBeLessThan(coal);
+      expect(brake).toBeGreaterThan(open);
+      expect(brake).toBeLessThan(tanker);
+    }
+  });
+  it('the goods consist is slower than three open wagons and lands exactly on top speed and zero', () => {
+    const [top, topEnd] = framesToTop(goods());
+    const [stopFrames, stopEnd] = framesToStop(goods());
+    expect(top).toBeGreaterThan(framesToTop(level(3))[0]);
+    expect(stopFrames).toBeGreaterThan(framesToStop(level(3))[0]);
+    expect(topEnd.speed).toBe(BASE.topSpeed);
+    expect(stopEnd.speed).toBe(0);
+  });
+  it('the goods consist matches the worked numbers (5.6 s up, 3.75 s down)', () => {
+    expect(Math.abs(framesToTop(goods())[0] - Math.ceil(5.625 * 60))).toBeLessThanOrEqual(3);
+    expect(Math.abs(framesToStop(goods())[0] - Math.ceil(3.75 * 60))).toBeLessThanOrEqual(3);
+  });
+});
+
+describe('the longest goods train, as the game sends it', () => {
+  const longest: TrainLoad = { wagonCount: MAX_WAGON_COUNT, kinds: consistKinds(MAX_WAGON_COUNT), gradient: 0 };
+  it('weighs 4.25', () => {
+    expect(trainMass(longest)).toBeCloseTo(4.25, 12);
+  });
+  it('takes about 10.6 s to top speed and 7.1 s to stop, still within a handful of seconds', () => {
+    expect(Math.abs(framesToTop(longest)[0] - Math.ceil((BASE.topSpeed / (BASE.acceleration / 4.25)) * 60))).toBeLessThanOrEqual(3);
+    expect(Math.abs(framesToStop(longest)[0] - Math.ceil((BASE.topSpeed / (BASE.braking / 4.25)) * 60))).toBeLessThanOrEqual(3);
+    expect(framesToTop(longest)[0]).toBeGreaterThan(framesToTop(level(MAX_WAGON_COUNT))[0]);
   });
 });

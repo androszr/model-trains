@@ -80,11 +80,11 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   (`buildLoopPath`: the loop as one continuous path, `poseAt(distance)`),
   `motion.ts` (`advanceDistance`, `LOCOMOTIVE_SPEED`, `MAX_STEP_SECONDS`,
   `signedStep`),
-  `wagons.ts` (wagon placement over the track-path sampler, pure; optional
+  `wagons.ts` (`WagonKind` and `consistKinds`, which kind stands where in a goods train, then wagon placement over the track-path sampler, pure; optional
   per-coupling `extraGaps` and per-vehicle `sizes` (`VehicleSize`; coaches are `COACH_SIZE`, 0.8 long on a 0.56 bogie span; a missing entry is a wagon); `WAGON_COUNT` opens the game, `MAX_WAGON_COUNT` caps the row),
   `wheels.ts` (`advanceWheelAngle`: rolling without slipping, wrapped to a
   turn; `crankOffset`: where a pin on a wheel sits for a given roll and
-  quartering phase), `slack.ts` (`stepSlack`: per-coupling extra gap from the signed step
+  quartering phase), `mainRod.ts` (`mainRodPose`: the slider-crank — crosshead position, rod midpoint and tilt from the wheel angle, crank radius and rod length), `slack.ts` (`stepSlack`: per-coupling extra gap from the signed step
   and the frame time, capped, rippling down the train; `wagonSteps`: how far
   each wagon really rolled, which turns its wheels),
   `beats.ts` (`BEATS_PER_TURN`, `beatsCrossed`, `beatFractions`: one beat per
@@ -148,7 +148,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   three.js scene graph (board, road, track, scenery, lights, viewport maths,
   `cameraKeys.ts` (the camera's key map and held-key maths, pure; imports only the type `KeyLike` and `isTypingTarget` from `src/drive/keys.ts`),
   `locomotive.ts`, the engine, its two quartered side rods (`placeRods`,
-  pinned where the wheel marks are) and its placement on a pose; `wagons.ts`, the freight consist — coal wagon, tanker, brake van (`consistKinds`; `setConsistLength` re-dresses the pool so the brake van is last), one frame and wheel set shared by every kind, placed each frame; `coaches.ts`, passenger coaches on the wagons' underframe, longer than a wagon and sized from `COACH_LENGTH` (`placeWagons`/`spinWheels` place them); `wheels.ts` (`addWheelMark`, `spinWheels`: the
+  pinned where the wheel marks are, with brass bosses), its two cylinders with slide bars, sliding crossheads and tilting main rods to the middle wheels (`placeMainRods`, the one rotating part) and its placement on a pose; `wagons.ts`, the freight consist — coal wagon, tanker, brake van (`consistKinds`; `setConsistLength` re-dresses the pool so the brake van is last), one frame and wheel set shared by every kind, placed each frame; `coaches.ts`, passenger coaches on the wagons' underframe, longer than a wagon and sized from `COACH_LENGTH` (`placeWagons`/`spinWheels` place them); `wheels.ts` (`addWheelMark`, `spinWheels`: the
   one place that knows the wheel spin sign); `road.ts` draws the
   road under the ballast, `sweep.ts` holds the profile sweep the road, track
   and tunnel lining share; `hill.ts` draws the mound, the two stone portals
@@ -206,7 +206,8 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   constructs in plain Node, which is the seam the tests use; only `src/app.ts`
   touches `WebGLRenderer` and `OrbitControls`, and no test imports it.
   `trackpad.ts` (touchpad and touch-screen gestures, pure: `classifyWheel` tells a mouse wheel, a touchpad scroll and a pinch apart; `touchpadStep`/`gestureStep` turn a two-finger scroll, Shift/Option-scroll and a Safari pinch-twist into a camera-key step, and `twoFingerStep` does the same for two fingers on a touch screen (pinch, twist, slide, as on a phone; the orbit controls keep only one finger); `app.ts` adds them to the held keys' step each frame).
-  `follow.ts` (follow-the-train target maths and the F key; imports `isTypingTarget` from `src/drive/keys.ts`, pure, as `cameraKeys.ts` does — the only render → drive imports).
+  `station.ts` also stands a stop board at each of the station's two marks, read from `src/drive/stopScore.ts`'s `stopMark` (the one home of the mark) and placed by `besidePath` in `src/track/path.ts`.
+  `follow.ts` (follow-the-train target maths and the F key; imports `isTypingTarget` from `src/drive/keys.ts`, pure, as `cameraKeys.ts` does; with `station.ts`'s `stopMark` import these are the only render → drive imports).
 - `src/drive/` — pure driving logic (`tap.ts`: `classifyTap` tells a tap from a drag or a pinch, pointer type never read, and `tapListener.ts`
   is its DOM adapter on the canvas, which never calls `preventDefault`; `throttle.ts` state + `stepThrottle(dt)`,
   `keys.ts` key → action, `controls.ts` the throttle's DOM adapter, `timetablePanel.ts` the timetable's); imports nothing
@@ -216,8 +217,9 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `train.ts` (`TrainKind`, `asTrainKind`: freight or passenger, unknown reads as freight); `controls.ts` also holds `attachTrainControls`, the Freight/Passenger buttons.
   `load.ts` (plan `plans/2026-11-15-braking-gradient-and-weight.md`):
   `trainMass`, `loadedConfig(config, load)` returns a `ThrottleConfig` whose
-  rates account for wagon count and gradient; `travelGradient` signs the slope
+  rates account for the wagons and gradient (`WAGON_MASS_BY_KIND`: open 0.25, brake van 0.30, tanker 0.40, coal 0.55; `trainMass` sums the optional `TrainLoad.kinds` from `consistKinds`, and a missing or unknown kind weighs as an open wagon); `travelGradient` signs the slope
   by direction; the gradient input is 0 until a sloped stretch exists.
+  `stopScore.ts` (plan `plans/2026-11-15-station-stop-challenge.md`) judges a halt alongside a platform against a mark half a square before its far end (`cameToRest`, `leadingEdge`, `scoreStop`, `describeStop`); the best score is per visit, in memory, shown in `#stop-readout`.
   `throttle.ts` also has `throttleEffort` (how hard the engine works, 0 to 1).
   `consist.ts` is the train's length (`clampWagonCount`, `canChangeWagons`,
   `changeWagons`, `describeWagons`); `controls.ts` also holds
@@ -226,7 +228,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `route.advance(distance, advanceAlong(…) − distance, settings, …)` (the route, not the loop path, places the engine and the wagons; the
   step is what really moved; a loop distance is kept for the crossings and the station) → wheel
   angles and `stepSlack(slack, step, dt)` → `stepSoundCues` → `player.play` → step and place the crossings, place engine, `stepSmoke` → `placeSmoke`, place wagons, spin
-  their wheels (only the chosen consist, wagons or coaches, is placed and spun) → step and place the cars (they read this frame's crossing state) → paint the readout → `controls.update()` → render. The orbit controls'
+  their wheels (only the chosen consist, wagons or coaches, is placed and spun) → step and place the cars (they read this frame's crossing state) → paint the readout → `controls.update()` → `player.place(soundPlacement(…))` after the camera lift → render. The orbit controls'
   own keyboard handling is never enabled; the camera keys are `cameraKeys.ts`,
   applied by `src/app.ts` by writing target and position, the throttle keys
   `src/drive/keys.ts`, and the two key sets are disjoint by test.
@@ -247,13 +249,14 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   from the slack, pure), `synth.ts` (recipes as plain numbers, seeded noise),
   `player.ts` (the one Web Audio adapter over `AudioContextLike`; silent and
   context-free until `unlock()`), `keys.ts` (H, M), `controls.ts` (the DOM
-  adapter: Whistle and Mute buttons; the mute word goes into the button's `.label` child and `data-muted` picks its icon; first-gesture unlock, hidden-tab pause).
+  adapter: Whistle and Mute buttons; the mute word goes into the button's `.label` child and `data-muted` picks its icon; first-gesture unlock, hidden-tab pause), `spatial.ts` (`soundPlacement`: camera-space engine position → stereo pan and distance gain, pure; every sound runs through one spatial gain and stereo panner before the mute master).
   Imports `src/track/` and `src/drive/` only; never `three` or `src/render/`
   (lint gate). `src/app.ts` is the one place that names `new AudioContext()`.
 - `src/render/` and `src/app.ts` may import `src/track/` and `src/layouts/`,
   and `src/app.ts` imports `src/drive/`; never the reverse (lint gate). The
-  one exception is `src/render/follow.ts`, which imports the pure
-  `isTypingTarget` from `src/drive/keys.ts`.
+  exceptions are `src/render/follow.ts` and `src/render/cameraKeys.ts`, which import the pure
+  `isTypingTarget` from `src/drive/keys.ts`, and `src/render/station.ts`, which imports the pure
+  `stopMark` from `src/drive/stopScore.ts` for the stop board.
 
 **Board space.** Origin at the board's north-west corner; `x` grows east with
 `col`, `z` grows south with `row`; north is −z; `CELL_SIZE` is 1. Cell
@@ -365,6 +368,10 @@ four gates on every push and pull request.
   bundled or fetched. The audio context is created on the first click, tap or
   key press. The mute flag is in memory only; the remember-session card may
   persist it.
+
+**Decisions** (2026-11-21, plan `2026-11-21-train-sounds-follow-camera`):
+
+- Stereo pan plus gain, not `PannerNode`/HRTF; one shared position for the whole train. The projection uses `|z|` so an engine behind the camera keeps its side instead of flipping. Pan and gain glide with `setTargetAtTime` (`SPATIAL_GLIDE_SECONDS`); without `createStereoPanner` only the distance gain applies.
 
 **Decisions** (2026-11-15, plan `2026-11-15-choose-train-length`):
 

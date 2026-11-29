@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { CELL_SIZE } from './constants';
 import { traceLoops } from './connectivity';
 import { pieceLength, portPoint } from './geometry';
-import { buildLoopPath, type TrackPath } from './path';
+import { besidePath, buildLoopPath, type TrackPath } from './path';
 import { portsOf } from './pieces';
+import { sampleLayout } from '../layouts/sample';
+import { stationSpan, stationsOf } from './stations';
 import { circle, makeLayout, oval, passingLoop } from './testLayouts';
 import type { Layout, Point2, TrackPiece } from './types';
 
@@ -215,5 +217,44 @@ describe('buildLoopPath through turnouts', () => {
         expect(tangent.z).toBeCloseTo(-1, 9);
       }
     }
+  });
+});
+
+describe('besidePath', () => {
+  const path = pathOf(sampleLayout);
+  const station = stationsOf(sampleLayout)[0];
+  const span = station ? stationSpan(sampleLayout, station) : undefined;
+  if (!span) throw new Error('expected the sample station to have a span');
+  const d = span.start + 0.5;
+
+  it('at offset 0 is the centreline pose', () => {
+    const pose = path.poseAt(0);
+    const at = besidePath(path, 0, 'S', 0);
+    expect(at.x).toBeCloseTo(pose.point.x, 12);
+    expect(at.z).toBeCloseTo(pose.point.z, 12);
+    expect(at.heading).toBe(pose.heading);
+  });
+
+  it('adds the offset to z on the south side of a west-east straight', () => {
+    const pose = path.poseAt(d);
+    const at = besidePath(path, d, 'S', 0.42);
+    expect(at.x).toBeCloseTo(pose.point.x, 12);
+    expect(at.z - pose.point.z).toBeCloseTo(0.42, 12);
+    expect(at.heading).toBe(pose.heading);
+  });
+
+  it('subtracts the offset from z on the north side', () => {
+    const pose = path.poseAt(d);
+    const at = besidePath(path, d, 'N', 0.42);
+    expect(at.x).toBeCloseTo(pose.point.x, 12);
+    expect(pose.point.z - at.z).toBeCloseTo(0.42, 12);
+  });
+
+  it('wraps a distance past the lap the way poseAt does', () => {
+    const a = besidePath(path, d + path.length, 'S', 0.3);
+    const b = besidePath(path, d, 'S', 0.3);
+    expect(a.x).toBeCloseTo(b.x, 9);
+    expect(a.z).toBeCloseTo(b.z, 9);
+    expect(a.heading).toBeCloseTo(b.heading, 9);
   });
 });

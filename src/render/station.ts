@@ -1,7 +1,9 @@
 import { BoxGeometry, CylinderGeometry, ExtrudeGeometry, Group, Mesh, MeshStandardMaterial, Shape } from 'three';
 import { PLATFORM_EDGE_OFFSET } from '../track/constants';
 import { platformFootprint } from '../track/geometry';
-import { stationRun, stationsOf } from '../track/stations';
+import { stopMark } from '../drive/stopScore';
+import { besidePath, buildLoopPath, type SidePlacement } from '../track/path';
+import { stationRun, stationSpan, stationsOf } from '../track/stations';
 import type { Layout } from '../track/types';
 import { markGlow } from './daylight';
 import { PALETTE } from './palette';
@@ -24,6 +26,8 @@ export const CANOPY = { length: 3.0, depth: 0.4, thickness: 0.03, height: 0.42, 
 export const CANOPY_NEAR = 0.13;
 export const SIGN = { width: 0.5, height: 0.16, thickness: 0.02, raise: 0.3, legRadius: 0.01, fromEnd: 1.5, across: 0.5 };
 export const BENCH = { length: 0.3, height: 0.08, depth: 0.1, across: 0.4, spacing: 0.9 };
+/** The stop board beside each of a station's two marks; `across` is how far past the platform's near edge it stands. */
+export const STOP_BOARD = { width: 0.12, height: 0.08, thickness: 0.012, raise: 0.22, postRadius: 0.008, across: 0.12 };
 const WINDOW = { width: 0.12, height: 0.1, depth: 0.01 };
 export const LAMP = { radius: 0.012, height: 0.4, head: 0.06, headHeight: 0.04, fromEnd: 0.6, across: 0.4 };
 
@@ -40,6 +44,7 @@ interface Materials {
   canopy: MeshStandardMaterial;
   sign: MeshStandardMaterial;
   bench: MeshStandardMaterial;
+  stopBoard: MeshStandardMaterial;
   lamp: MeshStandardMaterial;
   lampHead: MeshStandardMaterial;
   window: MeshStandardMaterial;
@@ -143,6 +148,17 @@ function buildSign(length: number, nearEdge: number, materials: Materials): Grou
   return sign;
 }
 
+/** A small board on a post, in board space, its face square to the direction of travel. */
+function buildStopBoard(name: string, at: SidePlacement, materials: Materials): Group {
+  const stem = post('post', STOP_BOARD.postRadius, STOP_BOARD.raise - STOP_BOARD.height / 2, 0, 0, materials.lamp);
+  const board = part('board', new BoxGeometry(STOP_BOARD.thickness, STOP_BOARD.height, STOP_BOARD.width), materials.stopBoard);
+  board.position.set(0, PLATFORM_TOP + STOP_BOARD.raise, 0);
+  const holder = group(name, stem, board);
+  holder.position.set(at.x, 0, at.z);
+  holder.rotation.y = at.heading;
+  return holder;
+}
+
 function buildLamp(name: string, x: number, z: number, materials: Materials): Group {
   const stem = post('post', LAMP.radius, LAMP.height, x, z, materials.lamp);
   const head = part('head', new BoxGeometry(LAMP.head, LAMP.headHeight, LAMP.head), materials.lampHead);
@@ -163,11 +179,13 @@ export function buildStations(layout: Layout): Group {
     canopy: new MeshStandardMaterial({ color: PALETTE.canopy, roughness: 0.7 }),
     sign: new MeshStandardMaterial({ color: PALETTE.signBoard, roughness: 0.8 }),
     bench: new MeshStandardMaterial({ color: PALETTE.bench, roughness: 0.9 }),
+    stopBoard: new MeshStandardMaterial({ color: PALETTE.stopBoard, roughness: 0.8 }),
     lamp: new MeshStandardMaterial({ color: PALETTE.lampPost, roughness: 0.6, metalness: 0.3 }),
     lampHead: new MeshStandardMaterial({ color: PALETTE.lampGlass, emissive: PALETTE.stationLampGlow, emissiveIntensity: 0, roughness: 0.4 }),
     window: new MeshStandardMaterial({ color: PALETTE.windowGlass, emissive: PALETTE.windowGlow, emissiveIntensity: 0, roughness: 0.3 }),
   };
 
+  const path = buildLoopPath(layout);
   for (const station of stationsOf(layout)) {
     const run = stationRun(layout, station);
     if (!run) continue;
@@ -203,6 +221,17 @@ export function buildStations(layout: Layout): Group {
     );
     holder.position.set(footprint.centre.x, 0, footprint.centre.z);
     holder.rotation.y = footprint.angle;
+    // The boards are placed in board space from the judge's mark; `attach` keeps that spot.
+    const span = stationSpan(layout, station);
+    if (path && span) {
+      for (const [direction, boardName] of [
+        ['forward', 'stop-board-forward'],
+        ['reverse', 'stop-board-reverse'],
+      ] as const) {
+        const at = besidePath(path, stopMark(span, direction), station.side, PLATFORM_EDGE_OFFSET + STOP_BOARD.across);
+        holder.attach(buildStopBoard(boardName, at, materials));
+      }
+    }
     stations.add(holder);
   }
   return stations;

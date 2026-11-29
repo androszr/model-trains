@@ -7,15 +7,21 @@ import {
   type GainNodeLike,
   type OscillatorNodeLike,
 } from './player';
+import { SPATIAL_GLIDE_SECONDS } from './spatial';
 import { MASTER_GAIN, squealRecipe, WHISTLE_PARTIALS } from './synth';
 
 class FakeParam implements AudioParamLike {
   value = 0;
   targets: number[] = [];
-  setTargetAtTime(target: number): void {
+  calls: { target: number; time: number; constant: number }[] = [];
+  valueSets: number[] = [];
+  setTargetAtTime(target: number, time = 0, constant = 0): void {
     this.targets.push(target);
+    this.calls.push({ target, time, constant });
   }
-  setValueAtTime(): void {}
+  setValueAtTime(value = 0): void {
+    this.valueSets.push(value);
+  }
   linearRampToValueAtTime(): void {}
   exponentialRampToValueAtTime(): void {}
 }
@@ -25,7 +31,11 @@ class FakeNode {
   readonly frequency = new FakeParam();
   type = '';
   buffer: { getChannelData(channel: number): Float32Array } | null = null;
-  connect(): void {}
+  pan = new FakeParam();
+  connections: unknown[] = [];
+  connect(destination?: unknown): void {
+    this.connections.push(destination);
+  }
   start(): void {}
   stop(): void {}
 }
@@ -38,6 +48,7 @@ class FakeContext implements AudioContextLike {
   gains: FakeNode[] = [];
   oscillators: FakeNode[] = [];
   sources: FakeNode[] = [];
+  panners: FakeNode[] = [];
   resumed = 0;
   suspended = 0;
   closed = 0;
@@ -53,6 +64,11 @@ class FakeContext implements AudioContextLike {
   createGain(): GainNodeLike {
     const node = new FakeNode();
     this.gains.push(node);
+    return node;
+  }
+  createStereoPanner(): FakeNode {
+    const node = new FakeNode();
+    this.panners.push(node);
     return node;
   }
   createOscillator(): OscillatorNodeLike {
@@ -242,5 +258,82 @@ describe('createSoundPlayer', () => {
     player.dispose();
     expect(ctx.closed).toBe(1);
     expect(player.unlocked).toBe(false);
+  });
+});
+
+describe('createSoundPlayer place', () => {
+  it('place before unlock creates nothing and does not throw', () => {
+    const { ctx, player } = setup();
+    expect(() => player.place({ pan: 0.5, gain: 0.5 })).not.toThrow();
+    expect(ctx.gains.length + ctx.panners.length).toBe(0);
+  });
+
+  it('unlock builds one panner and one spatial gain wired spatial, panner, master, destination', () => {
+    const { ctx, player } = setup();
+    player.unlock();
+    expect(ctx.panners).toHaveLength(1);
+    expect(ctx.gains).toHaveLength(3);
+    const master = gainAt(ctx, 0);
+    const spatial = gainAt(ctx, 2);
+    const panner = ctx.panners[0] as FakeNode;
+    expect(spatial.connections).toEqual([panner]);
+    expect(panner.connections).toEqual([master]);
+    expect(master.connections).toEqual([ctx.destination]);
+  });
+
+  it('place after unlock glides the pan and the spatial gain', () => {
+    const { ctx, player } = setup();
+    player.unlock();
+    ctx.currentTime = 1.5;
+    player.place({ pan: -0.5, gain: 0.4 });
+    const panner = ctx.panners[0] as FakeNode;
+    expect(panner.pan.calls.at(-1)).toEqual({ target: -0.5, time: 1.5, constant: SPATIAL_GLIDE_SECONDS });
+    expect(gainAt(ctx, 2).gain.calls.at(-1)).toEqual({ target: 0.4, time: 1.5, constant: SPATIAL_GLIDE_SECONDS });
+  });
+
+  it('routes a chuff, the squeal and a whistle into the spatial gain, not the master', () => {
+    const { ctx, player } = setup();
+    player.unlock();
+    const spatial = gainAt(ctx, 2);
+    const master = gainAt(ctx, 0);
+    expect(gainAt(ctx, 1).connections).toEqual([spatial]);
+    const before = ctx.gains.length;
+    player.play({ ...CUES, chuffs: 1, clanks: 1 });
+    player.whistle();
+    const oneShots = ctx.gains.slice(before);
+    const targets = oneShots.flatMap((node) => node.connections);
+    expect(targets).toContain(spatial);
+    expect(targets).not.toContain(master);
+  });
+
+  it('mute still sets the master to 0 with a placement applied, leaving the spatial gain alone', () => {
+    const { ctx, player } = setup();
+    player.unlock();
+    player.place({ pan: 1, gain: 0.7 });
+    const spatial = gainAt(ctx, 2);
+    const callsBefore = spatial.gain.calls.length;
+    player.setMuted(true);
+    expect(gainAt(ctx, 0).gain.targets.at(-1)).toBe(0);
+    expect(spatial.gain.calls).toHaveLength(callsBefore);
+  });
+
+  it('without createStereoPanner only the gain is placed and sounds still play', () => {
+    const { ctx, player } = setup();
+    Object.defineProperty(ctx, 'createStereoPanner', { value: undefined });
+    player.unlock();
+    expect(ctx.panners).toHaveLength(0);
+    expect(gainAt(ctx, 2).connections).toEqual([gainAt(ctx, 0)]);
+    player.place({ pan: 0.3, gain: 0.5 });
+    expect(gainAt(ctx, 2).gain.calls.at(-1)?.target).toBe(0.5);
+    player.play({ ...CUES, chuffs: 1 });
+    expect(ctx.sources).toHaveLength(1);
+  });
+
+  it('applies a placement stored before unlock at unlock', () => {
+    const { ctx, player } = setup();
+    player.place({ pan: -0.8, gain: 0.3 });
+    player.unlock();
+    expect(gainAt(ctx, 2).gain.valueSets.at(-1)).toBe(0.3);
+    expect((ctx.panners[0] as FakeNode).pan.valueSets.at(-1)).toBe(-0.8);
   });
 });

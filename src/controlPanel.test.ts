@@ -58,7 +58,7 @@ function pressFor(token: string): KeyLike {
 
 describe('the page contract', () => {
   const ids = [
-    'scene', 'message', 'throttle', 'view', 'timetable', 'throttle-readout', 'reset-view', 'time-of-day', 'follow-train', 'mute',
+    'scene', 'message', 'throttle', 'view', 'timetable', 'throttle-readout', 'stop-readout', 'reset-view', 'time-of-day', 'follow-train', 'mute',
     'train', 'wagons', 'wagons-readout', 'run-day', 'timetable-next', 'timetable-waiting', 'timetable-carried', 'timetable-punctuality',
   ];
   it.each(ids)('has #%s exactly once', (id) => {
@@ -71,6 +71,13 @@ describe('the page contract', () => {
     expect(values('data-sound')).toEqual(['whistle']);
     expect(values('data-train').sort()).toEqual(['freight', 'passenger']);
     expect(values('data-wagons').sort()).toEqual(['add-wagon', 'remove-wagon']);
+  });
+
+  it('puts the stop line in the driving panel, hidden until a stop is scored, and keeps the phase tint off it', () => {
+    expect(inside('stop-readout', 'driving')).toBe(true);
+    expect(html).toMatch(/<output\b[^>]*\sid="stop-readout"[^>]*\shidden[\s>]/);
+    expect(css).toMatch(/#stop-readout\[hidden\]\s*\{\s*display: none/);
+    for (const m of css.matchAll(/([^{}]*data-phase="[a-z]+"[^{}]*)\{/g)) expect(m[1]).not.toContain('.readout');
   });
 
   it('nests what the focus rules need and keeps the timetable out of the view panel', () => {
