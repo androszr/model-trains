@@ -10,6 +10,7 @@ import { buildRoad } from './road';
 import { buildScenery } from './scenery';
 import { buildStations } from './station';
 import { buildTrack } from './track';
+import { buildTurnouts } from './turnout';
 
 /**
  * The whole map: board, road, track, hill, scenery, stations and — when the layout has a
@@ -21,7 +22,7 @@ export function buildWorld(layout: Layout): Group {
   const world = new Group();
   world.name = 'world';
   world.position.set(-width / 2, 0, -depth / 2);
-  world.add(buildBoard(layout), buildRoad(layout), buildTrack(layout), buildHill(layout), buildScenery(layout), buildStations(layout), buildCrossings(layout));
+  world.add(buildBoard(layout), buildRoad(layout), buildTrack(layout), buildTurnouts(layout), buildHill(layout), buildScenery(layout), buildStations(layout), buildCrossings(layout));
   const path = buildLoopPath(layout);
   if (path) world.add(placeLocomotive(buildLocomotive(), path.poseAt(0)));
   return world;

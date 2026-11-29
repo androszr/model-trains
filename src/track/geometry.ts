@@ -5,6 +5,7 @@
  */
 import { CELL_SIZE, CURVE_RADIUS, CURVE_SEGMENTS, ROAD_WIDTH, SIDEWALK_WIDTH, SLEEPER_SPACING, TRACK_GAUGE, TREE_SCATTER } from './constants';
 import { divergingPort, headingStep, isTurnout, portsOf, rotateHeading, teeStem } from './pieces';
+import type { TurnoutRoute } from './turnouts';
 import type { Heading, Layout, PieceKind, Point2, PortalPlacement, SleeperPlacement, TrackPiece } from './types';
 
 type PieceShape = Pick<TrackPiece, 'kind' | 'col' | 'row' | 'rotation'>;
@@ -102,6 +103,38 @@ export function pointAlong(shape: PieceShape, t: number): { point: Point2; tange
     point: { x: arc.centre.x + CURVE_RADIUS * Math.cos(angle), z: arc.centre.z + CURVE_RADIUS * Math.sin(angle) },
     tangent: { x: -Math.sin(angle) * turn, z: Math.cos(angle) * turn },
   };
+}
+
+/**
+ * The point at fraction `t` of the way along one route of a piece, and the
+ * unit tangent in the direction of travel. A straight or curve (`route`
+ * `null`) runs from its first port to its second, or the other way when
+ * `reversed`. A turnout's `'through'` or `'diverging'` route runs from its toe
+ * to that leg's far port, or from the far port to the toe when `reversed`.
+ */
+export function pointAlongRoute(
+  piece: PieceShape,
+  route: TurnoutRoute | null,
+  reversed: boolean,
+  t: number,
+): { point: Point2; tangent: Point2 } {
+  let shape: PieceShape = piece;
+  let flip = reversed;
+  if (route !== null && isTurnout(piece.kind)) {
+    shape = legsOf(piece)[route === 'diverging' ? 1 : 0] as PieceShape;
+    const [toe] = portsOf(piece);
+    const nativeFromToe = portsOf(shape)[0] === toe;
+    flip = nativeFromToe === reversed;
+  }
+  const along = pointAlong(shape, flip ? 1 - t : t);
+  const tangent = flip ? { x: -along.tangent.x, z: -along.tangent.z } : along.tangent;
+  return { point: along.point, tangent };
+}
+
+/** The length of one route of a piece (a turnout's branch is a quarter circle, its through route a straight). */
+export function routeLength(piece: PieceShape, route: TurnoutRoute | null): number {
+  if (route === null || !isTurnout(piece.kind)) return pieceLength(piece);
+  return pieceLength(legsOf(piece)[route === 'diverging' ? 1 : 0] as PieceShape);
 }
 
 /**

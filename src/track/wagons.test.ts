@@ -9,6 +9,7 @@ import {
   WAGON_COUNT,
   WAGON_LENGTH,
   WAGON_PITCH,
+  trainSpan,
   wagonPoses,
   wrapDistance,
 } from './wagons';
@@ -295,5 +296,46 @@ describe('consistKinds', () => {
 
   it('always ends in the brake van from two wagons up', () => {
     for (let n = 2; n <= 8; n += 1) expect(consistKinds(n).at(-1)).toBe('brake');
+  });
+});
+
+describe('trainSpan', () => {
+  it('measures the engine, the couplings and the wagons', () => {
+    const span = trainSpan(10, 1, 3);
+    expect(span.front).toBeCloseTo(10.5, 12);
+    expect(span.front - span.rear).toBeCloseTo(1 + 3 * (COUPLING_GAP + WAGON_LENGTH), 12);
+  });
+
+  it('grows by the stretched couplings', () => {
+    const plain = trainSpan(10, 1, 3);
+    const stretched = trainSpan(10, 1, 3, [0.05, 0, 0.1]);
+    expect(plain.rear - stretched.rear).toBeCloseTo(0.15, 12);
+    expect(stretched.front).toBe(plain.front);
+  });
+
+  it('puts the last wagon rear buffer where wagonPoses does', () => {
+    const line: PathSampler = { length: 1000, poseAt: (d) => ({ point: { x: d, z: 0 }, tangent: { x: 1, z: 0 } }) };
+    const gaps = [0.02, 0.04, 0];
+    const poses = wagonPoses(line, 10 - 0.5, 3, gaps);
+    const last = poses[2] as (typeof poses)[number];
+    expect(trainSpan(10, 1, 3, gaps).rear).toBeCloseTo(last.rearBogie.x - (WAGON_LENGTH - BOGIE_SPAN) / 2, 12);
+  });
+
+  it('reads coach sizes', () => {
+    expect(trainSpan(0, 1, 2, [], [COACH_SIZE, COACH_SIZE]).rear).toBeCloseTo(-0.5 - 2 * (COUPLING_GAP + COACH_SIZE.length), 12);
+  });
+
+  it('hands a route that does not wrap its distances as they are', () => {
+    const seen: number[] = [];
+    const route: PathSampler = {
+      length: 5,
+      wraps: false,
+      poseAt: (d) => {
+        seen.push(d);
+        return { point: { x: d, z: 0 }, tangent: { x: 1, z: 0 } };
+      },
+    };
+    wagonPoses(route, -1, 1);
+    expect(Math.min(...seen)).toBeLessThan(0);
   });
 });

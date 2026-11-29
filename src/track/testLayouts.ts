@@ -120,3 +120,26 @@ export function passingLoop(col = 0, row = 0, straights = 2): TrackPiece[] {
     { id: 'pl-p-se', kind: 'curve', col: east - 1, row: row + straights + 2, rotation: 0 },
   ];
 }
+
+/**
+ * `oval(0, 0, 3)` with a turnout in place of its first bottom straight: a
+ * `turnout-right` `j-t` at (1, 1), toe west, through east, whose branch goes
+ * south into a two-piece siding `j-s-1`, `j-s-2` that ends at a dead end on
+ * the board's edge. Travel on the oval is anticlockwise, so the bottom run
+ * reaches `j-t` at its toe from `o-sw`. Fits a 5 × 4 board.
+ */
+export function junction(): TrackPiece[] {
+  const base = oval(0, 0, 3).filter((piece) => piece.id !== 'o-bottom-1');
+  return [
+    ...base,
+    { id: 'j-t', kind: 'turnout-right', col: 1, row: 1, rotation: 0 },
+    { id: 'j-s-1', kind: 'straight', col: 1, row: 2, rotation: 1 },
+    { id: 'j-s-2', kind: 'straight', col: 1, row: 3, rotation: 1 },
+  ];
+}
+
+/** `value`, or a thrown error when a test finds nothing there; the lint rules forbid `!`. */
+export function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) throw new Error('expected a value');
+  return value;
+}

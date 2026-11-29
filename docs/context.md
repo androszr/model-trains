@@ -103,6 +103,13 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   the main line, which would send a train back the way it came),
   `stray-piece`; the one-main-loop rule applies only to such layouts
   (a turnout-free layout of two loops is still accepted).
+  `turnouts.ts` (plan `plans/2026-11-15-switch-turnouts.md`): `TurnoutSettings` (in memory, never saved, every turnout starts `'through'`),
+  `toggleTurnout`, and the routing rule `exitFor(piece, entry, settings)` (from its toe a turnout leaves by its setting; from its through or
+  branch port it always leaves by the toe); `route.ts`: `createRoute` makes the `TrainRoute`, a window of segments worked out as the train goes
+  (`advance`, `poseAt`, `pieceAt`, `occupiedPieceIds`; never wraps, stops the leading end at a dead end; what the train covers is committed,
+  the margin beyond it is derived again from the settings every frame) and `loopDistanceAt` maps the engine back onto the main loop for the
+  crossings and the station, and `trainOnLoop` says whether the whole train stands on the main loop; `motion.ts` has `advanceAlong` (the unwrapped step), `wagons.ts` has `trainSpan` (rear and front of the whole
+  train) and a `PathSampler` may say `wraps: false`; `geometry.ts` has `pointAlongRoute`/`routeLength` (one route of a turnout).
   `crossings.ts` (plan `plans/2026-11-15-working-level-crossing.md`) finds the
   level crossings (a straight road over a straight track at right angles;
   `levelCrossings`, `crossingSpan`), decides when the barriers should be down
@@ -148,6 +155,8 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   and the unlit tunnel lining; `crossing.ts` draws the level crossing (deck, two barriers with
   lamps; `placeCrossing` moves the arms and lamps each frame); `cars.ts` draws three low-poly cars
   (`buildCars`, `placeCars`, `carHeightAt`: they ride up onto the crossing's deck);
+  `turnout.ts` (`buildTurnouts`: a `turnouts` child of the world holding one `turnout:<id>` group per turnout, a `pad` over its cell and a `blade`
+  at its toe, `setTurnoutIndicator`), `pick.ts` (`pickTurnout`: the only raycast, over that group alone) and `viewport.ts`'s `pointerToNdc`;
   `viewport.ts` also holds the camera's
   `polarLimit`, `closeLimits` and `liftOffset`, which keep it above the hill;
   `daylight.ts` (plans `plans/2026-11-15-time-of-day-dusk.md` and
@@ -199,7 +208,8 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `trackpad.ts` (touchpad and touch-screen gestures, pure: `classifyWheel` tells a mouse wheel, a touchpad scroll and a pinch apart; `touchpadStep`/`gestureStep` turn a two-finger scroll, Shift/Option-scroll and a Safari pinch-twist into a camera-key step, and `twoFingerStep` does the same for two fingers on a touch screen (pinch, twist, slide, as on a phone; the orbit controls keep only one finger); `app.ts` adds them to the held keys' step each frame).
   `station.ts` also stands a stop board at each of the station's two marks, read from `src/drive/stopScore.ts`'s `stopMark` (the one home of the mark) and placed by `besidePath` in `src/track/path.ts`.
   `follow.ts` (follow-the-train target maths and the F key; imports `isTypingTarget` from `src/drive/keys.ts`, pure, as `cameraKeys.ts` does; with `station.ts`'s `stopMark` import these are the only render → drive imports).
-- `src/drive/` — pure driving logic (`throttle.ts` state + `stepThrottle(dt)`,
+- `src/drive/` — pure driving logic (`tap.ts`: `classifyTap` tells a tap from a drag or a pinch, pointer type never read, and `tapListener.ts`
+  is its DOM adapter on the canvas, which never calls `preventDefault`; `throttle.ts` state + `stepThrottle(dt)`,
   `keys.ts` key → action, `controls.ts` the throttle's DOM adapter, `timetablePanel.ts` the timetable's); imports nothing
   from `src/render/` or `three`; `src/app.ts` joins `throttle.speed` to the
   locomotive once per frame (plan `plans/2026-11-15-locomotive-throttle.md`).
@@ -215,7 +225,8 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `changeWagons`, `describeWagons`); `controls.ts` also holds
   `attachWagonControls`. `TrainLoad.wagonCount` is the length chosen on screen.
   Per frame, `startApp` runs: `Timer` `dt` → `stepThrottle` →
-  `advanceDistance(distance, throttle.speed, dt, …)` → `signedStep` → wheel
+  `route.advance(distance, advanceAlong(…) − distance, settings, …)` (the route, not the loop path, places the engine and the wagons; the
+  step is what really moved; a loop distance is kept for the crossings and the station) → wheel
   angles and `stepSlack(slack, step, dt)` → `stepSoundCues` → `player.play` → step and place the crossings, place engine, `stepSmoke` → `placeSmoke`, place wagons, spin
   their wheels (only the chosen consist, wagons or coaches, is placed and spun) → step and place the cars (they read this frame's crossing state) → paint the readout → `controls.update()` → `player.place(soundPlacement(…))` after the camera lift → render. The orbit controls'
   own keyboard handling is never enabled; the camera keys are `cameraKeys.ts`,
@@ -308,8 +319,17 @@ four gates on every push and pull request.
 - Turnouts are a kind pair (`turnout-left`, `turnout-right`), each one cell:
   a straight through route with a quarter-curve branch. `portsOf` is the
   through route, so path, station and tunnel code needed no change.
-- Turnouts are fixed: the train keeps to the main route. `version` stays 1;
-  an older build shows an `unknown-kind` issue rather than drawing.
+- `version` stays 1; an older build shows an `unknown-kind` issue rather
+  than drawing a turnout.
+
+**Decisions** (2026-11-15, plan `2026-11-15-switch-turnouts`):
+
+- A tap or click on a turnout's pad flips it (the pad is the only pick target); one occupied by the engine or a wagon refuses, silently.
+  Settings are closure state in `startApp`, not in `Layout`, and are not saved. A train from a split leg always passes through to the
+  toe; only a facing move (or the rear leading, in reverse) obeys the setting. On a branch the crossings and the station keep reading a
+  loop distance that is held where it was plus the step, and snaps back to the real one once the engine is on the main loop again. The stop score and the
+  timetable's boarding count only while `trainOnLoop` holds, so a train standing on a branch is never graded or boarded.
+  Follow-ups: a layout picker, a remembered setting per layout.
 
 **Decisions** (2026-11-15, plan `2026-11-15-braking-gradient-and-weight`):
 
@@ -435,7 +455,7 @@ frame. Green proves nothing about these surfaces:
 
 - **Real WebGL rendering.** No test creates a renderer or draws a frame.
 - **Shadows and colours as they actually look** on a real screen.
-- **Pointer and touch input** on the orbit controls — drag, wheel, pinch.
+- **Pointer and touch input** on the orbit controls — drag, wheel, pinch — and a real click or tap on a turnout's pad (the classifier and the ray are tested, the live pointer stream is not).
 - **Frame rate on a real phone.**
 - **The pixel textures and the room as they look**, and the camera gliding and sliding along the ceiling under real input.
 - **The built bundle running from a real static host.**

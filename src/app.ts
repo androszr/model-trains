@@ -2,6 +2,7 @@ import { Color, Group, PCFShadowMap, PerspectiveCamera, Scene, Timer, Vector3, W
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { canChangeWagons, changeWagons } from './drive/consist';
 import { attachThrottleControls, attachTrainControls, attachWagonControls } from './drive/controls';
+import { attachTap } from './drive/tapListener';
 import {
   anyCameraKeyHeld,
   applyCameraKeyStep,
@@ -83,8 +84,10 @@ import { animatePerson, PERSON_NAME } from './render/person';
 import { buildRoom } from './render/room';
 import { CAMERA_MARGIN, clampInsideRoom, clampViewTarget, deskView, refitOffset, roomBox, roomReach } from './render/roomCamera';
 import { ROAD_TOP } from './render/road';
+import { pickTurnout } from './render/pick';
 import { RAIL_TOP } from './render/track';
-import { clampCameraPose, closeLimits, closestZoom, computeViewport, farPlane, fitDistance, liftOffset, MAX_POLAR_ANGLE, panLimit, polarLimit } from './render/viewport';
+import { findTurnout, setTurnoutIndicator } from './render/turnout';
+import { clampCameraPose, closeLimits, closestZoom, computeViewport, farPlane, fitDistance, liftOffset, MAX_POLAR_ANGLE, panLimit, pointerToNdc, polarLimit } from './render/viewport';
 import { buildCoaches } from './render/coaches';
 import { buildWagons, placeWagons, setConsistLength, WAGON_WHEEL_RADIUS } from './render/wagons';
 import { spinWheels } from './render/wheels';
@@ -93,8 +96,10 @@ import { barriersWanted, createCrossingState, crossingSpan, levelCrossings, step
 import { boardSize } from './track/geometry';
 import { stationSpan, stationsOf, trainAtPlatform } from './track/stations';
 import { hillClearance } from './track/hill';
-import { advanceDistance, signedStep } from './track/motion';
+import { advanceAlong } from './track/motion';
 import { buildLoopPath } from './track/path';
+import { createRoute, loopDistanceAt, trainOnLoop } from './track/route';
+import { defaultSettings, settingOf, toggleTurnout } from './track/turnouts';
 import { carPoses, type CarsState, createCars, crossingStops, stepCars, stopLines } from './track/cars';
 import { buildRoadPath } from './track/roadPath';
 import { createSlack, SLACK_MAX, stepSlack, wagonSteps } from './track/slack';
@@ -108,6 +113,7 @@ import {
   MAX_WAGON_COUNT,
   WAGON_COUNT,
   WAGON_LENGTH,
+  trainSpan,
   type VehicleSize,
   wagonPoses,
 } from './track/wagons';
@@ -684,16 +690,44 @@ export function startApp(
   // wheel angle) and steps the coupling slack, puffs smoke from the chimney
   // on the wheel's beats (`stepSmoke`, then `placeSmoke`), then places
   // the wagons on the stretched gaps. The browser suspends the animation loop
-  // while the tab is hidden; on the way back `stepThrottle`, `advanceDistance`
+  // while the tab is hidden; on the way back `stepThrottle`, `advanceAlong`
   // and `stepSlack` each cap the long gap, so the engine neither lurches to a
   // new speed nor jumps round the loop.
   const timer = new Timer();
+  // Turnout settings live here only: nothing is saved, every visit opens straight ahead.
+  let settings = defaultSettings(layout);
+  const route = path ? createRoute(layout, settings) : null;
   let distance = 0;
+  let loopDistance = 0;
   let locoWheelAngle = 0;
   // One angle per wagon: while a coupling stretches, the wagons behind it roll
   // less than the engine, and their wheels turn only by what they rolled.
   let wagonWheelAngles = new Array<number>(wagonCount).fill(0);
   let slack = createSlack(wagonCount);
+  const trainSpanNow = (): { rear: number; front: number } =>
+    trainSpan(distance, LOCOMOTIVE_LENGTH, wagonCount, slack.extraGaps, sizesFor(trainKind));
+  if (route) {
+    // The window starts at the engine's first piece; this extends it behind so the wagons have track to stand on.
+    const first = trainSpanNow();
+    distance = route.advance(0, 0, settings, distance - first.rear, first.front - distance).distance;
+  }
+  // A tap or click on a turnout's pad flips it, unless the engine or a wagon is on it. The listeners sit beside
+  // the orbit controls and never stop their events, so a drag or a pinch still moves the view.
+  const detachTap = route
+    ? attachTap(canvas, (clientX, clientY) => {
+        const id = pickTurnout(camera, pointerToNdc(clientX, clientY, canvas.getBoundingClientRect()), world);
+        if (id === null) return;
+        const train = trainSpanNow();
+        if (route.occupiedPieceIds(train.rear, train.front).includes(id)) return;
+        const next = toggleTurnout(settings, id);
+        if (next === settings) return;
+        settings = next;
+        const piece = layout.pieces.find((candidate) => candidate.id === id);
+        const marker = world.getObjectByName('turnouts');
+        const group = marker ? findTurnout(marker, id) : null;
+        if (piece && group) setTurnoutIndicator(group, piece, settingOf(settings, id));
+      })
+    : () => {};
   let smokeState = createSmoke();
   let smokeBrightness = 1;
   // The view is written once it has held still for a moment, and when the page is hidden.
@@ -739,12 +773,23 @@ export function startApp(
     const wasMoving = throttle.speed;
     const headed = throttle.direction;
     throttle = stepThrottle(throttle, dt, config);
-    if (path && locomotive) {
-      const previous = distance;
-      distance = advanceDistance(distance, throttle.speed, dt, path.length);
-      if (cameToRest(wasMoving, throttle.speed)) {
-        // Judged against the way the train was going, even if a reverse flips it this frame.
-        const leading = leadingEdge(distance, headed, LOCOMOTIVE_LENGTH, wagonCount, lengthFor(trainKind), COUPLING_GAP, slack.extraGaps);
+    if (path && route && locomotive) {
+      const reach = trainSpanNow();
+      // The route never wraps; it works out the way ahead (and behind) from the turnouts' settings,
+      // and the step is what the engine really moved (less than asked at the end of the rails).
+      const ran = route.advance(distance, advanceAlong(distance, throttle.speed, dt) - distance, settings, distance - reach.rear, reach.front - distance);
+      distance = ran.distance;
+      const step = ran.moved;
+      // Crossings and the station read the main loop: where the engine is on it, or the step added on while it is on a branch.
+      loopDistance = loopDistanceAt(route, path, distance) ?? (((loopDistance + step) % path.length) + path.length) % path.length;
+      // The stop score and the timetable count a train only while all of it stands on the main loop, where
+      // the platforms are; on a branch `loopDistance` is an estimate and would grade a platform it is not beside.
+      const reachNow = trainSpanNow();
+      const wholeOnLoop = trainOnLoop(route, path, reachNow.rear, reachNow.front);
+      if (wholeOnLoop && cameToRest(wasMoving, throttle.speed)) {
+        // Judged on the main loop, where the platforms are, against the way the train was going,
+        // even if a reverse flips it this frame.
+        const leading = leadingEdge(loopDistance, headed, LOCOMOTIVE_LENGTH, wagonCount, lengthFor(trainKind), COUPLING_GAP, slack.extraGaps);
         const result = scoreStop(leading, headed, platforms, path.length);
         if (result) {
           bestStop = Math.max(bestStop, result.points);
@@ -757,11 +802,9 @@ export function startApp(
           }
         }
       }
-      // The distance wraps once a lap; the signed step is what was really moved.
-      const step = signedStep(previous, distance, path.length);
       const angleBefore = locoWheelAngle;
       locoWheelAngle = advanceWheelAngle(locoWheelAngle, step, LOCOMOTIVE_WHEEL_RADIUS);
-      // Uncapped on purpose: `stepSlack` caps it as `advanceDistance` does.
+      // Uncapped on purpose: `stepSlack` caps it as `advanceAlong` does.
       const nextSlack = stepSlack(slack, step, dt);
       const rolled = wagonSteps(step, slack.extraGaps, nextSlack.extraGaps);
       wagonWheelAngles = rolled.map((moved, k) => advanceWheelAngle(wagonWheelAngles[k] ?? 0, moved, WAGON_WHEEL_RADIUS));
@@ -782,13 +825,13 @@ export function startApp(
       slack = nextSlack;
       // Barriers follow the train's whole length and its direction of travel (not the signed
       // step, which is 0 while stopped: a train standing on the crossing keeps the arms down).
-      const extent = trainExtent(distance, LOCOMOTIVE_LENGTH, wagonCount, lengthFor(trainKind), COUPLING_GAP, slack.extraGaps);
+      const extent = trainExtent(loopDistance, LOCOMOTIVE_LENGTH, wagonCount, lengthFor(trainKind), COUPLING_GAP, slack.extraGaps);
       const heading = throttle.direction === 'forward' ? 1 : -1;
       for (const crossing of crossings) {
         crossing.state = stepCrossing(crossing.state, barriersWanted(crossing.span, extent, heading, path.length), dt);
         placeCrossing(crossing.group, crossing.state);
       }
-      const pose = path.poseAt(distance);
+      const pose = route.poseAt(distance);
       placeLocomotive(locomotive, pose);
       spinWheels(locomotive, locoWheelAngle);
       placeRods(locomotive, locoWheelAngle);
@@ -803,10 +846,10 @@ export function startApp(
       });
       placeSmoke(smoke, smokeState, smokeBrightness);
       // The engine is placed by its centre; the first coupling hangs off its
-      // rear buffer. `wagonPoses` wraps the distance round the loop itself.
+      // rear buffer. The route does not wrap, so `wagonPoses` hands it the distance as it is.
       const locoRearDistance = distance - LOCOMOTIVE_LENGTH / 2;
       const consist = consistFor(trainKind);
-      placeWagons(consist, wagonPoses(path, locoRearDistance, wagonCount, slack.extraGaps, sizesFor(trainKind)), RAIL_TOP);
+      placeWagons(consist, wagonPoses(route, locoRearDistance, wagonCount, slack.extraGaps, sizesFor(trainKind)), RAIL_TOP);
       consist.children.forEach((wagon, k) => spinWheels(wagon, wagonWheelAngles[k] ?? 0));
       setTrainLamps(locomotive, consist, throttle.direction);
       // `extent` is both ends of the train, from the same gap sum the wagons are placed by.
@@ -814,7 +857,7 @@ export function startApp(
         timetable,
         dt,
         {
-          atPlatform: !!span && trainAtPlatform(span, extent.front, extent.rear, path.length),
+          atPlatform: wholeOnLoop && !!span && trainAtPlatform(span, extent.front, extent.rear, path.length),
           stopped: throttle.speed === 0,
           passengerTrain: trainKind === 'passenger',
           coachCount: wagonCount,
@@ -985,6 +1028,7 @@ export function startApp(
     canvas.removeEventListener('pointermove', onTouchMove);
     canvas.removeEventListener('pointerup', onTouchUp);
     canvas.removeEventListener('pointercancel', onTouchUp);
+    detachTap();
     controls.removeEventListener('start', cancelGlide);
     controls.removeEventListener('start', noteGestureStart);
     controls.removeEventListener('end', noteGestureEnd);

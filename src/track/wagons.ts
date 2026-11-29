@@ -10,6 +10,8 @@ import type { Point2 } from './types';
  */
 export interface PathSampler {
   readonly length: number;
+  /** `false` for a route that does not wrap: `wagonPoses` then hands `poseAt` the distance as it is. */
+  readonly wraps?: boolean;
   poseAt(distance: number): { point: Point2; tangent: Point2 };
 }
 
@@ -102,8 +104,8 @@ export function wagonPoses(
     const overhang = (size.length - size.bogieSpan) / 2;
     const frontAt = front - overhang;
     const rearAt = frontAt - size.bogieSpan;
-    const frontBogie = path.poseAt(wrapDistance(frontAt, path.length)).point;
-    const rearBogie = path.poseAt(wrapDistance(rearAt, path.length)).point;
+    const frontBogie = path.poseAt(path.wraps === false ? frontAt : wrapDistance(frontAt, path.length)).point;
+    const rearBogie = path.poseAt(path.wraps === false ? rearAt : wrapDistance(rearAt, path.length)).point;
     poses.push({
       position: { x: (frontBogie.x + rearBogie.x) / 2, z: (frontBogie.z + rearBogie.z) / 2 },
       yaw: Math.atan2(-(frontBogie.z - rearBogie.z), frontBogie.x - rearBogie.x),
@@ -113,4 +115,24 @@ export function wagonPoses(
     front -= size.length;
   }
   return poses;
+}
+
+/**
+ * The two ends of the whole train along its path: `front` is the engine's
+ * nose, `rear` the last wagon's rear buffer. The engine is placed by its
+ * centre at `locoDistance`, and the couplings and lengths are the ones
+ * `wagonPoses` sums, so the span and the placement cannot disagree.
+ */
+export function trainSpan(
+  locoDistance: number,
+  locoLength: number,
+  count = WAGON_COUNT,
+  extraGaps: readonly number[] = [],
+  sizes: readonly VehicleSize[] = [],
+): { rear: number; front: number } {
+  let rear = locoDistance - locoLength / 2;
+  for (let k = 0; k < count; k += 1) {
+    rear -= COUPLING_GAP + (extraGaps[k] ?? 0) + (sizes[k] ?? WAGON_SIZE).length;
+  }
+  return { rear, front: locoDistance + locoLength / 2 };
 }

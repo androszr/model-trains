@@ -104,7 +104,8 @@ export const reservedZones: Readonly<Record<'station' | 'tunnel' | 'crossing' | 
  * loop. Its pieces were trimmed where the loop now leaves for the two lobes
  * the `extension` block adds, in board coordinates. The east run's two end
  * straights are turnouts, and a six-piece siding runs one column inside it;
- * the turnouts are fixed, so the train keeps to the main loop.
+ * the player switches them by tapping a turnout, and a train from the
+ * single end goes the way it is set (straight ahead until switched).
  */
 const originalLayout: Layout = {
   version: LAYOUT_VERSION,

@@ -5,6 +5,7 @@ import { hillClearance, hillHeightAt } from '../track/hill';
 import type { Hill } from '../track/types';
 import {
   clampCameraPose,
+  pointerToNdc,
   closeLimits,
   closestZoom,
   computeViewport,
@@ -374,5 +375,26 @@ describe('clampCameraPose', () => {
     const copy = structuredClone(pose);
     clampCameraPose(pose, limits);
     expect(pose).toEqual(copy);
+  });
+});
+
+describe('pointerToNdc', () => {
+  const rect = { left: 100, top: 50, width: 400, height: 200 };
+
+  it('maps the four corners to the corners of the unit square, y upwards', () => {
+    expect(pointerToNdc(100, 50, rect)).toEqual({ x: -1, y: 1 });
+    expect(pointerToNdc(500, 50, rect)).toEqual({ x: 1, y: 1 });
+    expect(pointerToNdc(100, 250, rect)).toEqual({ x: -1, y: -1 });
+    expect(pointerToNdc(500, 250, rect)).toEqual({ x: 1, y: -1 });
+  });
+
+  it('maps the centre to the origin', () => {
+    const centre = pointerToNdc(300, 150, rect);
+    expect(centre.x).toBeCloseTo(0, 12);
+    expect(centre.y).toBeCloseTo(0, 12);
+  });
+
+  it('gives the centre for a canvas with no size', () => {
+    expect(pointerToNdc(10, 10, { left: 0, top: 0, width: 0, height: 0 })).toEqual({ x: 0, y: 0 });
   });
 });
