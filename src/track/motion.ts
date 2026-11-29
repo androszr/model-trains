@@ -45,3 +45,14 @@ export function signedStep(previous: number, current: number, loopLength: number
   if (d > loopLength / 2) d -= loopLength;
   return d;
 }
+
+/**
+ * `distance + speed · elapsed` along a route that does not wrap: the same
+ * capped step as `advanceDistance` without the lap. A non-finite elapsed time,
+ * speed or distance adds nothing.
+ */
+export function advanceAlong(distance: number, speed: number, elapsedSeconds: number): number {
+  const elapsed = Number.isFinite(elapsedSeconds) && elapsedSeconds > 0 ? Math.min(elapsedSeconds, MAX_STEP_SECONDS) : 0;
+  const start = Number.isFinite(distance) ? distance : 0;
+  return start + (Number.isFinite(speed) ? speed * elapsed : 0);
+}

@@ -201,3 +201,17 @@ export function clampCameraPose(
   const sized = { x: pose.offset.x * scale, y: pose.offset.y * scale, z: pose.offset.z * scale };
   return { target, offset: liftOffset(sized, limits.clearance) };
 }
+
+/**
+ * A pointer position in client pixels as normalised device coordinates over
+ * the canvas's `rect`: `x` runs −1 (left) to 1 (right), `y` runs −1 (bottom)
+ * to 1 (top). A rect with no size gives the centre.
+ */
+export function pointerToNdc(
+  clientX: number,
+  clientY: number,
+  rect: { left: number; top: number; width: number; height: number },
+): { x: number; y: number } {
+  if (!(rect.width > 0) || !(rect.height > 0)) return { x: 0, y: 0 };
+  return { x: ((clientX - rect.left) / rect.width) * 2 - 1, y: -(((clientY - rect.top) / rect.height) * 2 - 1) };
+}

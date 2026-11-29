@@ -4,7 +4,7 @@ import { sampleLayout } from '../layouts/sample';
 import { traceLoops } from '../track/connectivity';
 import { boardSize, cellCenter, sleeperPlacements } from '../track/geometry';
 import { buildLoopPath } from '../track/path';
-import { circle, makeLayout } from '../track/testLayouts';
+import { circle, junction, makeLayout, must, oval } from '../track/testLayouts';
 import type { Layout } from '../track/types';
 import { validateLayout } from '../track/validate';
 import { createLights } from './lights';
@@ -31,7 +31,7 @@ describe('buildWorld', () => {
   it('holds the board, the road, the track, the hill, the scenery, the stations, the crossings and the locomotive', () => {
     const world = built();
     expect(world.name).toBe('world');
-    expect(world.children.map((c) => c.name)).toEqual(['board', 'road', 'track', 'hill', 'scenery', 'stations', 'crossings', 'locomotive']);
+    expect(world.children.map((c) => c.name)).toEqual(['board', 'road', 'track', 'turnouts', 'hill', 'scenery', 'stations', 'crossings', 'locomotive']);
   });
 
   it('shifts the hill with the rest of the board', () => {
@@ -119,12 +119,26 @@ describe('buildWorld', () => {
     expect(loco?.children.map((c) => c.name)).toContain('boiler');
   });
 
+  it('holds one turnout group per turnout and none on a plain oval', () => {
+    const turnouts = (layout: Layout) => must(buildWorld(layout).getObjectByName('turnouts')).children.map((c) => c.name);
+    expect(turnouts(makeLayout(junction(), 5, 4))).toEqual(['turnout:j-t']);
+    expect(turnouts(makeLayout(oval(0, 0, 3), 5, 2))).toEqual([]);
+  });
+
+  it('stands the engine at the same start with turnouts on the layout', () => {
+    const layout = makeLayout(junction(), 5, 4);
+    const start = must(buildLoopPath(layout)).poseAt(0);
+    const loco = must(findLocomotive(buildWorld(layout)));
+    expect(loco.position.x).toBeCloseTo(start.point.x, 9);
+    expect(loco.position.z).toBeCloseTo(start.point.z, 9);
+  });
+
   it('builds no locomotive for a layout with no loop', () => {
     const open = makeLayout(
       [0, 1, 2].map((col) => ({ id: `s-${col}`, kind: 'straight' as const, col, row: 0, rotation: 0 as const })),
     );
     const world = buildWorld(open);
-    expect(world.children.map((c) => c.name)).toEqual(['board', 'road', 'track', 'hill', 'scenery', 'stations', 'crossings']);
+    expect(world.children.map((c) => c.name)).toEqual(['board', 'road', 'track', 'turnouts', 'hill', 'scenery', 'stations', 'crossings']);
     expect(find(world, 'hill').children).toHaveLength(0);
     expect(findLocomotive(world)).toBeNull();
   });
@@ -259,7 +273,7 @@ describe('createLights', () => {
 describe('buildWorld and the room', () => {
   it('has no room inside it: the room is a sibling in the scene', () => {
     const names = built().children.map((c) => c.name);
-    expect(names).toEqual(['board', 'road', 'track', 'hill', 'scenery', 'stations', 'crossings', 'locomotive']);
+    expect(names).toEqual(['board', 'road', 'track', 'turnouts', 'hill', 'scenery', 'stations', 'crossings', 'locomotive']);
     expect(names).not.toContain('room');
   });
 });

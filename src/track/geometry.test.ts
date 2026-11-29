@@ -7,6 +7,8 @@ import {
   offsetCenterline,
   pieceCenterline,
   pieceLength,
+  pointAlongRoute,
+  routeLength,
   platformFootprint,
   pointAlong,
   portalPlacements,
@@ -513,5 +515,47 @@ describe('road tee, surface and sidewalks', () => {
         expect(Math.max(across, alongStem)).toBeGreaterThanOrEqual(ROAD_WIDTH / 2 - EPS);
       }
     }
+  });
+});
+
+describe('pointAlongRoute', () => {
+  const turnout = { kind: 'turnout-right' as const, col: 1, row: 1, rotation: 0 as const };
+
+  it('runs a turnout\'s through route from the toe straight across', () => {
+    const start = pointAlongRoute(turnout, 'through', false, 0);
+    const end = pointAlongRoute(turnout, 'through', false, 1);
+    expect(start.point.x).toBeCloseTo(1, 9);
+    expect(end.point.x).toBeCloseTo(2, 9);
+    expect(start.tangent.x).toBeCloseTo(1, 9);
+    expect(routeLength(turnout, 'through')).toBeCloseTo(1, 9);
+  });
+
+  it('runs the diverging route from the toe to the branch port', () => {
+    const start = pointAlongRoute(turnout, 'diverging', false, 0);
+    const end = pointAlongRoute(turnout, 'diverging', false, 1);
+    expect(start.point.x).toBeCloseTo(1, 9);
+    expect(start.point.z).toBeCloseTo(1.5, 9);
+    expect(end.point.x).toBeCloseTo(1.5, 9);
+    expect(end.point.z).toBeCloseTo(2, 9);
+    expect(end.tangent.z).toBeCloseTo(1, 9);
+    expect(routeLength(turnout, 'diverging')).toBeCloseTo((Math.PI / 2) * CURVE_RADIUS, 9);
+  });
+
+  it('runs either route the other way, back to the toe, when reversed', () => {
+    for (const route of ['through', 'diverging'] as const) {
+      const forward = pointAlongRoute(turnout, route, false, 1);
+      const back = pointAlongRoute(turnout, route, true, 0);
+      expect(back.point.x).toBeCloseTo(forward.point.x, 9);
+      expect(back.point.z).toBeCloseTo(forward.point.z, 9);
+      expect(back.tangent.x).toBeCloseTo(-forward.tangent.x, 9);
+      expect(back.tangent.z).toBeCloseTo(-forward.tangent.z, 9);
+    }
+  });
+
+  it('matches pointAlong for a plain piece', () => {
+    const curve = { kind: 'curve' as const, col: 0, row: 0, rotation: 1 as const };
+    expect(pointAlongRoute(curve, null, false, 0.3)).toEqual(pointAlong(curve, 0.3));
+    const back = pointAlongRoute(curve, null, true, 0.3);
+    expect(back.point.x).toBeCloseTo(pointAlong(curve, 0.7).point.x, 9);
   });
 });

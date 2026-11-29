@@ -4,6 +4,8 @@ export const PALETTE = {
   grass: 0x5f8f3e,
   ballast: 0x8c857b,
   railSteel: 0x9aa1a8,
+  turnoutPad: 0xd8a63a,
+  turnoutBlade: 0xc2362b,
   sleeperWood: 0x5b3a24,
   asphalt: 0x4a4a4f,
   roadLine: 0xe8e2cf,

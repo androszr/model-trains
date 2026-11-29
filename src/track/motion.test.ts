@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { advanceDistance, LOCOMOTIVE_SPEED, MAX_STEP_SECONDS, signedStep } from './motion';
+import { advanceAlong, advanceDistance, LOCOMOTIVE_SPEED, MAX_STEP_SECONDS, signedStep } from './motion';
 
 describe('advanceDistance', () => {
   it('covers speed × time', () => {
@@ -78,5 +78,23 @@ describe('signedStep', () => {
     expect(signedStep(1, 2, Number.POSITIVE_INFINITY)).toBe(0);
     expect(signedStep(Number.NaN, 2, 10)).toBe(0);
     expect(signedStep(1, Number.NaN, 10)).toBe(0);
+  });
+});
+
+describe('advanceAlong', () => {
+  it('covers speed × time and never wraps', () => {
+    expect(advanceAlong(100, 1.5, 0.1)).toBeCloseTo(100.15, 12);
+    expect(advanceAlong(0, -2, 0.1)).toBeCloseTo(-0.2, 12);
+  });
+
+  it('caps a long frame at MAX_STEP_SECONDS', () => {
+    expect(advanceAlong(0, 2, 10)).toBeCloseTo(2 * MAX_STEP_SECONDS, 12);
+  });
+
+  it('ignores input that is not finite or not positive', () => {
+    expect(advanceAlong(1, 2, Number.NaN)).toBe(1);
+    expect(advanceAlong(1, 2, -1)).toBe(1);
+    expect(advanceAlong(1, Number.POSITIVE_INFINITY, 0.1)).toBe(1);
+    expect(advanceAlong(Number.NaN, 2, 0.1)).toBeCloseTo(0.2, 12);
   });
 });
