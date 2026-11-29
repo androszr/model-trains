@@ -3,10 +3,17 @@
  * punctuality state word, each only when it changed. It holds no rule — those
  * are `timetable.ts`. Mobile and desktop share it; only the stylesheet differs.
  */
+import { nextStopText } from './nextStop';
 import { clockText, DEFAULT_TIMETABLE_CONFIG, describeCountdown, punctuality, type TimetableConfig, type TimetableState } from './timetable';
 
 export interface TimetableElements {
   panel: HTMLElement | null;
+  /** The whole "Next stop" line; hidden when there is no station to name. */
+  stationRow?: HTMLElement | null;
+  /** The live region: holds the full "Next stop: <name>". */
+  station?: HTMLElement | null;
+  /** The visible name beside the "Next stop:" label; the live `station` carries the full wording. */
+  stationName?: HTMLElement | null;
   next: HTMLElement | null;
   waiting: HTMLElement | null;
   carried: HTMLElement | null;
@@ -14,7 +21,7 @@ export interface TimetableElements {
 }
 
 export interface TimetablePanel {
-  render(state: TimetableState, config?: TimetableConfig): void;
+  render(state: TimetableState, config?: TimetableConfig, stationName?: string): void;
   dispose(): void;
 }
 
@@ -28,7 +35,15 @@ export function attachTimetablePanel(elements: TimetableElements): TimetablePane
     target.textContent = text;
   };
   return {
-    render(state, config = DEFAULT_TIMETABLE_CONFIG) {
+    render(state, config = DEFAULT_TIMETABLE_CONFIG, stationName) {
+      const name = stationName ?? '';
+      write('station', elements.station ?? null, nextStopText(stationName));
+      write('stationName', elements.stationName ?? null, name);
+      if (elements.stationRow && shown.get('row') !== name) {
+        shown.set('row', name);
+        elements.stationRow.hidden = name === '';
+        elements.stationRow.title = nextStopText(stationName);
+      }
       const how = punctuality(state, config);
       write('next', elements.next, describeCountdown(state, config));
       write('waiting', elements.waiting, String(state.waiting));

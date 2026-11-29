@@ -55,6 +55,9 @@ function main(): void {
       store: browserStore(),
       timetable: {
         panel: timetablePanel,
+        stationRow: document.querySelector<HTMLElement>('#timetable-stop'),
+        stationName: document.querySelector<HTMLElement>('#timetable-stop-name'),
+        station: document.querySelector<HTMLElement>('#timetable-station'),
         next: document.querySelector<HTMLElement>('#timetable-next'),
         waiting: document.querySelector<HTMLElement>('#timetable-waiting'),
         carried: document.querySelector<HTMLElement>('#timetable-carried'),
