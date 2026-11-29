@@ -81,7 +81,8 @@ export const reservedZones: Readonly<Record<'station' | 'tunnel' | 'crossing' | 
   crossing: {
     // 's-southeast-17' runs west–east, so a north–south road crosses it at right angles.
     // 's-north-7' is the station street's second crossing, on its way north to the board edge;
-    // (7, 0) and (7, 2) stay clear so a later card has room beside the track.
+    // Like the first crossing's column, (7, 0) and (7, 2) — the road squares either side of the
+    // track, board (15, 5) and (15, 7) — are kept free of scenery.
     pieceIds: ['s-southeast-17', 's-north-7'],
     clearCells: [
       ...cells([17], range(3, 13)).filter((c) => c.row !== 8),
