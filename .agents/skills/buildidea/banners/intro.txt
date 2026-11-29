@@ -16,5 +16,5 @@ SHIP  |  Phase 0  |  default model  |  MODEL-TRAINS
   '----------------------------------------------------'
                         |||
                _________|_|_________
-  /ship - model-trains pipeline
+  /buildidea - model-trains pipeline
     plan -> preflight -> accept -> implement -> verify -> audit
