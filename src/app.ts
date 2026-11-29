@@ -102,6 +102,7 @@ import type { Layout } from './track/types';
 import {
   COACH_LENGTH,
   COACH_SIZE,
+  consistKinds,
   COUPLING_GAP,
   MAX_WAGON_COUNT,
   WAGON_COUNT,
@@ -727,7 +728,9 @@ export function startApp(
     const dt = timer.update(time).getDelta();
     // Last frame drew the camera inside the room; work from the offset the person chose.
     camera.position.copy(controls.target).add(wanted);
-    const load: TrainLoad = { wagonCount, gradient: travelGradient(slopeUnderEngine, throttle.direction) };
+    // Weight follows the same kind-order rule the drawing uses; coaches are weighed as open wagons.
+    const kinds = trainKind === 'freight' ? consistKinds(wagonCount) : undefined;
+    const load: TrainLoad = { wagonCount, kinds, gradient: travelGradient(slopeUnderEngine, throttle.direction) };
     const config = loadedConfig(DEFAULT_THROTTLE_CONFIG, load);
     const wasMoving = throttle.speed;
     const headed = throttle.direction;

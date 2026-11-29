@@ -17,6 +17,18 @@ export interface PathSampler {
 export const WAGON_COUNT = 3;
 /** The most wagons the row lets you couple. */
 export const MAX_WAGON_COUNT = 8;
+/** What a wagon carries on the shared frame. */
+export type WagonKind = 'open' | 'coal' | 'tanker' | 'brake';
+
+const CYCLE: readonly WagonKind[] = ['coal', 'tanker', 'open'];
+
+/** Which kind stands at each position of a goods train of `count`: the last is the brake van, the rest cycle coal, tanker, open; one wagon is coal. */
+export function consistKinds(count: number): WagonKind[] {
+  if (count <= 0) return [];
+  if (count === 1) return ['coal'];
+  return Array.from({ length: count }, (_, i) => (i === count - 1 ? 'brake' : (CYCLE[i % CYCLE.length] ?? 'open')));
+}
+
 /** Buffer to buffer, along the track, in board units. */
 export const WAGON_LENGTH = 0.5;
 /** Body width, a little over the gauge. */
