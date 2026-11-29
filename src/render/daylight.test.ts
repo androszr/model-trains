@@ -513,8 +513,12 @@ describe('paintDaylightButtons', () => {
   class FakeButton {
     textContent: string | null = 'stale';
     readonly attributes = new Map<string, string>();
+    label: { textContent: string | null } | null = null;
     setAttribute(name: string, value: string): void {
       this.attributes.set(name, value);
+    }
+    querySelector(selector: string): { textContent: string | null } | null {
+      return selector === '.label' ? this.label : null;
     }
   }
 
@@ -528,6 +532,19 @@ describe('paintDaylightButtons', () => {
     paintDaylightButtons(cycleTimeOfDay(cycleTimeOfDay(createDaylight())), tod, run);
     expect(tod.textContent).toBe('Night');
     expect(tod.attributes.get('aria-label')).toBe('Time of day: Night');
+  });
+
+  it('writes the word into the label child and marks data-time-of-day', () => {
+    const tod = new FakeButton();
+    tod.label = { textContent: 'stale' };
+    paintDaylightButtons(createDaylight(), tod, null);
+    expect(tod.label.textContent).toBe('Day');
+    expect(tod.textContent).toBe('stale');
+    expect(tod.attributes.get('aria-label')).toBe('Time of day: Day');
+    expect(tod.attributes.get('data-time-of-day')).toBe('day');
+    paintDaylightButtons(cycleTimeOfDay(createDaylight()), tod, null);
+    expect(tod.label.textContent).toBe('Dusk');
+    expect(tod.attributes.get('data-time-of-day')).toBe('dusk');
   });
 
   it('follows the light while the day runs and shows the run pressed', () => {

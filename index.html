@@ -4,241 +4,95 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Model trains</title>
-    <style>
-      html,
-      body {
-        margin: 0;
-        height: 100%;
-        overflow: hidden;
-      }
-      #scene {
-        display: block;
-        width: 100%;
-        height: 100%;
-        touch-action: none;
-      }
-      #message {
-        position: fixed;
-        top: 50%;
-        left: 50%;
-        transform: translate(-50%, -50%);
-        max-width: min(32rem, 90vw);
-        margin: 0;
-        padding: 1rem 1.25rem;
-        font: 1rem/1.5 system-ui, sans-serif;
-        white-space: pre-line;
-        background: Canvas;
-        color: CanvasText;
-        border: 1px solid GrayText;
-        border-radius: 0.5rem;
-      }
-      #message[hidden] {
-        display: none;
-      }
-      #throttle {
-        position: fixed;
-        left: 0;
-        right: 0;
-        bottom: 0;
-        margin-inline: auto;
-        width: fit-content;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 0.5rem;
-        padding: 0.75rem 0.75rem calc(0.75rem + env(safe-area-inset-bottom));
-        max-width: 100vw;
-        box-sizing: border-box;
-        font: 1rem/1.5 system-ui, sans-serif;
-        color: CanvasText;
-        touch-action: none;
-        user-select: none;
-        -webkit-user-select: none;
-      }
-      .throttle-buttons,
-      .train-buttons {
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: center;
-        gap: 0.5rem;
-      }
-      #throttle button {
-        min-width: 3rem;
-        min-height: 3rem;
-        padding: 0 1rem;
-        font: inherit;
-        background: Canvas;
-        color: CanvasText;
-        border: 1px solid GrayText;
-        border-radius: 0.5rem;
-        touch-action: manipulation;
-        cursor: pointer;
-      }
-      #throttle button[aria-pressed='true'] {
-        background: Highlight;
-        color: HighlightText;
-        /* Not colour alone: forced-colors Highlight can match the border. */
-        font-weight: 600;
-        box-shadow: inset 0 -3px 0 currentColor;
-      }
-      #throttle button:focus-visible {
-        outline: 2px solid Highlight;
-      }
-      #throttle-readout {
-        padding: 0.25rem 0.75rem;
-        background: Canvas;
-        border: 1px solid GrayText;
-        border-radius: 0.5rem;
-      }
-      /* The first item of the #view row, pushed left, so the row's wrapping
-         buttons flow around it and never cover it. */
-      #view > #timetable {
-        margin-right: auto;
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.25rem 0.75rem;
-        padding: 0.35rem 0.6rem;
-        box-sizing: border-box;
-        background: color-mix(in srgb, Canvas 80%, transparent);
-        border-radius: 0.5rem;
-        font: 0.875rem/1.4 system-ui, sans-serif;
-        color: CanvasText;
-        pointer-events: none;
-        user-select: none;
-        -webkit-user-select: none;
-      }
-      #timetable .label {
-        color: GrayText;
-      }
-      @media (max-width: 40rem) {
-        #timetable {
-          max-width: 50vw;
-          gap: 0 0.5rem;
-        }
-        #timetable .label {
-          display: none;
-        }
-      }
-      #view {
-        position: fixed;
-        top: calc(0.75rem + env(safe-area-inset-top));
-        right: 0.75rem;
-        left: 0.75rem;
-        display: flex;
-        justify-content: flex-end;
-        align-items: flex-start;
-        flex-wrap: wrap;
-        gap: 0.5rem;
-        pointer-events: none;
-        font: 0.875rem/1.4 system-ui, sans-serif;
-        color: CanvasText;
-        user-select: none;
-        -webkit-user-select: none;
-      }
-      #view > * {
-        pointer-events: auto;
-      }
-      .view-hint {
-        margin: 0;
-        padding: 0.35rem 0.6rem;
-        background: color-mix(in srgb, Canvas 80%, transparent);
-        border-radius: 0.5rem;
-      }
-      .view-hint .touch {
-        display: none;
-      }
-      @media (pointer: coarse) {
-        .view-hint .mouse {
-          display: none;
-        }
-        .view-hint .touch {
-          display: inline;
-        }
-      }
-      .wagon-row {
-        display: flex;
-        align-items: center;
-        gap: 0.5rem;
-      }
-      #wagons-readout {
-        min-width: 6.5rem;
-        text-align: center;
-        padding: 0.25rem 0.75rem;
-        background: Canvas;
-        border: 1px solid GrayText;
-        border-radius: 0.5rem;
-      }
-      #throttle button:disabled {
-        opacity: 0.45;
-        cursor: default;
-      }
-      #view button {
-        flex: none;
-        min-height: 2.75rem;
-        padding: 0 0.85rem;
-        font: inherit;
-        background: Canvas;
-        color: CanvasText;
-        border: 1px solid GrayText;
-        border-radius: 0.5rem;
-        touch-action: manipulation;
-        cursor: pointer;
-      }
-      #view button:focus-visible {
-        outline: 2px solid Highlight;
-        outline-offset: 2px;
-      }
-      #view button[aria-pressed="true"] {
-        background: Highlight;
-        color: HighlightText;
-        border-color: Highlight;
-        font-weight: 600;
-        box-shadow: inset 0 -3px 0 currentColor;
-      }
-      #time-of-day {
-        min-width: 4.5rem;
-      }
-    </style>
+    <link rel="stylesheet" href="/styles/controls.css" />
   </head>
   <body>
+    <svg hidden xmlns="http://www.w3.org/2000/svg">
+      <symbol id="i-reverse" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+      <symbol id="i-slower" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16"/><path d="m6 14 6 6 6-6"/></symbol>
+      <symbol id="i-stop" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="1"/></symbol>
+      <symbol id="i-faster" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V4"/><path d="m6 10 6-6 6 6"/></symbol>
+      <symbol id="i-whistle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="5"/><path d="M11.5 11.5 21 6v5l-6 2"/><path d="M8 3v3"/></symbol>
+      <symbol id="i-sound" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/></symbol>
+      <symbol id="i-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="m17 9 5 6"/><path d="m22 9-5 6"/></symbol>
+      <symbol id="i-freight" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h18l-2 8H5z"/><circle cx="8" cy="19" r="1.5"/><circle cx="16" cy="19" r="1.5"/></symbol>
+      <symbol id="i-passenger" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="11" rx="2"/><path d="M3 11h18"/><path d="M8 5v6M16 5v6"/><circle cx="8" cy="19" r="1.5"/><circle cx="16" cy="19" r="1.5"/></symbol>
+      <symbol id="i-minus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+      <symbol id="i-follow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+      <symbol id="i-focus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></symbol>
+      <symbol id="i-desk" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h18"/><path d="M5 9v10M19 9v10"/><rect x="8" y="4" width="8" height="5" rx="1"/></symbol>
+      <symbol id="i-day" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"/></symbol>
+      <symbol id="i-dusk" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17a5 5 0 0 1 10 0"/><path d="M3 17h18"/><path d="M12 6v3M5 10l2 2M19 10l-2 2"/></symbol>
+      <symbol id="i-night" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></symbol>
+      <symbol id="i-run" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-3-6.2"/><path d="M20 3v5h-5"/></symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    </svg>
     <canvas id="scene"></canvas>
     <p id="message" role="alert" hidden></p>
-    <div id="throttle" role="group" aria-label="Throttle">
-      <output id="throttle-readout" aria-live="polite">Stopped</output>
-      <div class="throttle-buttons">
-        <button type="button" data-action="reverse">Reverse</button>
-        <button type="button" data-action="notch-down">Slower</button>
-        <button type="button" data-action="stop">Stop</button>
-        <button type="button" data-action="notch-up">Faster</button>
-        <button type="button" data-sound="whistle">Whistle</button>
-      </div>
-      <div id="train" class="train-buttons" role="group" aria-label="Train">
-        <button type="button" data-train="freight" aria-pressed="true">Freight</button>
-        <button type="button" data-train="passenger" aria-pressed="false">Passenger</button>
-      </div>
-      <div id="wagons" class="wagon-row" role="group" aria-label="Wagons">
-        <button type="button" data-wagons="remove-wagon" aria-label="One wagon fewer" title="Stop the train to change its length">−</button>
-        <output id="wagons-readout" aria-live="polite">3 wagons</output>
-        <button type="button" data-wagons="add-wagon" aria-label="One wagon more" title="Stop the train to change its length">+</button>
-      </div>
+    <div id="overlay">
+    <div id="throttle" role="group" aria-label="Controls">
+      <section id="driving" class="panel" role="group" aria-labelledby="driving-title">
+        <h2 class="panel-title" id="driving-title">Driving</h2>
+        <output id="throttle-readout" class="readout" aria-live="polite">Stopped</output>
+        <div class="throttle-buttons button-row">
+          <button type="button" data-action="reverse" aria-keyshortcuts="r"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-reverse"></use></svg><span class="label">Reverse</span>
+          <kbd class="cap" aria-hidden="true">R</kbd></button>
+          <button type="button" data-action="notch-down" aria-keyshortcuts="s ArrowDown"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-slower"></use></svg><span class="label">Slower</span>
+          <kbd class="cap" aria-hidden="true">S</kbd>
+          <kbd class="cap" aria-hidden="true">↓</kbd></button>
+          <button type="button" data-action="stop" aria-keyshortcuts="Space"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-stop"></use></svg><span class="label">Stop</span>
+          <kbd class="cap" aria-hidden="true">Space</kbd></button>
+          <button type="button" data-action="notch-up" aria-keyshortcuts="w ArrowUp"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-faster"></use></svg><span class="label">Faster</span>
+          <kbd class="cap" aria-hidden="true">W</kbd>
+          <kbd class="cap" aria-hidden="true">↑</kbd></button>
+        </div>
+        <div class="sound-buttons button-row">
+          <button type="button" data-sound="whistle" aria-keyshortcuts="h"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-whistle"></use></svg><span class="label">Whistle</span>
+          <kbd class="cap" aria-hidden="true">H</kbd></button>
+          <button type="button" id="mute" data-muted="false" aria-keyshortcuts="m"><svg class="icon icon-sound" aria-hidden="true" focusable="false"><use href="#i-sound"></use></svg><svg class="icon icon-muted" aria-hidden="true" focusable="false"><use href="#i-muted"></use></svg><span class="label">Mute</span>
+          <kbd class="cap" aria-hidden="true">M</kbd></button>
+        </div>
+      </section>
+      <section id="train-panel" class="panel" role="group" aria-labelledby="train-title">
+        <h2 class="panel-title" id="train-title">Train</h2>
+        <div id="train" class="train-buttons button-row" role="group" aria-label="Train">
+          <button type="button" data-train="freight" aria-pressed="true"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-freight"></use></svg><span class="label">Freight</span></button>
+          <button type="button" data-train="passenger" aria-pressed="false"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-passenger"></use></svg><span class="label">Passenger</span></button>
+        </div>
+        <div id="wagons" class="wagon-row" role="group" aria-label="Wagons">
+          <button type="button" data-wagons="remove-wagon" aria-label="One wagon fewer" title="Stop the train to change its length"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-minus"></use></svg></button>
+          <output id="wagons-readout" aria-live="polite">3 wagons</output>
+          <button type="button" data-wagons="add-wagon" aria-label="One wagon more" title="Stop the train to change its length"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-plus"></use></svg></button>
+        </div>
+      </section>
     </div>
-    <div id="view" role="group" aria-label="View">
-      <div id="timetable" role="group" aria-label="Timetable">
-        <output id="timetable-next" aria-live="off">Next departure in 1:00</output>
-        <span><span class="label">Waiting </span><output id="timetable-waiting" aria-live="off">0</output></span>
-        <span><span class="label">Carried </span><output id="timetable-carried" aria-live="off">0</output></span>
-        <output id="timetable-punctuality">Due</output>
+    <div id="top-strip">
+    <div id="timetable" class="panel" role="group" aria-labelledby="timetable-title">
+      <h2 class="panel-title" id="timetable-title">Timetable</h2>
+      <span><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-clock"></use></svg> <output id="timetable-next" aria-live="off">Next departure in 1:00</output></span>
+      <span><span class="label">Waiting </span><output id="timetable-waiting" aria-live="off">0</output></span>
+      <span><span class="label">Carried </span><output id="timetable-carried" aria-live="off">0</output></span>
+      <span><span class="dot" aria-hidden="true"></span><output id="timetable-punctuality">Due</output></span>
+    </div>
+    <section id="view" class="panel" role="group" aria-labelledby="view-title">
+      <h2 class="panel-title" id="view-title">View</h2>
+      <div class="button-row">
+        <button type="button" id="follow-train" aria-pressed="false" aria-keyshortcuts="f" title="Follow the train"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-follow"></use></svg><span class="label">Follow train</span>
+          <kbd class="cap" aria-hidden="true">F</kbd></button>
+        <button type="button" id="reset-view" aria-keyshortcuts="0"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-focus"></use></svg><span class="label">Focus board</span>
+          <kbd class="cap" aria-hidden="true">0</kbd></button>
+        <button type="button" id="look-desk" aria-keyshortcuts="9" title="Look at the desk"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-desk"></use></svg><span class="label">Look at desk</span>
+          <kbd class="cap" aria-hidden="true">9</kbd></button>
+        <button type="button" id="time-of-day" data-time-of-day="day" aria-label="Time of day: Day"><svg class="icon icon-day" aria-hidden="true" focusable="false"><use href="#i-day"></use></svg><svg class="icon icon-dusk" aria-hidden="true" focusable="false"><use href="#i-dusk"></use></svg><svg class="icon icon-night" aria-hidden="true" focusable="false"><use href="#i-night"></use></svg><span class="label">Day</span></button>
+        <button type="button" id="run-day" aria-pressed="false"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-run"></use></svg><span class="label">Run the day</span></button>
       </div>
       <p class="view-hint">
         <span class="mouse">Drag to move · Right-drag or Shift-drag to turn · Scroll to zoom · Touchpad: two fingers move · pinch zooms · twist (Safari) or two-finger click-drag turns · Keys: + − zoom · Q E turn · I J K L move · 0 focus board · 9 look at desk</span
         ><span class="touch">One finger to move · Two fingers: pinch to zoom, twist to turn, slide to move</span>
       </p>
-      <button type="button" id="follow-train" aria-pressed="false" title="Follow the train (F)">Follow train</button>
-      <button type="button" id="mute">Mute</button>
-      <button type="button" id="reset-view">Focus board</button>
-      <button type="button" id="look-desk" title="Look at the desk (9)">Look at desk</button>
-      <button type="button" id="time-of-day" aria-label="Time of day: Day">Day</button>
-      <button type="button" id="run-day" aria-pressed="false">Run the day</button>
+    </section>
+    </div>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

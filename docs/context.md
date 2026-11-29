@@ -59,8 +59,12 @@ camera. On it a locomotive runs round the loop (plan
 `plans/2026-11-15-locomotive-on-track.md`), driven by a throttle from the
 keyboard and on-screen buttons (plan `plans/2026-11-15-locomotive-throttle.md`).
 
-**Entry chain.** `index.html` (a `<canvas id="scene">` and a hidden
-`<p id="message">`) → `src/main.ts` → `validateLayout(sampleLayout)` from
+**Entry chain.** `index.html` (a `<canvas id="scene">`, a hidden
+`<p id="message">` and the four labelled control panels — `#throttle` holding
+`#driving` and `#train-panel`, `#view` and `#timetable` — with an inline SVG
+icon sprite; its only stylesheet is `styles/controls.css`, outside `src/` so
+convention 4's grep stays empty; the older wording "a canvas and a hidden
+message" was stale) → `src/main.ts` → `validateLayout(sampleLayout)` from
 `src/track/validate.ts` → on issues, `formatIssues` text into `#message` and
 stop → otherwise `startApp(canvas, layout)` in `src/app.ts` → `buildWorld`
 from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
@@ -158,7 +162,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   night? }`, night defaulting to dusk) — the station lamp heads and the house
   and station windows are tagged, and `collectGlow` lists them once at
   start-up so the per-frame loop never walks the scene. The time-of-day
-  button (label = the setting shown) and Run the day (`aria-pressed`) sit
+  button (the `.label` child = the setting shown, `data-time-of-day` picks its icon) and Run the day (`aria-pressed`) sit
   beside Focus board; `src/app.ts` steps the state each frame;
   the station lamp heads glow `stationLampGlow`, kept apart from the engine
   headlamp's `lampGlow`; `engineGlow.ts` holds the engine's glow levels, the
@@ -232,7 +236,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   from the slack, pure), `synth.ts` (recipes as plain numbers, seeded noise),
   `player.ts` (the one Web Audio adapter over `AudioContextLike`; silent and
   context-free until `unlock()`), `keys.ts` (H, M), `controls.ts` (the DOM
-  adapter: Whistle and Mute buttons, first-gesture unlock, hidden-tab pause).
+  adapter: Whistle and Mute buttons; the mute word goes into the button's `.label` child and `data-muted` picks its icon; first-gesture unlock, hidden-tab pause).
   Imports `src/track/` and `src/drive/` only; never `three` or `src/render/`
   (lint gate). `src/app.ts` is the one place that names `new AudioContext()`.
 - `src/render/` and `src/app.ts` may import `src/track/` and `src/layouts/`,

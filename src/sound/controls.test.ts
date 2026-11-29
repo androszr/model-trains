@@ -27,6 +27,7 @@ class FakeElement extends Emitter {
   textWrites = 0;
   blurred = 0;
   parent: FakeElement | null = null;
+  label: FakeElement | null = null;
   private text = '';
   constructor(sound?: string) {
     super();
@@ -41,6 +42,9 @@ class FakeElement extends Emitter {
   }
   setAttribute(name: string, value: string): void {
     this.attributes[name] = value;
+  }
+  querySelector(selector: string): FakeElement | null {
+    return selector === '.label' ? this.label : null;
   }
   contains(other: unknown): boolean {
     for (let node = other as FakeElement | null; node; node = node.parent) if (node === this) return true;
@@ -189,6 +193,20 @@ describe('attachSoundControls', () => {
     expect(mute.textWrites).toBe(1);
     controls.render(false);
     expect(mute.textContent).toBe('Mute');
+  });
+
+  it('writes the mute word into the label child and marks data-muted, so the icon stays', () => {
+    const { mute, controls } = setup();
+    mute.label = new FakeElement();
+    controls.render(true);
+    expect(mute.label.textContent).toBe('Unmute');
+    expect(mute.textWrites).toBe(0);
+    expect(mute.attributes['data-muted']).toBe('true');
+    controls.render(true);
+    expect(mute.label.textWrites).toBe(1);
+    controls.render(false);
+    expect(mute.label.textContent).toBe('Mute');
+    expect(mute.attributes['data-muted']).toBe('false');
   });
 
   it('forwards tab visibility', () => {
