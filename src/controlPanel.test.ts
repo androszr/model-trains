@@ -107,7 +107,7 @@ describe('the page contract', () => {
     expect(count(/<kbd class="cap"/g)).toBe(count(/<kbd class="cap" aria-hidden="true">/g));
     const capped = buttons.filter((b) => b.inner.includes('<kbd class="cap"'));
     const keyed = buttons.filter((b) => b.attrs['aria-keyshortcuts'] !== undefined);
-    expect(keyed.length).toBe(8);
+    expect(keyed.length).toBe(9);
     expect(capped).toEqual(keyed);
   });
 
@@ -121,6 +121,7 @@ describe('the page contract', () => {
         else if (b.open.includes('id="mute"')) expect(soundActionForKey(press), token).toBe('mute');
         else if (b.open.includes('id="follow-train"')) expect(followKeyPressed(press), token).toBe(true);
         else if (b.open.includes('id="reset-view"')) expect(cameraActionForKey(press), token).toBe('reset');
+        else if (b.open.includes('id="look-desk"')) expect(cameraActionForKey(press), token).toBe('look-desk');
         else throw new Error(`unchecked shortcut on ${b.open}`);
       }
     }
