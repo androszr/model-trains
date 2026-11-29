@@ -126,7 +126,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   and the camera's `hillClearance`; `geometry.ts` places the tunnel mouths
   (`portalPlacements`) and the lining's walls (`tunnelLiningLines`).
 - `src/layouts/` — data: `sample.ts`, the 40 × 24 board (`BOARD` in `src/layouts/sample.ts`; the 24 × 14 layout sits on it at `LAYOUT_OFFSET`) with a 114-piece loop
-  (one long loop with a north-east and a south-west lobe, plan `plans/2026-11-28-rework-map-three-stations.md`) and a 48-piece road (a sidewalked station street, a T-junction, the village street as a side road, the N–S country road and a west leg off the board's west edge) with three stations (Northfield, Eastgate, Southmoor) and three level crossings, plus a six-piece
+  (one long loop with a north-east and a south-west lobe, plan `plans/2026-11-28-rework-map-three-stations.md`) and a 57-piece road (it runs in from the north edge, over the north straight at a second level crossing, round the corner onto the sidewalked station street, a T-junction, the village street as a side road, the N–S country road and a west leg off the board's west edge) with three stations (Northfield, Eastgate, Southmoor) and four level crossings, two of them reserved (`s-southeast-17`, `s-north-7`), plus a six-piece
   passing loop in column 29 beside the east run, whose end straights are the
   turnouts `t-east-n` and `t-east-s` — 120 pieces in all (the original block is written in a 24 × 14 numbering shifted by `LAYOUT_OFFSET`; the extension block is written in board coordinates) (plan
   `plans/2026-11-15-add-turnout-track-pieces.md`; ids in the `passingLoop`

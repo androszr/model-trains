@@ -29,13 +29,13 @@ describe('buildRoadPath', () => {
     expect(sample().pieceIds).toEqual(roadRoute(sampleLayout));
   });
 
-  it('starts at the west end of the station street facing east', () => {
+  it('starts at the north edge of the board facing south', () => {
     const pose = sample().poseAt(0);
-    expect(pose.point.x).toBeCloseTo(16, 9);
-    expect(pose.point.z).toBeCloseTo(8.5, 9);
-    expect(pose.tangent.x).toBeCloseTo(1, 9);
-    expect(pose.tangent.z).toBeCloseTo(0, 9);
-    expect(pose.heading).toBeCloseTo(0, 9);
+    expect(pose.point.x).toBeCloseTo(15.5, 9);
+    expect(pose.point.z).toBeCloseTo(0, 9);
+    expect(pose.tangent.x).toBeCloseTo(0, 9);
+    expect(pose.tangent.z).toBeCloseTo(1, 9);
+    expect(pose.heading).toBeCloseTo(-Math.PI / 2, 9);
   });
 
   it('drives straight through the T-junction and leaves the village street as a branch', () => {
