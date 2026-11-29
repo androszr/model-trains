@@ -63,7 +63,7 @@ export interface ReservedZone {
  * trees" (`crossing`). Kept beside the layout, not inside it, so the stored
  * `Layout` shape does not grow. No scenery stands on a `clearCells` cell.
  */
-export const reservedZones: Readonly<Record<'station' | 'tunnel' | 'crossing', ReservedZone>> = {
+export const reservedZones: Readonly<Record<'station' | 'tunnel' | 'crossing' | 'stationEast' | 'stationSouth', ReservedZone>> = {
   station: {
     // 's-north-8' … 's-north-15': the platform runs south of them, a strip is kept north.
     pieceIds: straightsAlongRow(1, range(8, 15), 's-north').map((p) => p.id),
@@ -71,9 +71,10 @@ export const reservedZones: Readonly<Record<'station' | 'tunnel' | 'crossing', R
   },
   tunnel: {
     // 's-west-5' … 's-west-8': the hill's footprint straddles them; the
-    // track's own cells (col 1) are not scenery cells, so they are left out.
+    // track's own cells (col 1) are not scenery cells, so they are left out. The
+    // row south of the footprint is not kept: the west link now runs along it.
     pieceIds: straightsAlongCol(1, range(5, 8), 's-west').map((p) => p.id),
-    clearCells: cells(range(0, 2), range(4, 9))
+    clearCells: cells(range(0, 2), range(4, 8))
       .filter((c) => c.col !== 1)
       .map(shiftCell),
   },
@@ -84,19 +85,26 @@ export const reservedZones: Readonly<Record<'station' | 'tunnel' | 'crossing', R
       .filter((c) => c.row !== 8)
       .map(shiftCell),
   },
+  // Eastgate and Southmoor are written in board coordinates (no `shiftCell`).
+  stationEast: {
+    pieceIds: range(28, 35).map((col) => `s-northeast-${col}`),
+    clearCells: cells(range(28, 35), [2, 3]),
+  },
+  stationSouth: {
+    pieceIds: range(6, 13).map((col) => `s-south-${col}`),
+    clearCells: cells(range(6, 13), [20, 21]),
+  },
 };
 
 /**
- * The original map, in its own numbering: a 24 × 14 area carrying one
- * 64-piece bent loop — round the edge with a one-cell margin, and a dog-leg in its south side that leaves an open
- * bay of grass in the south-east (cols 13..21, rows 9..13). A twelve-piece
- * road runs from a village street inside the loop, over the track at the
- * reserved crossing, and on south to what is now the board's south edge
- * (row 18 here, row 23 once shifted). A hill with a tunnel stands over the
- * west side's reserved stretch. The east run's two end straights are
- * turnouts, and a six-piece siding (the passing loop) runs one column inside
- * it; the turnouts are fixed, so the train keeps to the main loop.
- * `sampleLayout` is this, moved by `LAYOUT_OFFSET` onto the grown board.
+ * The original block, in its own numbering (24 × 14, moved by `LAYOUT_OFFSET`):
+ * the bent loop's north, east, middle and west stretches, the village, the
+ * station street, the country road down column 17 (cut short at row 13 where
+ * it now turns west), the hill and tunnel on the west side and the passing
+ * loop. Its pieces were trimmed where the loop now leaves for the two lobes
+ * the `extension` block adds, in board coordinates. The east run's two end
+ * straights are turnouts, and a six-piece siding runs one column inside it;
+ * the turnouts are fixed, so the train keeps to the main loop.
  */
 const originalLayout: Layout = {
   version: LAYOUT_VERSION,
@@ -104,8 +112,8 @@ const originalLayout: Layout = {
   board: { ...BOARD },
   pieces: [
     { id: 'c-nw', kind: 'curve', col: 1, row: 1, rotation: 1 },
-    ...straightsAlongRow(1, range(2, 21), 's-north'),
-    { id: 'c-ne', kind: 'curve', col: 22, row: 1, rotation: 2 },
+    ...straightsAlongRow(1, range(2, 16), 's-north'),
+    { id: 'c-ne', kind: 'curve', col: 22, row: 1, rotation: 1 },
     // The east run: a turnout at each end, with the passing loop's siding in column 21 beside it.
     { id: 't-east-n', kind: 'turnout-right', col: 22, row: 2, rotation: 1 },
     ...straightsAlongCol(22, range(3, 6), 's-east'),
@@ -114,11 +122,9 @@ const originalLayout: Layout = {
     ...straightsAlongRow(8, range(13, 21), 's-southeast'),
     // The dog-leg's north bend turns the other way from every other corner.
     { id: 'c-jog-n', kind: 'curve', col: 12, row: 8, rotation: 1 },
-    ...straightsAlongCol(12, range(9, 11), 's-jog'),
-    { id: 'c-jog-s', kind: 'curve', col: 12, row: 12, rotation: 3 },
-    ...straightsAlongRow(12, range(2, 11), 's-southwest'),
-    { id: 'c-sw', kind: 'curve', col: 1, row: 12, rotation: 0 },
-    ...straightsAlongCol(1, range(2, 11), 's-west'),
+    ...straightsAlongCol(12, range(9, 16), 's-jog'),
+    { id: 'c-jog-s', kind: 'curve', col: 12, row: 17, rotation: 3 },
+    ...straightsAlongCol(1, range(2, 8), 's-west'),
     // The passing loop: a siding off each east turnout, one column inside the main line.
     { id: 'p-loop-ne', kind: 'curve', col: 21, row: 2, rotation: 1 },
     ...straightsAlongCol(21, range(3, 6), 'p-loop'),
@@ -186,7 +192,8 @@ const originalLayout: Layout = {
     { id: 'r-junction', kind: 'tee', col: 17, row: 4, rotation: 3, sidewalks: true },
     { id: 'r-town-18', kind: 'straight', col: 18, row: 4, rotation: 0, sidewalks: true },
     { id: 'r-town-19', kind: 'straight', col: 19, row: 4, rotation: 0, sidewalks: true },
-    ...straightsAlongCol(17, range(5, 18), 'r-south'),
+    ...straightsAlongCol(17, range(5, 13), 'r-south'),
+    { id: 'r-corner-south', kind: 'curve', col: 17, row: 14, rotation: 3 },
   ],
   // The station stands south of the reserved north straight, inside the loop; its door faces row 3.
   structures: [
@@ -203,14 +210,68 @@ const originalLayout: Layout = {
 };
 
 /**
- * The map: a 40 × 24 board with the original bent loop, its village, road,
- * station and hill in the middle, and open grass all round it to build on.
+ * The two lobes grown onto the original loop, the road's west leg, two more
+ * stations and their scenery. Unlike `originalLayout` this block is written
+ * in BOARD coordinates and is never shifted by `LAYOUT_OFFSET`.
+ */
+const extension: Pick<Layout, 'pieces' | 'scenery' | 'road' | 'structures'> = {
+  pieces: [
+    // Up into the north-east lobe, along the top, down the east side and back west to `c-ne`.
+    { id: 'c-lobe-sw', kind: 'curve', col: 25, row: 6, rotation: 3 },
+    ...straightsAlongCol(25, range(2, 5), 's-lobe-w'),
+    { id: 'c-lobe-nw', kind: 'curve', col: 25, row: 1, rotation: 1 },
+    ...straightsAlongRow(1, range(26, 37), 's-northeast'),
+    { id: 'c-lobe-ne', kind: 'curve', col: 38, row: 1, rotation: 2 },
+    ...straightsAlongCol(38, range(2, 5), 's-lobe-e'),
+    { id: 'c-lobe-se', kind: 'curve', col: 38, row: 6, rotation: 3 },
+    ...straightsAlongRow(6, range(31, 37), 's-lobe-s'),
+    // The south-west lobe: along the bottom, up the west side, back east to the tunnel.
+    ...straightsAlongRow(22, range(3, 19), 's-south'),
+    { id: 'c-south-w', kind: 'curve', col: 2, row: 22, rotation: 0 },
+    ...straightsAlongCol(2, range(15, 21), 's-far-west'),
+    { id: 'c-west-n', kind: 'curve', col: 2, row: 14, rotation: 1 },
+    ...straightsAlongRow(14, range(3, 8), 's-west-link'),
+    { id: 'c-west-s', kind: 'curve', col: 9, row: 14, rotation: 3 },
+  ],
+  scenery: [
+    { id: 'building-6', kind: 'building', col: 29, row: 4 },
+    { id: 'building-7', kind: 'building', col: 33, row: 4 },
+    { id: 'building-8', kind: 'building', col: 11, row: 18 },
+    { id: 'building-9', kind: 'building', col: 15, row: 18 },
+    { id: 'tree-board-27-4', kind: 'tree', col: 27, row: 4 },
+    { id: 'tree-board-36-4', kind: 'tree', col: 36, row: 4 },
+    { id: 'tree-board-36-5', kind: 'tree', col: 36, row: 5 },
+    { id: 'tree-board-0-3', kind: 'tree', col: 0, row: 3 },
+    { id: 'tree-board-1-8', kind: 'tree', col: 1, row: 8 },
+    { id: 'tree-board-0-12', kind: 'tree', col: 0, row: 12 },
+    { id: 'tree-board-1-16', kind: 'tree', col: 1, row: 16 },
+    { id: 'tree-board-0-21', kind: 'tree', col: 0, row: 21 },
+    { id: 'tree-board-5-16', kind: 'tree', col: 5, row: 16 },
+    { id: 'tree-board-4-20', kind: 'tree', col: 4, row: 20 },
+    { id: 'tree-board-17-21', kind: 'tree', col: 17, row: 21 },
+    { id: 'tree-board-34-15', kind: 'tree', col: 34, row: 15 },
+    { id: 'tree-board-37-20', kind: 'tree', col: 37, row: 20 },
+  ],
+  // The road's west leg: from the corner at (25, 19) west along row 19 and off the board's west edge, in driving order.
+  road: straightsAlongRow(19, range(0, 24), 'r-west').reverse(),
+  structures: [
+    { id: 'station-2', kind: 'station', name: 'Eastgate', pieceIds: [...reservedZones.stationEast.pieceIds], side: 'S' },
+    { id: 'station-3', kind: 'station', name: 'Southmoor', pieceIds: [...reservedZones.stationSouth.pieceIds], side: 'N' },
+  ],
+};
+
+/**
+ * The map: a 40 × 24 board with one long loop reaching almost every edge,
+ * three stations (Northfield, Eastgate, Southmoor), three level crossings,
+ * the village, the passing loop and the hill. The original block is shifted
+ * by `LAYOUT_OFFSET`; the extension block is already in board coordinates.
  */
 export const sampleLayout: Layout = {
   ...originalLayout,
-  pieces: originalLayout.pieces.map(shiftCell),
-  scenery: originalLayout.scenery.map(shiftCell),
-  road: (originalLayout.road ?? []).map(shiftCell),
+  pieces: [...originalLayout.pieces.map(shiftCell), ...extension.pieces],
+  scenery: [...originalLayout.scenery.map(shiftCell), ...(extension.scenery ?? [])],
+  road: [...(originalLayout.road ?? []).map(shiftCell), ...(extension.road ?? [])],
+  structures: [...(originalLayout.structures ?? []), ...(extension.structures ?? [])],
   ...(originalLayout.hill ? { hill: { ...originalLayout.hill, footprint: shiftCell(originalLayout.hill.footprint) } } : {}),
 };
 

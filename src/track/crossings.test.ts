@@ -22,9 +22,11 @@ const straight = (id: string, col: number, row: number, rotation: 0 | 1 | 2 | 3)
 const roadOver = (piece: RoadPiece): RoadPiece[] => [piece];
 
 describe('levelCrossings', () => {
-  it('finds exactly the reserved crossing on the sample table', () => {
+  it('finds exactly the three crossings on the sample table', () => {
     expect(levelCrossings(sampleLayout)).toEqual([
       { id: 'crossing-r-south-8', col: 17 + LAYOUT_OFFSET.col, row: 8 + LAYOUT_OFFSET.row, trackPieceId: 's-southeast-17', roadPieceId: 'r-south-8' },
+      { id: 'crossing-r-west-20', col: 20, row: 19, trackPieceId: 's-jog-14', roadPieceId: 'r-west-20' },
+      { id: 'crossing-r-west-2', col: 2, row: 19, trackPieceId: 's-far-west-19', roadPieceId: 'r-west-2' },
     ]);
     expect(levelCrossings(sampleLayout)[0]?.trackPieceId).toBe(reservedZones.crossing.pieceIds[0]);
   });

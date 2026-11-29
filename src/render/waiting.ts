@@ -13,13 +13,17 @@ export interface WaitingRig {
   group: Group;
   /** The most people any one station can show. */
   capacity: number;
-  /** Shows exactly `count` of the waiting people at every station (clamped to `0 .. capacity`). */
-  setCount(count: number): void;
+  /**
+   * Shows exactly `count` of the waiting people (clamped to `0 .. capacity`): at every station, or, given
+   * `stationId`, at that station only while every other station shows none.
+   */
+  setCount(count: number, stationId?: string): void;
   /** Poses everyone for `seconds` since the page opened (the same idle sway as the others). */
   place(seconds: number): void;
 }
 
 interface StationWaiting {
+  stationId: string;
   placements: PersonPlacement[];
   parts: InstancedMesh[];
 }
@@ -50,7 +54,7 @@ export function buildWaiting(layout: Layout, capacity: number): WaitingRig {
     holder.rotation.y = footprint.angle;
     holder.add(legs, torsos, heads);
     group.add(holder);
-    entries.push({ placements, parts: [legs, torsos, heads] });
+    entries.push({ stationId: station.id, placements, parts: [legs, torsos, heads] });
   }
 
   const place = (seconds: number): void => {
@@ -74,9 +78,12 @@ export function buildWaiting(layout: Layout, capacity: number): WaitingRig {
     }
   };
 
-  const setCount = (count: number): void => {
+  const setCount = (count: number, stationId?: string): void => {
     const n = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
-    for (const entry of entries) for (const mesh of entry.parts) mesh.count = Math.min(n, entry.placements.length);
+    for (const entry of entries) {
+      const shown = stationId === undefined || entry.stationId === stationId ? n : 0;
+      for (const mesh of entry.parts) mesh.count = Math.min(shown, entry.placements.length);
+    }
   };
 
   place(0);

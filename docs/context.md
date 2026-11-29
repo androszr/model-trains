@@ -114,14 +114,15 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `tunnelAxis`), the hill's height profile (`hillBounds`, `hillHeightAt`)
   and the camera's `hillClearance`; `geometry.ts` places the tunnel mouths
   (`portalPlacements`) and the lining's walls (`tunnelLiningLines`).
-- `src/layouts/` — data: `sample.ts`, the 40 × 24 board (`BOARD` in `src/layouts/sample.ts`; the 24 × 14 layout sits on it at `LAYOUT_OFFSET`) with a 64-piece bent
-  loop and a 27-piece road (a sidewalked station street, a T-junction, the village street as a side road and the N–S country road) (plan `plans/2026-11-15-expand-map-bent-loop.md`) plus a six-piece
-  passing loop in column 21 beside the east run, whose end straights are the
-  turnouts `t-east-n` and `t-east-s` — 70 pieces in all (plan
+- `src/layouts/` — data: `sample.ts`, the 40 × 24 board (`BOARD` in `src/layouts/sample.ts`; the 24 × 14 layout sits on it at `LAYOUT_OFFSET`) with a 114-piece loop
+  (one long loop with a north-east and a south-west lobe, plan `plans/2026-11-28-rework-map-three-stations.md`) and a 48-piece road (a sidewalked station street, a T-junction, the village street as a side road, the N–S country road and a west leg off the board's west edge) with three stations (Northfield, Eastgate, Southmoor) and three level crossings, plus a six-piece
+  passing loop in column 29 beside the east run, whose end straights are the
+  turnouts `t-east-n` and `t-east-s` — 120 pieces in all (the original block is written in a 24 × 14 numbering shifted by `LAYOUT_OFFSET`; the extension block is written in board coordinates) (plan
   `plans/2026-11-15-add-turnout-track-pieces.md`; ids in the `passingLoop`
   export); its `reservedZones`
   export names the station, tunnel and level-crossing cells the follow-up
-  cards build on.
+  cards build on, plus `stationEast` and `stationSouth` for Eastgate and
+  Southmoor (board coordinates, not shifted).
   `Layout.structures` (optional, default none) holds stations:
   `src/track/stations.ts` orders a station's pieces, lists its platform cells
   and measures its span along the loop; `src/render/station.ts` draws it
@@ -364,6 +365,10 @@ four gates on every push and pull request.
   only the board, so the table casts no shadow on the floor.
 - Room textures are `DataTexture`s made in code from palette colours
   (`NearestFilter`, no image file, no loader, no network).
+
+**Decisions** (2026-11-28, plan `2026-11-28-rework-map-three-stations`):
+
+- The timetable and its waiting people serve the first station (Northfield) only: `WaitingRig.setCount(n, stationId)` shows the crowd at that station and none at the others. Calling at Eastgate and Southmoor is a follow-up card. The sample file keeps two numberings (the original block shifted by `LAYOUT_OFFSET`, the extension in board coordinates).
 
 **Decisions** (2026-11-15, plan `2026-11-15-remember-session`):
 

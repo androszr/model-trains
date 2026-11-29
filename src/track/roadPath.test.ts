@@ -45,13 +45,13 @@ describe('buildRoadPath', () => {
     expect(ids.indexOf('r-south-5')).toBe(ids.indexOf('r-junction') + 1);
   });
 
-  it('ends at the south edge facing south', () => {
+  it('ends at the west edge facing west', () => {
     const path = sample();
     const pose = path.poseAt(path.length);
-    expect(pose.point.x).toBeCloseTo(25.5, 9);
-    expect(pose.point.z).toBeCloseTo(24, 9);
-    expect(pose.tangent.x).toBeCloseTo(0, 9);
-    expect(pose.tangent.z).toBeCloseTo(1, 9);
+    expect(pose.point.x).toBeCloseTo(0, 9);
+    expect(pose.point.z).toBeCloseTo(19.5, 9);
+    expect(pose.tangent.x).toBeCloseTo(-1, 9);
+    expect(pose.tangent.z).toBeCloseTo(0, 9);
   });
 
   it('puts each piece midpoint inside that piece cell', () => {

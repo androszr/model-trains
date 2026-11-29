@@ -3,7 +3,7 @@ import { LAYOUT_VERSION } from '../track/constants';
 import { roadConnected, roadRoute, traceLoops, traceSiding } from '../track/connectivity';
 import { levelCrossings } from '../track/crossings';
 import { pieceCenterline, pieceLength } from '../track/geometry';
-import { stationCells, stationsOf } from '../track/stations';
+import { forecourtCells, forecourtClear, stationCells, stationsOf } from '../track/stations';
 import type { Point2, TrackPiece } from '../track/types';
 import { validateLayout } from '../track/validate';
 import { LAYOUT_OFFSET as O, passingLoop, reservedZones, sampleLayout } from './sample';
@@ -12,6 +12,7 @@ const byId = new Map<string, TrackPiece>(sampleLayout.pieces.map((p) => [p.id, p
 const close = (a: Point2, b: Point2): boolean => Math.hypot(a.x - b.x, a.z - b.z) < 1e-9;
 const key = (c: { col: number; row: number }): string => `${c.col},${c.row}`;
 const road = sampleLayout.road ?? [];
+const range = (from: number, to: number): number[] => Array.from({ length: to - from + 1 }, (_, i) => from + i);
 
 describe('sampleLayout', () => {
   it('passes its own checker', () => {
@@ -22,38 +23,37 @@ describe('sampleLayout', () => {
     expect(sampleLayout.board).toEqual({ cols: 40, rows: 24 });
   });
 
-  it('leaves open grass all round the original layout to grow into', () => {
+  it('reaches almost every edge of the board with its one long loop', () => {
     expect(O).toEqual({ col: 8, row: 5 });
-    // The loop sits in the middle: the same free margin east and west, and north and south.
     const cols = sampleLayout.pieces.map((p) => p.col);
     const rows = sampleLayout.pieces.map((p) => p.row);
-    expect(Math.min(...cols)).toBe(1 + O.col);
-    expect(sampleLayout.board.cols - 1 - Math.max(...cols)).toBe(1 + O.col);
-    expect(Math.min(...rows)).toBe(1 + O.row);
-    expect(sampleLayout.board.rows - 1 - Math.max(...rows)).toBe(1 + O.row);
-    // Nothing but the road stands in the margin.
-    const inOriginal = (c: { col: number; row: number }): boolean =>
-      c.col >= O.col && c.col < O.col + 24 && c.row >= O.row && c.row < O.row + 14;
-    for (const item of [...sampleLayout.pieces, ...sampleLayout.scenery]) expect(inOriginal(item), item.id).toBe(true);
+    expect(Math.min(...cols)).toBe(2);
+    expect(Math.max(...cols)).toBe(38);
+    expect(Math.min(...rows)).toBe(1);
+    expect(Math.max(...rows)).toBe(22);
+    // Only the road stands outside the track's bounds.
+    const within = (c: { col: number; row: number }): boolean => c.col >= 2 && c.col <= 38 && c.row >= 1 && c.row <= 22;
+    for (const piece of sampleLayout.pieces) expect(within(piece), piece.id).toBe(true);
+    expect(road.some((p) => !within(p))).toBe(true);
     const hill = sampleLayout.hill;
-    expect(hill && inOriginal(hill.footprint)).toBe(true);
+    expect(hill && within(hill.footprint)).toBe(true);
   });
 
-  it('has one main loop of 64 pieces holding both turnouts, and 70 pieces in all', () => {
+  it('has one main loop of 114 pieces holding both turnouts, and 120 pieces in all', () => {
     const loops = traceLoops(sampleLayout);
     expect(loops).toHaveLength(1);
-    expect(loops[0]).toHaveLength(64);
-    expect(new Set(loops[0]).size).toBe(64);
+    expect(loops[0]).toHaveLength(114);
+    expect(new Set(loops[0]).size).toBe(114);
     expect(loops[0]).toContain('t-east-n');
     expect(loops[0]).toContain('t-east-s');
-    expect(sampleLayout.pieces).toHaveLength(70);
+    expect(sampleLayout.pieces).toHaveLength(120);
     for (const id of passingLoop.sidingIds) expect(loops[0], id).not.toContain(id);
   });
 
-  it('is a bent loop: six curves on the main line, two more on the siding, one turning the other way', () => {
+  it('is a bent loop: twelve curves on the main line, two more on the siding, one turning the other way', () => {
     const mainLoop = new Set(traceLoops(sampleLayout)[0]);
     const curves = sampleLayout.pieces.filter((p) => p.kind === 'curve');
-    expect(curves.filter((p) => mainLoop.has(p.id))).toHaveLength(6);
+    expect(curves.filter((p) => mainLoop.has(p.id))).toHaveLength(12);
     expect(curves.filter((p) => !mainLoop.has(p.id))).toHaveLength(2);
     expect(byId.get('c-jog-n')).toEqual({ id: 'c-jog-n', kind: 'curve', col: 12 + O.col, row: 8 + O.row, rotation: 1 });
   });
@@ -85,13 +85,13 @@ describe('sampleLayout', () => {
     });
   });
 
-  // The main route is 58 cells of straight (two of them turnouts) and six quarter circles
+  // The main route is 100 cells of straight (two of them turnouts) and twelve quarter circles
   // of radius 1/2 (π/4 each); the siding adds four straights and two more quarter circles.
-  it('is 58 + 3π/2 cells long on the main route and 62 + 2π counting every piece', () => {
+  it('is 102 + 3π cells long on the main route and 106 + 7π/2 counting every piece', () => {
     const mainLoop = new Set(traceLoops(sampleLayout)[0]);
     const length = (ps: TrackPiece[]): number => ps.reduce((sum, p) => sum + pieceLength(p), 0);
-    expect(length(sampleLayout.pieces.filter((p) => mainLoop.has(p.id)))).toBeCloseTo(58 + (3 * Math.PI) / 2, 9);
-    expect(length(sampleLayout.pieces)).toBeCloseTo(62 + 2 * Math.PI, 9);
+    expect(length(sampleLayout.pieces.filter((p) => mainLoop.has(p.id)))).toBeCloseTo(102 + 3 * Math.PI, 9);
+    expect(length(sampleLayout.pieces)).toBeCloseTo(106 + (7 * Math.PI) / 2, 9);
   });
 
   it('has every reserved piece, each a straight, and room for a station', () => {
@@ -122,6 +122,7 @@ describe('sampleLayout', () => {
     const blocked = new Set([
       ...sampleLayout.pieces.map(key),
       ...road.map(key),
+      ...stationsOf(sampleLayout).flatMap((st) => [...stationCells(sampleLayout, st), ...forecourtCells(sampleLayout, st)]).map(key),
       ...Object.values(reservedZones).flatMap((z) => z.clearCells.map(key)),
     ]);
     expect(road.length).toBeGreaterThan(0);
@@ -130,23 +131,23 @@ describe('sampleLayout', () => {
     }
   });
 
-  it('has thirty-five trees and five buildings', () => {
-    expect(sampleLayout.scenery.filter((s) => s.kind === 'tree')).toHaveLength(35);
-    expect(sampleLayout.scenery.filter((s) => s.kind === 'building')).toHaveLength(5);
-    expect(sampleLayout.scenery).toHaveLength(40);
+  it('has forty-eight trees and nine buildings', () => {
+    expect(sampleLayout.scenery.filter((s) => s.kind === 'tree')).toHaveLength(48);
+    expect(sampleLayout.scenery.filter((s) => s.kind === 'building')).toHaveLength(9);
+    expect(sampleLayout.scenery).toHaveLength(57);
   });
 
-  it('the road is a station street, a junction and a country road: 27 pieces, 25 on the drive', () => {
+  it('the road is a station street, a junction, a country road and a west leg: 48 pieces, 46 on the drive', () => {
     const route = roadRoute(sampleLayout);
-    expect(road).toHaveLength(27);
-    expect(route).toHaveLength(25);
+    expect(road).toHaveLength(48);
+    expect(route).toHaveLength(46);
     expect(route[0]).toBe('r-street-8');
-    expect(route[route.length - 1]).toBe('r-south-18');
+    expect(route[route.length - 1]).toBe('r-west-0');
     expect(route).toContain('r-junction');
-    expect(route).toContain('r-south-8');
+    for (const id of ['r-south-8', 'r-west-20', 'r-west-2']) expect(route).toContain(id);
     expect(route).not.toContain('r-town-18');
     const connected = roadConnected(sampleLayout);
-    expect(connected).toHaveLength(27);
+    expect(connected).toHaveLength(48);
     expect(connected).toContain('r-town-18');
     expect(connected).toContain('r-town-19');
     for (const piece of road) {
@@ -154,9 +155,8 @@ describe('sampleLayout', () => {
     }
     expect(road.find((p) => p.id === 'r-corner')).toBeUndefined();
     expect(road.find((p) => p.id === 'r-junction')?.kind).toBe('tee');
-    // The south end leaves the board through its S port.
-    const last = road.find((p) => p.id === 'r-south-18');
-    expect(last).toMatchObject({ col: 17 + O.col, row: sampleLayout.board.rows - 1, kind: 'straight' });
+    // The west end leaves the board through its W port.
+    expect(road.find((p) => p.id === 'r-west-0')).toMatchObject({ col: 0, row: 19, kind: 'straight' });
   });
 
   it('puts sidewalks on the station street and the village street, and none on the country road', () => {
@@ -167,58 +167,67 @@ describe('sampleLayout', () => {
     for (const id of ['r-street-corner', 'r-junction', 'r-town-18', 'r-town-19']) {
       expect(road.find((p) => p.id === id)?.sidewalks, id).toBe(true);
     }
-    for (const piece of road.filter((p) => p.id.startsWith('r-south-'))) {
+    for (const piece of road.filter((p) => p.id.startsWith('r-south-') || p.id.startsWith('r-west-'))) {
       expect(piece.sidewalks, piece.id).toBeUndefined();
     }
     const crossing = road.find((p) => key(p) === key({ col: 17 + O.col, row: 8 + O.row }));
     expect(crossing?.sidewalks).toBeUndefined();
   });
 
-  it('has exactly one level crossing, on the reserved piece', () => {
+  it('has three level crossings, each a straight road over a straight track at right angles', () => {
     const found = levelCrossings(sampleLayout);
-    expect(found).toHaveLength(1);
-    expect(found[0]).toMatchObject({ col: 17 + O.col, row: 8 + O.row, roadPieceId: 'r-south-8' });
+    expect(found).toEqual([
+      { id: 'crossing-r-south-8', col: 25, row: 13, trackPieceId: 's-southeast-17', roadPieceId: 'r-south-8' },
+      { id: 'crossing-r-west-20', col: 20, row: 19, trackPieceId: 's-jog-14', roadPieceId: 'r-west-20' },
+      { id: 'crossing-r-west-2', col: 2, row: 19, trackPieceId: 's-far-west-19', roadPieceId: 'r-west-2' },
+    ]);
     expect(found[0]?.trackPieceId).toBe(reservedZones.crossing.pieceIds[0]);
-  });
-
-  it('the road meets the track only at the reserved crossing', () => {
-    const roadCells = new Set(road.map(key));
+    // The only squares track and road share are those three, each straight over straight, turned a quarter.
+    const roadCells = new Map(road.map((p) => [key(p), p]));
     const shared = sampleLayout.pieces.filter((p) => roadCells.has(key(p)));
-    expect(shared.map(key)).toEqual([key({ col: 17 + O.col, row: 8 + O.row })]);
-    const [track] = shared;
-    expect(track?.id).toBe(reservedZones.crossing.pieceIds[0]);
-    const over = road.find((p) => key(p) === key({ col: 17 + O.col, row: 8 + O.row }));
-    expect(track?.kind).toBe('straight');
-    expect(over?.kind).toBe('straight');
-    expect(track?.rotation).toBe(0);
-    expect(over?.rotation).toBe(1);
+    expect(shared.map(key)).toEqual(['25,13', '20,19', '2,19']);
+    for (const track of shared) {
+      const over = roadCells.get(key(track));
+      expect(track.kind).toBe('straight');
+      expect(over?.kind).toBe('straight');
+      expect(((track.rotation - (over?.rotation ?? 0)) % 2 + 2) % 2).toBe(1);
+    }
   });
 
-  it('holds at least three trees and two buildings, inside and outside the loop', () => {
+  it('holds trees and buildings, inside and outside the loop', () => {
     const trees = sampleLayout.scenery.filter((s) => s.kind === 'tree');
     const buildings = sampleLayout.scenery.filter((s) => s.kind === 'building');
     expect(trees.length).toBeGreaterThanOrEqual(3);
     expect(buildings.length).toBeGreaterThanOrEqual(2);
-    const inside = ({ col, row }: { col: number; row: number }): boolean => {
-      const c = col - O.col;
-      const r = row - O.row;
-      return (c >= 2 && c <= 21 && r >= 2 && r <= 7) || (c >= 2 && c <= 11 && r >= 8 && r <= 11);
-    };
+    const within = (c: number, r: number, c0: number, c1: number, r0: number, r1: number): boolean => c >= c0 && c <= c1 && r >= r0 && r <= r1;
+    const inside = ({ col, row }: { col: number; row: number }): boolean =>
+      within(col, row, 10, 29, 7, 13) || within(col, row, 26, 37, 2, 5) || within(col, row, 10, 19, 14, 21) || within(col, row, 3, 9, 15, 21);
     expect(sampleLayout.scenery.some(inside)).toBe(true);
     expect(sampleLayout.scenery.some((s) => !inside(s))).toBe(true);
   });
 
-  it('has one station on the reserved north straight', () => {
+  it('has three stations with distinct names, Northfield first', () => {
     const stations = stationsOf(sampleLayout);
-    expect(stations).toHaveLength(1);
-    const [station] = stations;
-    if (!station) return;
-    expect(station.pieceIds).toEqual([...reservedZones.station.pieceIds]);
-    expect(station.side).toBe('S');
-    const clear = new Set(reservedZones.station.clearCells.map((c) => `${c.col},${c.row}`));
-    const cells = stationCells(sampleLayout, station);
-    expect(cells).toEqual(Array.from({ length: 8 }, (_, i) => ({ col: 8 + i + O.col, row: 2 + O.row })));
-    for (const cell of cells) expect(clear.has(`${cell.col},${cell.row}`), `${cell.col},${cell.row}`).toBe(true);
+    expect(stations.map((s) => s.id)).toEqual(['station-1', 'station-2', 'station-3']);
+    expect(stations.map((s) => s.name)).toEqual(['Northfield', 'Eastgate', 'Southmoor']);
+    const [north, east, south] = stations;
+    if (!north || !east || !south) return;
+    expect(north.pieceIds).toEqual([...reservedZones.station.pieceIds]);
+    expect(north.side).toBe('S');
+    expect(stationCells(sampleLayout, north)).toEqual(Array.from({ length: 8 }, (_, i) => ({ col: 8 + i + O.col, row: 2 + O.row })));
+    expect(stationCells(sampleLayout, east)).toEqual(range(28, 35).map((col) => ({ col, row: 2 })));
+    expect(stationCells(sampleLayout, south)).toEqual(range(6, 13).map((col) => ({ col, row: 21 })));
+    const zones = [reservedZones.station, reservedZones.stationEast, reservedZones.stationSouth];
+    stations.forEach((station, i) => {
+      const clear = new Set((zones[i]?.clearCells ?? []).map(key));
+      expect(station.pieceIds).toEqual([...(zones[i]?.pieceIds ?? [])]);
+      // Northfield's forecourt is the station street, so only its platform is held in its zone.
+      const owned = i === 0 ? stationCells(sampleLayout, station) : [...stationCells(sampleLayout, station), ...forecourtCells(sampleLayout, station)];
+      for (const cell of owned) {
+        expect(clear.has(key(cell)), `${station.id} ${key(cell)}`).toBe(true);
+      }
+      expect(forecourtClear(sampleLayout, station), station.id).toBe(true);
+    });
   });
 
   it("keeps the station's street side free for a road", () => {

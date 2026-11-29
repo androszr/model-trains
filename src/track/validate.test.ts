@@ -333,11 +333,17 @@ describe('validateLayout', () => {
     it("(success criterion) names the sample road's pieces beyond a removed piece, and nothing when it is whole", () => {
       const gapped: Layout = { ...sampleLayout, road: sampleLayout.road?.filter((p) => p.id !== 'r-south-10') };
       expect(validateLayout(gapped)).toEqual(
-        ['r-south-11', 'r-south-12', 'r-south-13', 'r-south-14', 'r-south-15', 'r-south-16', 'r-south-17', 'r-south-18'].map((id) => expect.objectContaining({ code: 'road-disconnected', id })),
+        [
+          'r-south-11',
+          'r-south-12',
+          'r-south-13',
+          'r-corner-south',
+          ...Array.from({ length: 25 }, (_, i) => `r-west-${24 - i}`),
+        ].map((id) => expect.objectContaining({ code: 'road-disconnected', id })),
       );
       const text = formatIssues(validateLayout(gapped));
-      expect(text.startsWith('The track layout has 8 problems')).toBe(true);
-      expect(text).toContain('"r-south-18"');
+      expect(text.startsWith('The track layout has 29 problems')).toBe(true);
+      expect(text).toContain('"r-west-0"');
       expect(validateLayout(sampleLayout)).toEqual([]);
     });
   });
