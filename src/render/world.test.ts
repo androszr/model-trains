@@ -242,7 +242,7 @@ describe('createLights', () => {
     expect(path).not.toBeNull();
     if (!path) return;
     expect(path.pieceIds.length).toBe(traceLoops(sampleLayout)[0]?.length);
-    expect(path.pieceIds.length).toBe(64);
+    expect(path.pieceIds.length).toBe(114);
     const step = 0.01;
     let prev = path.poseAt(0);
     for (let d = step; d <= path.length; d += step) {

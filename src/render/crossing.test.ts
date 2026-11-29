@@ -36,7 +36,7 @@ describe('buildCrossings', () => {
   it('builds every part of the sample crossing by name', () => {
     const crossings = buildCrossings(sampleLayout);
     expect(crossings.name).toBe('crossings');
-    expect(crossings.children.map((c) => c.name)).toEqual(['crossing-r-south-8']);
+    expect(crossings.children.map((c) => c.name)).toEqual(['crossing-r-south-8', 'crossing-r-west-20', 'crossing-r-west-2']);
     const holder = crossings.children[0];
     expect(holder?.children.map((c) => c.name)).toEqual(['deck-centre', 'deck-left', 'deck-right', 'barrier-near', 'barrier-far']);
     for (const name of ['barrier-near', 'barrier-far']) {
@@ -153,7 +153,7 @@ describe('buildCrossings', () => {
 });
 
 describe('findCrossings', () => {
-  it('returns the sample world\'s one crossing', () => {
-    expect(findCrossings(buildWorld(sampleLayout))).toHaveLength(1);
+  it('returns the sample world\'s three crossings', () => {
+    expect(findCrossings(buildWorld(sampleLayout))).toHaveLength(3);
   });
 });

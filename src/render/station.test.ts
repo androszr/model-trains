@@ -37,7 +37,7 @@ describe('buildStations', () => {
   it('builds every part of the sample station by name', () => {
     const stations = buildStations(sampleLayout);
     expect(stations.name).toBe('stations');
-    expect(stations.children.map((c) => c.name)).toEqual(['station-1']);
+    expect(stations.children.map((c) => c.name)).toEqual(['station-1', 'station-2', 'station-3']);
     const parts = (stations.children[0]?.children ?? []).map((c) => c.name);
     expect(parts).toEqual([
       'platform',

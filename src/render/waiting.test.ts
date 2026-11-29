@@ -33,6 +33,17 @@ describe('buildWaiting', () => {
     expect(shown(rig)).toEqual([0, 0, 0]);
   });
 
+  it('shows the count at one station only when given its id', () => {
+    const rig = buildWaiting(sampleLayout, capacity);
+    const at = (id: string): number[] => ((rig.group.getObjectByName(`waiting-${id}`)?.children ?? []) as InstancedMesh[]).map((m) => m.count);
+    rig.setCount(3, 'station-1');
+    expect(at('station-1')).toEqual([3, 3, 3]);
+    expect(at('station-2')).toEqual([0, 0, 0]);
+    expect(at('station-3')).toEqual([0, 0, 0]);
+    rig.setCount(3);
+    for (const id of ['station-1', 'station-2', 'station-3']) expect(at(id), id).toEqual([3, 3, 3]);
+  });
+
   it('is the same pool every time', () => {
     const a = buildWaiting(sampleLayout, capacity);
     const b = buildWaiting(sampleLayout, capacity);

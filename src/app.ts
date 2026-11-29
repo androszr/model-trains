@@ -699,6 +699,7 @@ export function startApp(
   // The track is level everywhere today, so the slope under the engine is 0. The "climbing stretch" follow-up card replaces this constant with a lookup along the path at the engine's distance.
   const slopeUnderEngine = 0;
   // The timetable starts fresh on every visit; nothing is saved.
+  // The timetable serves the first station (Northfield); a follow-up card extends it to the others.
   const station = stationsOf(layout)[0];
   const span = station ? stationSpan(layout, station) : undefined;
   let timetable = createTimetable(DEFAULT_TIMETABLE_CONFIG);
@@ -783,7 +784,7 @@ export function startApp(
       timetableUi.render(timetable);
       if (timetable.waiting !== shownWaiting) {
         shownWaiting = timetable.waiting;
-        waitingFigures.setCount(shownWaiting);
+        waitingFigures.setCount(shownWaiting, station?.id);
       }
     }
     // After this frame's barriers are stepped, so the cars see what the lamps show.

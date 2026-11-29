@@ -39,7 +39,7 @@ describe('buildPeople', () => {
 
   it('holds one station group with legs, torsos and heads', () => {
     expect(rig.group.name).toBe('people');
-    expect(rig.group.children.map((c) => c.name)).toEqual(['people-station-1']);
+    expect(rig.group.children.map((c) => c.name)).toEqual(['people-station-1', 'people-station-2', 'people-station-3']);
     expect(parts(rig.group).map((m) => m.name)).toEqual(['legs', 'torsos', 'heads']);
   });
 
