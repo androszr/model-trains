@@ -208,6 +208,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `trainMass`, `loadedConfig(config, load)` returns a `ThrottleConfig` whose
   rates account for wagon count and gradient; `travelGradient` signs the slope
   by direction; the gradient input is 0 until a sloped stretch exists.
+  `stopScore.ts` (plan `plans/2026-11-15-station-stop-challenge.md`) judges a halt alongside a platform against a mark half a square before its far end (`cameToRest`, `leadingEdge`, `scoreStop`, `describeStop`); the best score is per visit, in memory, shown in `#stop-readout`.
   `throttle.ts` also has `throttleEffort` (how hard the engine works, 0 to 1).
   `consist.ts` is the train's length (`clampWagonCount`, `canChangeWagons`,
   `changeWagons`, `describeWagons`); `controls.ts` also holds
