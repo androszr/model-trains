@@ -197,7 +197,8 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   constructs in plain Node, which is the seam the tests use; only `src/app.ts`
   touches `WebGLRenderer` and `OrbitControls`, and no test imports it.
   `trackpad.ts` (touchpad and touch-screen gestures, pure: `classifyWheel` tells a mouse wheel, a touchpad scroll and a pinch apart; `touchpadStep`/`gestureStep` turn a two-finger scroll, Shift/Option-scroll and a Safari pinch-twist into a camera-key step, and `twoFingerStep` does the same for two fingers on a touch screen (pinch, twist, slide, as on a phone; the orbit controls keep only one finger); `app.ts` adds them to the held keys' step each frame).
-  `follow.ts` (follow-the-train target maths and the F key; imports `isTypingTarget` from `src/drive/keys.ts`, pure, as `cameraKeys.ts` does — the only render → drive imports).
+  `station.ts` also stands a stop board at each of the station's two marks, read from `src/drive/stopScore.ts`'s `stopMark` (the one home of the mark) and placed by `besidePath` in `src/track/path.ts`.
+  `follow.ts` (follow-the-train target maths and the F key; imports `isTypingTarget` from `src/drive/keys.ts`, pure, as `cameraKeys.ts` does; with `station.ts`'s `stopMark` import these are the only render → drive imports).
 - `src/drive/` — pure driving logic (`throttle.ts` state + `stepThrottle(dt)`,
   `keys.ts` key → action, `controls.ts` the throttle's DOM adapter, `timetablePanel.ts` the timetable's); imports nothing
   from `src/render/` or `three`; `src/app.ts` joins `throttle.speed` to the
@@ -242,8 +243,9 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   (lint gate). `src/app.ts` is the one place that names `new AudioContext()`.
 - `src/render/` and `src/app.ts` may import `src/track/` and `src/layouts/`,
   and `src/app.ts` imports `src/drive/`; never the reverse (lint gate). The
-  one exception is `src/render/follow.ts`, which imports the pure
-  `isTypingTarget` from `src/drive/keys.ts`.
+  exceptions are `src/render/follow.ts` and `src/render/cameraKeys.ts`, which import the pure
+  `isTypingTarget` from `src/drive/keys.ts`, and `src/render/station.ts`, which imports the pure
+  `stopMark` from `src/drive/stopScore.ts` for the stop board.
 
 **Board space.** Origin at the board's north-west corner; `x` grows east with
 `col`, `z` grows south with `row`; north is −z; `CELL_SIZE` is 1. Cell

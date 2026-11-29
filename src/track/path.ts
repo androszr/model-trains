@@ -23,6 +23,13 @@ export interface Pose {
   heading: number;
 }
 
+/** A spot beside the loop, in board space, and the direction of travel there. */
+export interface SidePlacement {
+  x: number;
+  z: number;
+  heading: number;
+}
+
 export interface TrackPath {
   /** Total length of one lap, in board units. */
   readonly length: number;
@@ -101,4 +108,15 @@ export function buildLoopPath(layout: Layout): TrackPath | null {
   };
 
   return { length, pieceIds: ids, starts, poseAt };
+}
+
+/**
+ * A point `offset` to the `side` of the centreline after travelling `distance`
+ * round the loop, facing the direction of travel there; `offset` 0 is the
+ * centreline.
+ */
+export function besidePath(path: TrackPath, distance: number, side: Heading, offset: number): SidePlacement {
+  const pose = path.poseAt(distance);
+  const step = headingStep(side);
+  return { x: pose.point.x + step.dcol * offset, z: pose.point.z + step.drow * offset, heading: pose.heading };
 }

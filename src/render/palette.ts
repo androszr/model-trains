@@ -18,6 +18,7 @@ export const PALETTE = {
   stationRoof: 0x5a4e6b,
   canopy: 0x3f5f5a,
   signBoard: 0xf2efe6,
+  stopBoard: 0xc8402e,
   bench: 0x7a5232,
   lampPost: 0x2e3338,
   sky: 0xbfd9ec,
