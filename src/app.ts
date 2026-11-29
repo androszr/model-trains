@@ -95,6 +95,7 @@ import { buildWorld } from './render/world';
 import { barriersWanted, createCrossingState, crossingSpan, levelCrossings, stepCrossing, trainExtent } from './track/crossings';
 import { boardSize } from './track/geometry';
 import { stationSpan, stationsOf, trainAtPlatform } from './track/stations';
+import { advanceTarget, arrivalHeading, firstTarget, routeOrder } from './drive/nextStop';
 import { hillClearance } from './track/hill';
 import { advanceAlong } from './track/motion';
 import { buildLoopPath } from './track/path';
@@ -753,13 +754,19 @@ export function startApp(
   // The track is level everywhere today, so the slope under the engine is 0. The "climbing stretch" follow-up card replaces this constant with a lookup along the path at the engine's distance.
   const slopeUnderEngine = 0;
   // The timetable starts fresh on every visit; nothing is saved.
-  // The timetable serves the first station (Northfield); a follow-up card extends it to the others.
-  const station = stationsOf(layout)[0];
-  const span = station ? stationSpan(layout, station) : undefined;
+  // The timetable waits for one target station at a time, Northfield (first on the map) to begin with;
+  // a completed stop moves it on round the loop in the direction the train was heading.
+  const stops = stationsOf(layout)
+    .map((s) => ({ station: s, span: stationSpan(layout, s) }))
+    .filter((s): s is { station: (typeof s)['station']; span: NonNullable<(typeof s)['span']> } => s.span !== undefined);
+  const stopOrder = routeOrder(stops.map((s) => ({ id: s.station.id, start: s.span.start })));
+  const stopById = new Map(stops.map((s) => [s.station.id, s]));
+  let targetId: string | undefined = firstTarget(stops.map((s) => s.station.id));
   let timetable = createTimetable(DEFAULT_TIMETABLE_CONFIG);
   const timetableUi = attachTimetablePanel(ui.timetable ?? NO_TIMETABLE_ELEMENTS);
   let shownWaiting = -1;
-  timetableUi.render(timetable);
+  let stopHeading: 'forward' | 'reverse' = 'forward';
+  timetableUi.render(timetable, undefined, targetId ? stopById.get(targetId)?.station.name : undefined);
   renderer.setAnimationLoop((time) => {
     // three.js hands the frame time in milliseconds; the timer turns it into
     // seconds since the previous frame.
@@ -853,6 +860,9 @@ export function startApp(
       consist.children.forEach((wagon, k) => spinWheels(wagon, wagonWheelAngles[k] ?? 0));
       setTrainLamps(locomotive, consist, throttle.direction);
       // `extent` is both ends of the train, from the same gap sum the wagons are placed by.
+      const target = targetId ? stopById.get(targetId) : undefined;
+      const span = target?.span;
+      const before = timetable;
       timetable = stepTimetable(
         timetable,
         dt,
@@ -864,10 +874,15 @@ export function startApp(
         },
         DEFAULT_TIMETABLE_CONFIG,
       );
-      timetableUi.render(timetable);
-      if (timetable.waiting !== shownWaiting) {
+      // Only the frame a stop becomes `boarded` counts; it stays `boarded` until the train moves on.
+      const shownTarget = targetId;
+      stopHeading = arrivalHeading(stopHeading, before.stop, timetable.stop, headed);
+      targetId = advanceTarget(stopOrder, targetId, before.stop, timetable.stop, stopHeading);
+      const nextTarget = targetId ? stopById.get(targetId) : undefined;
+      timetableUi.render(timetable, undefined, nextTarget?.station.name);
+      if (timetable.waiting !== shownWaiting || targetId !== shownTarget) {
         shownWaiting = timetable.waiting;
-        waitingFigures.setCount(shownWaiting, station?.id);
+        waitingFigures.setCount(targetId ? shownWaiting : 0, targetId);
       }
     }
     // After this frame's barriers are stepped, so the cars see what the lamps show.

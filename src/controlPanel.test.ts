@@ -59,7 +59,7 @@ function pressFor(token: string): KeyLike {
 describe('the page contract', () => {
   const ids = [
     'scene', 'message', 'throttle', 'view', 'timetable', 'throttle-readout', 'stop-readout', 'reset-view', 'time-of-day', 'follow-train', 'mute',
-    'train', 'wagons', 'wagons-readout', 'run-day', 'timetable-next', 'timetable-waiting', 'timetable-carried', 'timetable-punctuality',
+    'train', 'wagons', 'wagons-readout', 'run-day', 'timetable-station', 'timetable-stop-name', 'timetable-next', 'timetable-waiting', 'timetable-carried', 'timetable-punctuality',
   ];
   it.each(ids)('has #%s exactly once', (id) => {
     expect(idCount(id)).toBe(1);
@@ -83,6 +83,12 @@ describe('the page contract', () => {
   it('nests what the focus rules need and keeps the timetable out of the view panel', () => {
     for (const id of ['train', 'wagons', 'mute']) expect(inside(id, 'throttle')).toBe(true);
     expect(inside('timetable', 'view')).toBe(false);
+  });
+
+  it('has the next-stop sign inside the timetable, announced politely', () => {
+    expect(inside('timetable-station', 'timetable')).toBe(true);
+    expect(html).toMatch(/<output id="timetable-station" aria-live="polite"/);
+    expect(html).toMatch(/<output id="timetable-station"[^>]*>Next stop: Northfield</);
   });
 
   it('titles every group', () => {

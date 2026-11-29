@@ -16,7 +16,7 @@ class Fake {
 }
 
 function rig() {
-  const els = { panel: new Fake(), next: new Fake(), waiting: new Fake(), carried: new Fake(), punctuality: new Fake() };
+  const els = { panel: new Fake(), stationRow: Object.assign(new Fake(), { hidden: false, title: '' }), station: new Fake(), stationName: new Fake(), next: new Fake(), waiting: new Fake(), carried: new Fake(), punctuality: new Fake() };
   const panel = attachTimetablePanel(els as unknown as Parameters<typeof attachTimetablePanel>[0]);
   return { els, panel };
 }
@@ -52,6 +52,22 @@ describe('attachTimetablePanel', () => {
     panel.render(base);
     panel.render({ ...base });
     for (const el of [els.next, els.waiting, els.carried, els.punctuality]) expect(el.writes).toBe(1);
+  });
+
+  it('writes the station name once, and an empty name clears it and hides the row', () => {
+    const { els, panel } = rig();
+    panel.render(base, undefined, 'Northfield');
+    panel.render({ ...base }, undefined, 'Northfield');
+    expect(els.station.textContent).toBe('Next stop: Northfield');
+    expect(els.stationName.textContent).toBe('Northfield');
+    expect(els.station.writes).toBe(1);
+    expect(els.stationRow.hidden).toBe(false);
+    expect(els.stationRow.title).toBe('Next stop: Northfield');
+    panel.render(base, undefined, 'Eastgate');
+    expect(els.station.textContent).toBe('Next stop: Eastgate');
+    panel.render(base);
+    expect(els.station.textContent).toBe('');
+    expect(els.stationRow.hidden).toBe(true);
   });
 
   it('never throws with missing elements, and disposes', () => {
