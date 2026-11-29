@@ -98,7 +98,7 @@ export const reservedZones: Readonly<Record<'station' | 'tunnel' | 'crossing' | 
 
 /**
  * The original block, in its own numbering (24 × 14, moved by `LAYOUT_OFFSET`):
- * the bent loop's north, east, middle and west stretches, the village, the
+ * the bent loop's north, east, middle and west stretches, the village and its back-street block, the
  * station street, the country road down column 17 (cut short at row 13 where
  * it now turns west), the hill and tunnel on the west side and the passing
  * loop. Its pieces were trimmed where the loop now leaves for the two lobes
@@ -140,9 +140,14 @@ const originalLayout: Layout = {
     { id: 'building-1', kind: 'building', col: 5, row: 9 },
     { id: 'building-2', kind: 'building', col: 20, row: 4 },
     { id: 'building-3', kind: 'building', col: 14, row: 11 },
-    // The village street: one house north of it, one south.
-    { id: 'building-4', kind: 'building', col: 18, row: 3 },
+    // The village: a house south of the village street, one east of the block
+    // loop (moved from inside it), and four around the loop's other sides.
+    { id: 'building-4', kind: 'building', col: 20, row: 3 },
     { id: 'building-5', kind: 'building', col: 19, row: 5 },
+    { id: 'building-10', kind: 'building', col: 17, row: 2 },
+    { id: 'building-11', kind: 'building', col: 20, row: 2 },
+    { id: 'building-12', kind: 'building', col: 18, row: 1 },
+    { id: 'building-13', kind: 'building', col: 19, row: 1 },
     // New trees are named by their cell; the id also picks each tree's shape,
     // size and offset (see `src/render/scenery.ts`).
     // The north-west wood, around tree-3, inside the loop.
@@ -184,15 +189,20 @@ const originalLayout: Layout = {
   // car drives in from there). The street runs along the station's front
   // (row 3) with sidewalks, turns the corner at (17, 3) and meets the village
   // street at the T-junction (17, 4); the village street (cols 18-19) is a side
-  // road off it. The country road runs on south through the reserved crossing
+  // road off it, with two tees and a second block loop north of it. The country road runs on south through the reserved crossing
   // corridor (col 17), over the track at (17, 8) and off the board's south
-  // edge, with no sidewalks. 27 pieces.
+  // edge, with no sidewalks. 31 pieces.
   road: [
     ...withSidewalks(straightsAlongRow(3, range(8, 16), 'r-street')),
     { id: 'r-street-corner', kind: 'curve', col: 17, row: 3, rotation: 2, sidewalks: true },
     { id: 'r-junction', kind: 'tee', col: 17, row: 4, rotation: 3, sidewalks: true },
-    { id: 'r-town-18', kind: 'straight', col: 18, row: 4, rotation: 0, sidewalks: true },
-    { id: 'r-town-19', kind: 'straight', col: 19, row: 4, rotation: 0, sidewalks: true },
+    { id: 'r-town-18', kind: 'tee', col: 18, row: 4, rotation: 2, sidewalks: true },
+    { id: 'r-town-19', kind: 'tee', col: 19, row: 4, rotation: 2, sidewalks: true },
+    // The back street: a closed block loop north of the village street, joined to it by the two tees.
+    { id: 'r-block-w', kind: 'straight', col: 18, row: 3, rotation: 1, sidewalks: true },
+    { id: 'r-block-e', kind: 'straight', col: 19, row: 3, rotation: 1, sidewalks: true },
+    { id: 'r-block-nw', kind: 'curve', col: 18, row: 2, rotation: 1, sidewalks: true },
+    { id: 'r-block-ne', kind: 'curve', col: 19, row: 2, rotation: 2, sidewalks: true },
     ...straightsAlongCol(17, range(5, 13), 'r-south'),
     { id: 'r-corner-south', kind: 'curve', col: 17, row: 14, rotation: 3 },
   ],
