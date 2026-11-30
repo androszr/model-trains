@@ -3,8 +3,8 @@
  * scenery position. Origin at the board's north-west corner, `x` grows east
  * with `col`, `z` grows south with `row`; north is −z. No rendering types.
  */
-import { CELL_SIZE, CURVE_RADIUS, CURVE_SEGMENTS, ROAD_WIDTH, SIDEWALK_WIDTH, SLEEPER_SPACING, TRACK_GAUGE, TREE_SCATTER } from './constants';
-import { divergingPort, headingStep, isTurnout, portsOf, rotateHeading, teeStem } from './pieces';
+import { CAR_PARK_BAY_DEPTH, CAR_PARK_BAY_SETBACK, CAR_PARK_BAY_WIDTH, CAR_PARK_BAYS, CELL_SIZE, CURVE_RADIUS, CURVE_SEGMENTS, ROAD_LINE_WIDTH, ROAD_WIDTH, SIDEWALK_WIDTH, SLEEPER_SPACING, TRACK_GAUGE, TREE_SCATTER } from './constants';
+import { carParkEntrance, divergingPort, headingStep, isTurnout, portsOf, rotateHeading, teeStem } from './pieces';
 import type { TurnoutRoute } from './turnouts';
 import type { Heading, Layout, PieceKind, Point2, PortalPlacement, SleeperPlacement, TrackPiece } from './types';
 
@@ -185,7 +185,7 @@ export function railLines(piece: PieceShape): [Point2[], Point2[]] {
 }
 
 /** What the road geometry needs of a road piece. */
-export type RoadShape = Pick<TrackPiece, 'col' | 'row' | 'rotation'> & { kind: PieceKind | 'tee' };
+export type RoadShape = Pick<TrackPiece, 'col' | 'row' | 'rotation'> & { kind: PieceKind | 'tee' | 'car-park' };
 
 /**
  * A tee as its parts: the through leg (a straight with the tee's rotation, run
@@ -199,9 +199,10 @@ export function teeLegs(piece: RoadShape): { through: PieceShape; stem: Heading 
   };
 }
 
-/** The shape a road piece is walked and offset as: a tee is its through leg. */
+/** The shape a road piece is walked and offset as: a tee is its through leg, a car park a straight along its entrance axis. */
 function roadLeg(piece: RoadShape): PieceShape {
   if (piece.kind === 'tee') return teeLegs(piece).through;
+  if (piece.kind === 'car-park') return { kind: 'straight', col: piece.col, row: piece.row, rotation: piece.rotation };
   return piece as PieceShape;
 }
 
@@ -211,6 +212,10 @@ function roadLeg(piece: RoadShape): PieceShape {
  * semantics. A tee gives its through leg.
  */
 export function roadCenterline(piece: RoadShape): Point2[] {
+  if (piece.kind === 'car-park') {
+    // The aisle: from the entrance port to the middle of the square.
+    return [portPoint(piece.col, piece.row, carParkEntrance(piece)), cellCenter(piece.col, piece.row)];
+  }
   return offsetCenterline(roadLeg(piece), 0);
 }
 
@@ -227,11 +232,11 @@ export function roadEdges(piece: RoadShape, width = ROAD_WIDTH): [Point2[], Poin
 type Strip = [Point2[], Point2[]];
 
 /**
- * A strip given in a tee's local frame (rotation 0: through W→E, stem S;
+ * A strip given in a piece's local frame (rotation 0: a tee's through W→E, stem S, a car park's entrance W;
  * origin the cell centre; x east, z south), as `[left, right]` of its travel
  * direction, turned into board space for the piece's rotation.
  */
-function teeStrip(piece: RoadShape, left: [number, number][], right: [number, number][]): Strip {
+function localStrip(piece: RoadShape, left: [number, number][], right: [number, number][]): Strip {
   const centre = cellCenter(piece.col, piece.row);
   const place = ([x, z]: [number, number]): Point2 => {
     let dx = x;
@@ -250,13 +255,18 @@ function teeStrip(piece: RoadShape, left: [number, number][], right: [number, nu
  * stem's port, so no two strips cover the same ground.
  */
 export function roadSurface(piece: RoadShape, width = ROAD_WIDTH): Strip[] {
+  if (piece.kind === 'car-park') {
+    // A car park is tarmac wall to wall; `width` does not apply.
+    const edge = CELL_SIZE / 2;
+    return [localStrip(piece, [[-edge, -edge], [edge, -edge]], [[-edge, edge], [edge, edge]])];
+  }
   if (piece.kind !== 'tee') return [roadEdges(piece, width)];
   const half = width / 2;
   const start = ROAD_WIDTH / 2;
   const edge = CELL_SIZE / 2;
   return [
     roadEdges(piece, width),
-    teeStrip(
+    localStrip(
       piece,
       [
         [half, start],
@@ -271,6 +281,23 @@ export function roadSurface(piece: RoadShape, width = ROAD_WIDTH): Strip[] {
 }
 
 /**
+ * A car park's painted bay lines: `CAR_PARK_BAYS + 1` divider strips, each
+ * `width` wide, standing nose-in against the far edge from the entrance (back
+ * line `CAR_PARK_BAY_SETBACK` inside the edge, running `CAR_PARK_BAY_DEPTH`
+ * towards the entrance), centred across the square.
+ */
+export function carParkBays(piece: RoadShape, width = ROAD_LINE_WIDTH): Strip[] {
+  const back = CELL_SIZE / 2 - CAR_PARK_BAY_SETBACK;
+  const front = back - CAR_PARK_BAY_DEPTH;
+  const strips: Strip[] = [];
+  for (let k = 0; k <= CAR_PARK_BAYS; k += 1) {
+    const z = (k - CAR_PARK_BAYS / 2) * CAR_PARK_BAY_WIDTH;
+    strips.push(localStrip(piece, [[front, z - width / 2], [back, z - width / 2]], [[front, z + width / 2], [back, z + width / 2]]));
+  }
+  return strips;
+}
+
+/**
  * The sidewalk strips of a road piece, each `[left, right]` side lines, each
  * `width` wide and just outside the road's edges. A straight or curve has two.
  * A tee has five: one full strip on the side away from the stem, two short
@@ -278,6 +305,7 @@ export function roadSurface(piece: RoadShape, width = ROAD_WIDTH): Strip[] {
  * two stem strips from the through road's edge to the stem port, none overlapping.
  */
 export function sidewalkStrips(piece: RoadShape, width = SIDEWALK_WIDTH): Strip[] {
+  if (piece.kind === 'car-park') return [];
   const half = ROAD_WIDTH / 2;
   const outer = half + width;
   const edge = CELL_SIZE / 2;
@@ -289,11 +317,11 @@ export function sidewalkStrips(piece: RoadShape, width = SIDEWALK_WIDTH): Strip[
     ];
   }
   return [
-    teeStrip(piece, [[-edge, -outer], [edge, -outer]], [[-edge, -half], [edge, -half]]),
-    teeStrip(piece, [[-edge, half], [-outer, half]], [[-edge, outer], [-outer, outer]]),
-    teeStrip(piece, [[outer, half], [edge, half]], [[outer, outer], [edge, outer]]),
-    teeStrip(piece, [[outer, half], [outer, edge]], [[half, half], [half, edge]]),
-    teeStrip(piece, [[-half, half], [-half, edge]], [[-outer, half], [-outer, edge]]),
+    localStrip(piece, [[-edge, -outer], [edge, -outer]], [[-edge, -half], [edge, -half]]),
+    localStrip(piece, [[-edge, half], [-outer, half]], [[-edge, outer], [-outer, outer]]),
+    localStrip(piece, [[outer, half], [edge, half]], [[outer, outer], [edge, outer]]),
+    localStrip(piece, [[outer, half], [outer, edge]], [[half, half], [half, edge]]),
+    localStrip(piece, [[-half, half], [-half, edge]], [[-outer, half], [-outer, edge]]),
   ];
 }
 

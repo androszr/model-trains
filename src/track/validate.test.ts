@@ -199,6 +199,17 @@ describe('validateLayout', () => {
       ]);
     });
 
+    it('refuses a car park on the track, accepts one off a stem, refuses one turned away, and keeps trees off it', () => {
+      expect(codes(makeLayout(oval(), 4, 3, [], undefined, [road('p', 'car-park', 1, 2, 0)]))).toEqual(['road-on-track']);
+      const stem = [road('n', 'straight', 1, 0, 1), road('t', 'tee', 1, 1, 3), road('s', 'straight', 1, 2, 1)];
+      expect(validateLayout(makeLayout([], 4, 4, [], undefined, [...stem, road('p', 'car-park', 2, 1, 0)]))).toEqual([]);
+      expect(validateLayout(makeLayout([], 4, 4, [], undefined, [...stem, road('p', 'car-park', 2, 1, 1)]))).toEqual([
+        expect.objectContaining({ code: 'road-disconnected', id: 'p' }),
+      ]);
+      const treed = makeLayout([], 4, 4, [{ id: 'tr', kind: 'tree', col: 2, row: 1 }], undefined, [...stem, road('p', 'car-park', 2, 1, 0)]);
+      expect(validateLayout(treed)).toEqual([expect.objectContaining({ code: 'scenery-on-road', id: 'tr' })]);
+    });
+
     it('reports a tree standing on the road', () => {
       const layout = makeLayout([], 4, 4, [{ id: 't', kind: 'tree', col: 2, row: 2 }], undefined, [road('r', 'straight', 2, 2, 1)]);
       expect(validateLayout(layout)).toEqual([expect.objectContaining({ code: 'scenery-on-road', id: 't' })]);

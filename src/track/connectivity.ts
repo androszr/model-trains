@@ -162,6 +162,8 @@ interface RoadGraph {
 function leaveBy(piece: RoadPiece, arriving: Heading): Heading {
   const ports = roadPortsOf(piece);
   const [a, b] = ports;
+  // A car park has one port: the walk turns back through it.
+  if (b === undefined) return a as Heading;
   if (piece.kind === 'tee') {
     // Through port in: the other through port out. Stem in: the first through port out.
     if (arriving === ports[2]) return a as Heading;
@@ -193,8 +195,8 @@ function roadGraph(layout: Layout): RoadGraph {
       break;
     }
   }
-  // A closed ring of road has no open end: drive it from its first piece.
-  const first = roads[0];
+  // A closed ring of road has no open end: drive it from its first piece with two ports (a car park has one).
+  const first = roads.find((piece) => roadPortsOf(piece).length >= 2);
   if (!start && first) start = { piece: first, exit: roadPortsOf(first)[1] as Heading };
   return { roads, joined, start };
 }
@@ -206,7 +208,7 @@ function roadGraph(layout: Layout): RoadGraph {
  * port and follows the road port to port until it reaches an open end or a
  * piece it has already visited. Entering a tee by a through port it leaves by
  * the other through port; entering by the stem it leaves by the first through
- * port (`roadPortsOf` order). `[]` when there is no road. Assumes nothing
+ * port (`roadPortsOf` order). A car park has one port, so a walk ends there. `[]` when there is no road. Assumes nothing
  * about validity and always terminates.
  */
 export function roadRoute(layout: Layout): string[] {

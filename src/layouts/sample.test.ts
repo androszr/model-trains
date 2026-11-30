@@ -4,7 +4,8 @@ import { roadConnected, roadRoute, traceLoops, traceSiding } from '../track/conn
 import { levelCrossings } from '../track/crossings';
 import { pieceCenterline, pieceLength } from '../track/geometry';
 import { forecourtCells, forecourtClear, stationCells, stationsOf } from '../track/stations';
-import type { Point2, TrackPiece } from '../track/types';
+import { roadPortsOf } from '../track/pieces';
+import type { Point2, RoadPiece, TrackPiece } from '../track/types';
 import { validateLayout } from '../track/validate';
 import { LAYOUT_OFFSET as O, passingLoop, reservedZones, sampleLayout } from './sample';
 
@@ -131,15 +132,15 @@ describe('sampleLayout', () => {
     }
   });
 
-  it('has forty-eight trees and thirteen buildings', () => {
-    expect(sampleLayout.scenery.filter((s) => s.kind === 'tree')).toHaveLength(48);
+  it('has forty-six trees and thirteen buildings', () => {
+    expect(sampleLayout.scenery.filter((s) => s.kind === 'tree')).toHaveLength(46);
     expect(sampleLayout.scenery.filter((s) => s.kind === 'building')).toHaveLength(13);
-    expect(sampleLayout.scenery).toHaveLength(61);
+    expect(sampleLayout.scenery).toHaveLength(59);
   });
 
-  it('the road is a station street, a junction, a country road and a west leg run on to the north edge, and a back street: 61 pieces, 55 on the drive', () => {
+  it('the road is a station street, a junction, a country road and a west leg run on to the north edge, and a back street and a station lane: 65 pieces, 55 on the drive', () => {
     const route = roadRoute(sampleLayout);
-    expect(road).toHaveLength(61);
+    expect(road).toHaveLength(65);
     expect(route).toHaveLength(55);
     expect(route[0]).toBe('r-north-0');
     expect(route[route.length - 1]).toBe('r-west-0');
@@ -150,7 +151,7 @@ describe('sampleLayout', () => {
       expect(route, id).not.toContain(id);
       expect(connected, id).toContain(id);
     }
-    expect(connected).toHaveLength(61);
+    expect(connected).toHaveLength(road.length);
     expect(connected).toContain('r-town-18');
     expect(connected).toContain('r-town-19');
     for (const piece of road) {
@@ -160,6 +161,32 @@ describe('sampleLayout', () => {
     expect(road.find((p) => p.id === 'r-junction')?.kind).toBe('tee');
     // The west end leaves the board through its W port.
     expect(road.find((p) => p.id === 'r-west-0')).toMatchObject({ col: 0, row: 19, kind: 'straight' });
+  });
+
+  it('has a lane off the north leg into the wood ending in a station car park', () => {
+    const at = (id: string) => road.find((p) => p.id === id);
+    expect(at('r-north-7')).toMatchObject({ kind: 'tee', col: 15, row: 7, rotation: 1 });
+    expect(at('r-lane-14')).toMatchObject({ kind: 'straight', col: 14, row: 7, rotation: 0 });
+    expect(at('r-lane-corner')).toMatchObject({ kind: 'curve', col: 13, row: 7, rotation: 1 });
+    expect(at('r-lane-13')).toMatchObject({ kind: 'straight', col: 13, row: 8, rotation: 1 });
+    const park = at('r-car-park');
+    expect(park).toMatchObject({ kind: 'car-park', col: 13, row: 9, rotation: 1 });
+    expect(roadPortsOf(park as RoadPiece)).toEqual(['N']);
+    const scenery = (col: number, row: number) => sampleLayout.scenery.find((s) => s.col === col && s.row === row);
+    expect(scenery(13, 8)).toBeUndefined();
+    expect(scenery(13, 9)).toBeUndefined();
+    for (const [col, row] of [[12, 8], [12, 9], [12, 10], [13, 10]] as const) expect(scenery(col, row)?.kind, `${col},${row}`).toBe('tree');
+    const route = roadRoute(sampleLayout);
+    for (const id of ['r-north-6', 'r-north-7', 'r-north-corner']) expect(route).toContain(id);
+    const lane = ['r-lane-14', 'r-lane-corner', 'r-lane-13', 'r-car-park'];
+    const connected = roadConnected(sampleLayout);
+    for (const id of lane) {
+      expect(route, id).not.toContain(id);
+      expect(connected, id).toContain(id);
+    }
+    expect(connected).toHaveLength(road.length);
+    expect(road.length - route.length).toBe(10);
+    expect(validateLayout(sampleLayout)).toEqual([]);
   });
 
   it('has a second street block north of the village street', () => {

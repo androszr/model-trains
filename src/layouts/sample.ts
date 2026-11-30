@@ -101,15 +101,30 @@ export const reservedZones: Readonly<Record<'station' | 'tunnel' | 'crossing' | 
 };
 
 /**
+ * The station lane, in BOARD numbering like `northStreet` (never shifted): it
+ * leaves the tee `r-north-7` westwards on the station's side of the railway,
+ * bends south into the north-west wood and ends at a car park whose entrance
+ * faces north. Off the drive; nothing drives into it yet.
+ */
+const stationLane: RoadPiece[] = [
+  { id: 'r-lane-14', kind: 'straight', col: 14, row: 7, rotation: 0 },
+  { id: 'r-lane-corner', kind: 'curve', col: 13, row: 7, rotation: 1 },
+  { id: 'r-lane-13', kind: 'straight', col: 13, row: 8, rotation: 1 },
+  { id: 'r-car-park', kind: 'car-park', col: 13, row: 9, rotation: 1 },
+];
+
+/**
  * The station street's run on to the north edge, in BOARD numbering (it is
  * never passed through `shiftCell`: most of it lies in the margin, which has
- * no original numbering). Driving order from the edge: eight straights down
- * column 15 (rows 0-7, crossing the track's north straight at row 6), then
+ * no original numbering). Driving order from the edge: seven straights down
+ * column 15 (rows 0-6, crossing the track's north straight at row 6), the tee at row 7 (stem west, the lane), then
  * the corner at (15, 8) whose E port meets `r-street-8`. Only the corner has
  * sidewalks; the north leg is plain country road.
  */
 const northStreet: RoadPiece[] = [
-  ...straightsAlongCol(15, range(0, 7), 'r-north'),
+  ...straightsAlongCol(15, range(0, 6), 'r-north'),
+  // The junction the station lane leaves by: ports N, S and the stem W.
+  { id: 'r-north-7', kind: 'tee', col: 15, row: 7, rotation: 1 },
   { id: 'r-north-corner', kind: 'curve', col: 15, row: 8, rotation: 0, sidewalks: true },
 ];
 
@@ -170,9 +185,8 @@ const originalLayout: Layout = {
     // The north-west wood, around tree-3, inside the loop.
     { id: 'tree-at-3-3', kind: 'tree', col: 3, row: 3 },
     { id: 'tree-at-4-3', kind: 'tree', col: 4, row: 3 },
-    { id: 'tree-at-5-3', kind: 'tree', col: 5, row: 3 },
+    // Two trees of this wood were felled (cells (5,3) and (5,4)): the station lane and its car park stand there.
     { id: 'tree-at-3-4', kind: 'tree', col: 3, row: 4 },
-    { id: 'tree-at-5-4', kind: 'tree', col: 5, row: 4 },
     { id: 'tree-at-3-5', kind: 'tree', col: 3, row: 5 },
     { id: 'tree-at-4-5', kind: 'tree', col: 4, row: 5 },
     { id: 'tree-at-5-5', kind: 'tree', col: 5, row: 5 },
@@ -299,7 +313,7 @@ export const sampleLayout: Layout = {
   pieces: [...originalLayout.pieces.map(shiftCell), ...extension.pieces],
   scenery: [...originalLayout.scenery.map(shiftCell), ...(extension.scenery ?? [])],
   // The north leg goes first so the drive starts at the north edge.
-  road: [...northStreet, ...(originalLayout.road ?? []).map(shiftCell), ...(extension.road ?? [])],
+  road: [...northStreet, ...stationLane, ...(originalLayout.road ?? []).map(shiftCell), ...(extension.road ?? [])],
   structures: [...(originalLayout.structures ?? []), ...(extension.structures ?? [])],
   ...(originalLayout.hill ? { hill: { ...originalLayout.hill, footprint: shiftCell(originalLayout.hill.footprint) } } : {}),
 };

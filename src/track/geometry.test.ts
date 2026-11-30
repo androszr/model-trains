@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { CELL_SIZE, CURVE_RADIUS, CURVE_SEGMENTS, ROAD_WIDTH, SIDEWALK_WIDTH, SLEEPER_SPACING, TRACK_GAUGE, TREE_SCATTER } from './constants';
+import { CAR_PARK_BAY_DEPTH, CAR_PARK_BAYS, CELL_SIZE, CURVE_RADIUS, CURVE_SEGMENTS, ROAD_LINE_WIDTH, ROAD_WIDTH, SIDEWALK_WIDTH, SLEEPER_SPACING, TRACK_GAUGE, TREE_SCATTER } from './constants';
 import {
   boardSize,
+  carParkBays,
   cellCenter,
   legsOf,
   offsetCenterline,
@@ -24,7 +25,7 @@ import {
   sleeperPlacements,
   tunnelLiningLines,
 } from './geometry';
-import { divergingPort, portsOf } from './pieces';
+import { divergingPort, headingStep, portsOf, carParkEntrance } from './pieces';
 import { WEST_RUN, westLoop } from './testLayouts';
 import type { Heading, Point2, Rotation, TrackPiece } from './types';
 
@@ -557,5 +558,63 @@ describe('pointAlongRoute', () => {
     expect(pointAlongRoute(curve, null, false, 0.3)).toEqual(pointAlong(curve, 0.3));
     const back = pointAlongRoute(curve, null, true, 0.3);
     expect(back.point.x).toBeCloseTo(pointAlong(curve, 0.7).point.x, 9);
+  });
+});
+
+describe('road car park', () => {
+  const park = (rotation: Rotation) => ({ kind: 'car-park' as const, col: 2, row: 3, rotation });
+  const centre = cellCenter(2, 3);
+
+  it('has a surface of one strip covering the whole square, at every rotation', () => {
+    for (const rotation of ROTATIONS) {
+      const strips = roadSurface(park(rotation));
+      expect(strips).toHaveLength(1);
+      const [left, right] = strips[0] as [Point2[], Point2[]];
+      const corners = [...left, ...right].map((p) => `${p.x.toFixed(6)},${p.z.toFixed(6)}`).sort();
+      expect(corners).toEqual(['2.000000,3.000000', '2.000000,4.000000', '3.000000,3.000000', '3.000000,4.000000'].sort());
+    }
+  });
+
+  it('paints CAR_PARK_BAYS + 1 bay lines on the far half from the entrance, inside the cell', () => {
+    for (const rotation of ROTATIONS) {
+      const step = headingStep(carParkEntrance(park(rotation)));
+      const bays = carParkBays(park(rotation));
+      expect(bays).toHaveLength(CAR_PARK_BAYS + 1);
+      for (const [left, right] of bays) {
+        for (const p of [...left, ...right]) {
+          expect(p.x).toBeGreaterThanOrEqual(2 - EPS);
+          expect(p.x).toBeLessThanOrEqual(3 + EPS);
+          expect(p.z).toBeGreaterThanOrEqual(3 - EPS);
+          expect(p.z).toBeLessThanOrEqual(4 + EPS);
+          expect((p.x - centre.x) * step.dcol + (p.z - centre.z) * step.drow).toBeLessThanOrEqual(EPS);
+        }
+        expect(dist(left[0] as Point2, right[0] as Point2)).toBeCloseTo(ROAD_LINE_WIDTH, 9);
+        expect(dist(left[0] as Point2, left[1] as Point2)).toBeCloseTo(CAR_PARK_BAY_DEPTH, 9);
+      }
+    }
+  });
+
+  it('turns the bays with the piece', () => {
+    const turn = (p: Point2): Point2 => ({ x: centre.x - (p.z - centre.z), z: centre.z + (p.x - centre.x) });
+    const zero = carParkBays(park(0));
+    const one = carParkBays(park(1));
+    zero.forEach(([left, right], i) => {
+      const [l1, r1] = one[i] as [Point2[], Point2[]];
+      left.map(turn).forEach((p, j) => {
+        expect(p.x).toBeCloseTo((l1[j] as Point2).x, 9);
+        expect(p.z).toBeCloseTo((l1[j] as Point2).z, 9);
+      });
+      right.map(turn).forEach((p, j) => {
+        expect(p.x).toBeCloseTo((r1[j] as Point2).x, 9);
+        expect(p.z).toBeCloseTo((r1[j] as Point2).z, 9);
+      });
+    });
+  });
+
+  it('has an aisle for a centre line, from the entrance port to the centre, and no sidewalks', () => {
+    for (const rotation of ROTATIONS) {
+      expect(roadCenterline(park(rotation))).toEqual([portPoint(2, 3, carParkEntrance(park(rotation))), centre]);
+      expect(sidewalkStrips(park(rotation))).toEqual([]);
+    }
   });
 });

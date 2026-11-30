@@ -51,14 +51,20 @@ export interface Station {
 
 export type Structure = Station;
 
-/** The kinds a road may be made of: the track's two, plus the road-only T-junction. */
-export type RoadPieceKind = 'straight' | 'curve' | 'tee';
+/**
+ * The kinds a road may be made of: the track's two, plus the road-only T-junction and car park.
+ * `'car-park'` was added without a `version` bump: an older build reports `unknown-kind` for it.
+ */
+export type RoadPieceKind = 'straight' | 'curve' | 'tee' | 'car-park';
 
 /**
  * A piece of road: the same grid semantics as a `TrackPiece` (a straight or a
  * quarter curve on one cell, ports on cell-edge midpoints), drawn as road.
  * A `tee` has three ports: at rotation 0 it runs through W and E with its stem
- * to the S; each rotation step turns all three clockwise. `sidewalks` is
+ * to the S; each rotation step turns all three clockwise. A `car-park` is a
+ * whole square of tarmac with one port, its entrance (W at rotation 0, turning
+ * clockwise with the rotation), and painted bays at the back; its `sidewalks`
+ * mark is ignored. `sidewalks` is
  * optional: absent (or anything but `true`) means a plain road with no
  * sidewalks.
  */

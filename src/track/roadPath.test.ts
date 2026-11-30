@@ -144,3 +144,20 @@ describe('buildRoadPath', () => {
     expect(turn).toBeCloseTo(Math.PI / 2, 6);
   });
 });
+
+describe('buildRoadPath, a drive ending in a car park', () => {
+  it('drives on into the car park and poses inside it', () => {
+    const road: RoadPiece[] = [
+      { id: 'a', kind: 'straight', col: 0, row: 1, rotation: 0 },
+      { id: 'p', kind: 'car-park', col: 1, row: 1, rotation: 0 },
+    ];
+    const path = buildRoadPath(makeLayout([], 4, 4, [], undefined, road));
+    if (!path) throw new Error('expected a drive');
+    expect(path.pieceIds).toEqual(['a', 'p']);
+    expect(path.length).toBeCloseTo(2, 9);
+    const pose = path.poseAt(1.5);
+    expect(pose.point.x).toBeGreaterThan(1);
+    expect(pose.point.x).toBeLessThan(2);
+    expect(pose.point.z).toBeCloseTo(1.5, 9);
+  });
+});
