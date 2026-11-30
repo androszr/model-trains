@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { goodsRun, sampleLayout } from '../layouts/sample';
-import { stationSpan, stationsOf } from '../track/stations';
+import { buildLoopPath } from '../track/path';
+import { createRoute, loopDistanceAt } from '../track/route';
+import { stationSpan, stationsOf, spanContains } from '../track/stations';
+import { defaultSettings, toggleTurnout, turnoutIds } from '../track/turnouts';
 import { advanceTarget, arrivalHeading, firstTarget, nextStation, nextStopText, routeOrder } from './nextStop';
 
 describe('routeOrder', () => {
@@ -68,4 +71,41 @@ describe('arrivalHeading', () => {
     expect(kept).toBe('reverse');
     expect(advanceTarget(['a', 'b', 'c'], 'b', 'dwelling', 'boarded', kept)).toBe('a');
   });
+});
+
+describe('the next stop matches the platform the train really reaches', () => {
+  // `startApp` advances the target with `nextStation(order, …, 'forward')` after a stop, so driving
+  // forward must reach the passenger platforms in `routeOrder`, whichever way the turnouts are set.
+  // Otherwise "Next stop" would name one station while the people board at another.
+  for (const thrown of [false, true]) {
+    it(`visits the passenger platforms in route order driving forward (turnouts ${thrown ? 'thrown' : 'straight'})`, () => {
+      const path = buildLoopPath(sampleLayout);
+      expect(path).not.toBeNull();
+      if (!path) return;
+      let settings = defaultSettings(sampleLayout);
+      if (thrown) for (const id of turnoutIds(sampleLayout)) settings = toggleTurnout(settings, id);
+      const stops = stationsOf(sampleLayout).filter((s) => s.id !== goodsRun.yardId).flatMap((station) => {
+        const span = stationSpan(sampleLayout, station);
+        return span ? [{ id: station.id, span }] : [];
+      });
+      const order = routeOrder(stops.map((s) => ({ id: s.id, start: s.span.start })));
+      const route = createRoute(sampleLayout, settings);
+      expect(route).not.toBeNull();
+      if (!route) return;
+      let distance = route.advance(0, 0, settings, 0.5, 0.5).distance;
+      const visited: string[] = [];
+      // Two laps in small steps.
+      for (let i = 0; i < Math.ceil((2 * path.length) / 0.05); i += 1) {
+        distance = route.advance(distance, 0.05, settings, 0.5, 0.5).distance;
+        const along = loopDistanceAt(route, path, distance);
+        if (along === null) continue;
+        const here = stops.find((s) => spanContains(s.span, along, path.length));
+        if (here && visited[visited.length - 1] !== here.id) visited.push(here.id);
+      }
+      expect(visited.length).toBeGreaterThanOrEqual(order.length + 1);
+      for (let k = 1; k < visited.length; k += 1) {
+        expect(nextStation(order, visited[k - 1] as string, 'forward')).toBe(visited[k]);
+      }
+    });
+  }
 });
