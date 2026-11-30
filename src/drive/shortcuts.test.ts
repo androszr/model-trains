@@ -29,7 +29,7 @@ const buttons: PageButton[] = [...panel.matchAll(/<button\b([^>]*\bdata-action="
 );
 
 describe('throttle buttons in index.html', () => {
-  it('are exactly the four throttle actions', () => {
+  it('hold one button for each throttle action', () => {
     const wanted = Object.keys(THROTTLE_SHORTCUTS).sort();
     expect(buttons.map((b) => b.action).filter((a) => wanted.includes(a)).sort()).toEqual(wanted);
   });

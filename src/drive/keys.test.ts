@@ -23,7 +23,7 @@ describe('THROTTLE_SHORTCUTS', () => {
       for (const key of THROTTLE_SHORTCUTS[action].keys) {
         const given = key === 'Space' ? ' ' : key;
         expect(throttleActionForKey(press(given))).toBe(action);
-        expect(throttleActionForKey(press(given.toLowerCase() === 'arrowup' || given.length > 1 ? given : given.toLowerCase()))).toBe(action);
+        if (/^[A-Z]$/.test(given)) expect(throttleActionForKey(press(given.toLowerCase()))).toBe(action);
       }
     }
   });

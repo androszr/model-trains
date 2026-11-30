@@ -37,16 +37,24 @@ export interface ThrottleShortcut {
   readonly keys: readonly string[];
   /** What the key caps show, one entry per cap. */
   readonly caps: readonly string[];
-  /** The exact `aria-keyshortcuts` attribute value. */
+  /** The exact `aria-keyshortcuts` attribute value: `keys` joined by spaces. */
   readonly ariaKeyshortcuts: string;
 }
 
-/** The one table of throttle keys: the key handler, the caps and `aria-keyshortcuts` in `index.html` all come from it. */
+function shortcut(keys: readonly string[], caps: readonly string[]): ThrottleShortcut {
+  return { keys, caps, ariaKeyshortcuts: keys.join(' ') };
+}
+
+/**
+ * The one table of throttle keys. The key handler reads it; the caps and
+ * `aria-keyshortcuts` in `index.html` are written by hand and
+ * `src/drive/shortcuts.test.ts` fails if they drift from it.
+ */
 export const THROTTLE_SHORTCUTS: Readonly<Record<ThrottleAction, ThrottleShortcut>> = {
-  'notch-up': { keys: ['W', 'ArrowUp'], caps: ['W', '↑'], ariaKeyshortcuts: 'W ArrowUp' },
-  'notch-down': { keys: ['S', 'ArrowDown'], caps: ['S', '↓'], ariaKeyshortcuts: 'S ArrowDown' },
-  stop: { keys: ['Space'], caps: ['Space'], ariaKeyshortcuts: 'Space' },
-  reverse: { keys: ['R'], caps: ['R'], ariaKeyshortcuts: 'R' },
+  'notch-up': shortcut(['W', 'ArrowUp'], ['W', '↑']),
+  'notch-down': shortcut(['S', 'ArrowDown'], ['S', '↓']),
+  stop: shortcut(['Space'], ['Space']),
+  reverse: shortcut(['R'], ['R']),
 };
 
 const THROTTLE_ACTIONS = Object.keys(THROTTLE_SHORTCUTS) as ThrottleAction[];
