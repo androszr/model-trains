@@ -105,7 +105,9 @@ body {
   border-radius: 0.5rem;
   box-shadow: inset 0 2px 4px rgb(0 0 0 / 0.3);
   font-variant-numeric: tabular-nums;
-  transition: background 120ms;
+  transition:
+    background 120ms,
+    border-color 120ms;
 }
 
 #wagons-readout {
@@ -320,14 +322,35 @@ button[aria-pressed="true"] .cap,
 
 /* ---- Engine state tints --------------------------------------------- */
 
+#throttle {
+  --throttle-tint: var(--panel-edge);
+}
+#throttle[data-phase="running"] {
+  --throttle-tint: var(--state-running);
+}
+#throttle[data-phase="braking"] {
+  --throttle-tint: var(--state-braking);
+}
+#throttle[data-phase="reversing"] {
+  --throttle-tint: var(--state-reversing);
+}
+#throttle[data-phase="stopped"] {
+  --throttle-tint: var(--panel-edge);
+}
 #throttle[data-phase="running"] #throttle-readout {
   background: color-mix(in srgb, var(--state-running) 25%, var(--panel-bg));
+  border-color: var(--throttle-tint);
 }
 #throttle[data-phase="braking"] #throttle-readout {
   background: color-mix(in srgb, var(--state-braking) 25%, var(--panel-bg));
+  border-color: var(--throttle-tint);
+  /* The two transient states take weight as well as colour. */
+  font-weight: 600;
 }
 #throttle[data-phase="reversing"] #throttle-readout {
   background: color-mix(in srgb, var(--state-reversing) 25%, var(--panel-bg));
+  border-color: var(--throttle-tint);
+  font-weight: 600;
 }
 #throttle[data-phase="stopped"] #throttle-readout {
   background: var(--panel-bg);
