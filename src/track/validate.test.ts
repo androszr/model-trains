@@ -158,6 +158,11 @@ describe('validateLayout', () => {
       expect(validateLayout(makeLayout(oval(), 4, 3, [], undefined, [road('r', 'straight', 2, 0, 3)]))).toEqual([]);
     });
 
+    it('accepts a road that crosses the loop twice and leaves the board at both ends', () => {
+      const through = [road('r-0', 'straight', 1, 0, 1), road('r-1', 'straight', 1, 1, 1), road('r-2', 'straight', 1, 2, 1)];
+      expect(validateLayout(makeLayout(oval(), 4, 3, [], undefined, through))).toEqual([]);
+    });
+
     it('rejects a road running along a straight track', () => {
       const issues = validateLayout(makeLayout(oval(), 4, 3, [], undefined, [road('r', 'straight', 1, 2, 0)]));
       expect(issues).toEqual([expect.objectContaining({ code: 'road-on-track', id: 'r' })]);
