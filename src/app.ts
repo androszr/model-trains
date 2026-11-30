@@ -101,7 +101,7 @@ import { advanceAlong } from './track/motion';
 import { buildLoopPath } from './track/path';
 import { createRoute, loopDistanceAt, trainOnLoop } from './track/route';
 import { defaultSettings, settingOf, toggleTurnout } from './track/turnouts';
-import { carPoses, type CarsState, createCars, crossingStops, stepCars, stopLines } from './track/cars';
+import { CAR_COUNT, createTraffic, stepTraffic, stopLines, type Traffic, trafficPoses, trafficStops } from './track/cars';
 import { buildRoadPath } from './track/roadPath';
 import { createSlack, SLACK_MAX, stepSlack, wagonSteps } from './track/slack';
 import { createSmoke, stepSmoke } from './track/smoke';
@@ -228,7 +228,7 @@ export function startApp(
   // The cars drive the road and stop at each crossing's stop line while its barriers are down;
   // they run whether or not the layout has a loop. A crossing the road does not reach holds nobody.
   const roadPath = buildRoadPath(layout);
-  const carsGroup = buildCars();
+  const carsGroup = buildCars(2 * CAR_COUNT);
   if (roadPath) world.add(carsGroup);
   const crossingsOnRoad = crossings.flatMap((entry) => {
     const info = crossingInfo.find((c) => c.id === entry.group.name);
@@ -236,7 +236,7 @@ export function startApp(
     return stop ? [{ crossing: entry, stop }] : [];
   });
   const decks = crossingsOnRoad.map((c) => ({ centre: (c.stop.forward + c.stop.reverse) / 2, top: DECK_TOP }));
-  let cars: CarsState = roadPath ? createCars(roadPath.length) : [];
+  let traffic: Traffic = roadPath ? createTraffic(roadPath.length) : { forward: [], reverse: [] };
   // The people at the stations share the world's board space; they are posed each frame from the page's age.
   const people = buildPeople(layout);
   world.add(people.group);
@@ -887,9 +887,9 @@ export function startApp(
     }
     // After this frame's barriers are stepped, so the cars see what the lamps show.
     if (roadPath) {
-      const stops = crossingStops(crossingsOnRoad.map((c) => ({ at: c.stop.forward, crossing: c.crossing })));
-      cars = stepCars(cars, dt, stops, roadPath.length);
-      placeCars(carsGroup, carPoses(roadPath, cars), ROAD_TOP, decks);
+      const stops = trafficStops(crossingsOnRoad, roadPath.length);
+      traffic = stepTraffic(traffic, dt, stops, roadPath.length);
+      placeCars(carsGroup, trafficPoses(roadPath, traffic), ROAD_TOP, decks);
     }
     people.place(timer.getElapsed());
     waitingFigures.place(timer.getElapsed());

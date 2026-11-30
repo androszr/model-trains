@@ -54,6 +54,26 @@ describe('buildCars', () => {
     });
   });
 
+  it('six cars repeat the three shapes and colours', () => {
+    const cars = buildCars(6);
+    expect(cars.children.map((c) => c.name)).toEqual(['car-1', 'car-2', 'car-3', 'car-4', 'car-5', 'car-6']);
+    const kids = cars.children;
+    for (const [i, j] of [[3, 0], [4, 1], [5, 2]] as const) {
+      expect(kids[i]?.userData.shape).toEqual(kids[j]?.userData.shape);
+    }
+    const hex = (o: Object3D | undefined): number =>
+      (((o && child(o, 'shell')) as Mesh).material as MeshStandardMaterial).color.getHex();
+    expect(hex(kids[3])).toBe(hex(kids[0]));
+  });
+
+  it('places all six by id', () => {
+    const cars = buildCars(6);
+    const poses: CarPose[] = [0, 1, 2, 3, 4, 5].map((id) => ({ position: { x: 10 + id, z: 0 }, yaw: 0, distance: 0, id }));
+    placeCars(cars, poses, 0.015, []);
+    expect(cars.children.every((c) => c.visible)).toBe(true);
+    expect(cars.children.map((c) => c.position.x)).toEqual([10, 11, 12, 13, 14, 15]);
+  });
+
   it('builds as many cars as asked', () => {
     expect(buildCars(5).children).toHaveLength(5);
   });
