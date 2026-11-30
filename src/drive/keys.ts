@@ -32,6 +32,33 @@ export function isTypingTarget(target: KeyLike['target']): boolean {
   return 'isContentEditable' in target && target.isContentEditable === true;
 }
 
+export interface ThrottleShortcut {
+  /** Values of `KeyboardEvent.key` that drive this action, in `aria-keyshortcuts` spelling. */
+  readonly keys: readonly string[];
+  /** What the key caps show, one entry per cap. */
+  readonly caps: readonly string[];
+  /** The exact `aria-keyshortcuts` attribute value: `keys` joined by spaces. */
+  readonly ariaKeyshortcuts: string;
+}
+
+function shortcut(keys: readonly string[], caps: readonly string[]): ThrottleShortcut {
+  return { keys, caps, ariaKeyshortcuts: keys.join(' ') };
+}
+
+/**
+ * The one table of throttle keys. The key handler reads it; the caps and
+ * `aria-keyshortcuts` in `index.html` are written by hand and
+ * `src/drive/shortcuts.test.ts` fails if they drift from it.
+ */
+export const THROTTLE_SHORTCUTS: Readonly<Record<ThrottleAction, ThrottleShortcut>> = {
+  'notch-up': shortcut(['W', 'ArrowUp'], ['W', '↑']),
+  'notch-down': shortcut(['S', 'ArrowDown'], ['S', '↓']),
+  stop: shortcut(['Space'], ['Space']),
+  reverse: shortcut(['R'], ['R']),
+};
+
+const THROTTLE_ACTIONS = Object.keys(THROTTLE_SHORTCUTS) as ThrottleAction[];
+
 /**
  * Up arrow / W: a notch faster; down arrow / S: a notch slower; Space: stop;
  * R: reverse. `null` for anything else, for a held-down repeat, for any
@@ -45,18 +72,10 @@ export function throttleActionForKey(event: KeyLike): ThrottleAction | null {
   if (isTypingTarget(event.target)) return null;
   const isSpace = event.key === ' ' || event.code === 'Space';
   if ((isSpace || event.key === 'Enter') && tagNameOf(event.target) === 'BUTTON') return null;
-  switch (event.key) {
-    case 'ArrowUp':
-    case 'w':
-    case 'W':
-      return 'notch-up';
-    case 'ArrowDown':
-    case 's':
-    case 'S':
-      return 'notch-down';
-    case 'r':
-    case 'R':
-      return 'reverse';
+  if (isSpace) return 'stop';
+  const pressed = event.key.toUpperCase();
+  for (const action of THROTTLE_ACTIONS) {
+    if (THROTTLE_SHORTCUTS[action].keys.some((key) => key !== 'Space' && key.toUpperCase() === pressed)) return action;
   }
-  return isSpace ? 'stop' : null;
+  return null;
 }
