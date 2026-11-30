@@ -1,4 +1,6 @@
 import { startApp } from './app';
+import type { PanelElements } from './drive/panelControls';
+import type { PanelId } from './drive/panels';
 import { browserStore } from './drive/storage';
 import { goodsRun, sampleLayout } from './layouts/sample';
 import { formatIssues } from './track/issues';
@@ -10,6 +12,16 @@ function showMessage(element: HTMLElement | null, text: string): void {
   if (!element) return;
   element.textContent = text;
   element.hidden = false;
+}
+
+function panelElements(id: string, root: string): PanelElements {
+  const panel = document.querySelector<HTMLElement>(root);
+  return {
+    panel,
+    head: panel?.querySelector<HTMLElement>('.panel-head') ?? null,
+    toggle: panel?.querySelector<HTMLElement>('.panel-toggle') ?? null,
+    body: document.querySelector<HTMLElement>(`#${id}-body`),
+  };
 }
 
 function main(): void {
@@ -55,6 +67,13 @@ function main(): void {
     const runDay = document.querySelector<HTMLElement>('#run-day');
     dispose = startApp(canvas, sampleLayout, { throttle: throttlePanel, readout, gauge, stopReadout, deliveryReadout, goods: goodsRun, resetView, timeOfDay, runDay, followTrain, lookDesk, mute, train, wagons, wagonsReadout,
       store: browserStore(),
+      canHover: window.matchMedia('(hover: hover)').matches,
+      panels: {
+        driving: panelElements('driving', '#driving'),
+        train: panelElements('train', '#train-panel'),
+        timetable: panelElements('timetable', '#timetable'),
+        view: panelElements('view', '#view'),
+      } satisfies Record<PanelId, PanelElements>,
       timetable: {
         panel: timetablePanel,
         stationRow: document.querySelector<HTMLElement>('#timetable-stop'),
