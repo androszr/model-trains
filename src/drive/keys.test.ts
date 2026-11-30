@@ -28,6 +28,11 @@ describe('THROTTLE_SHORTCUTS', () => {
     }
   });
 
+  it('no key drives two actions, whatever its case — the handler takes the first match', () => {
+    const all = actions.flatMap((a) => THROTTLE_SHORTCUTS[a].keys.map((k) => k.toUpperCase()));
+    expect(new Set(all).size).toBe(all.length);
+  });
+
   it('the aria-keyshortcuts strings are the four expected values and match the keys', () => {
     expect(Object.fromEntries(actions.map((a) => [a, THROTTLE_SHORTCUTS[a].ariaKeyshortcuts]))).toEqual({
       'notch-up': 'W ArrowUp',
