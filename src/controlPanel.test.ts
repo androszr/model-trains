@@ -60,6 +60,7 @@ describe('the page contract', () => {
   const ids = [
     'scene', 'message', 'throttle', 'view', 'timetable', 'throttle-readout', 'stop-readout', 'reset-view', 'time-of-day', 'follow-train', 'mute',
     'train', 'wagons', 'wagons-readout', 'run-day', 'timetable-station', 'timetable-stop-name', 'timetable-next', 'timetable-waiting', 'timetable-carried', 'timetable-punctuality',
+    'driving-body', 'train-body', 'timetable-body', 'view-body',
   ];
   it.each(ids)('has #%s exactly once', (id) => {
     expect(idCount(id)).toBe(1);
@@ -114,6 +115,21 @@ describe('the page contract', () => {
       for (const u of uses) expect(symbols.has(u), `${b.open} -> ${u}`).toBe(true);
       expect(b.inner.includes('class="label"') || b.attrs['aria-label'] !== undefined, b.open).toBe(true);
     }
+  });
+
+  it('has four fold buttons, each a real button naming a body inside its own panel', () => {
+    const toggles = buttons.filter((b) => b.attrs.class === 'panel-toggle');
+    expect(toggles.length).toBe(4);
+    const panelOf: Record<string, string> = { 'driving-body': 'driving', 'train-body': 'train-panel', 'timetable-body': 'timetable', 'view-body': 'view' };
+    for (const t of toggles) {
+      expect(t.attrs['aria-expanded'], t.open).toBe('true');
+      expect(t.attrs['aria-keyshortcuts'], t.open).toBeUndefined();
+      const controls = t.attrs['aria-controls'] as string;
+      expect(idCount(controls), t.open).toBe(1);
+      expect(inside(controls, panelOf[controls] as string), t.open).toBe(true);
+    }
+    expect(count(/class="panel-head"/g)).toBe(4);
+    expect(count(/class="panel-body"/g)).toBe(4);
   });
 
   it('hides every key cap from readers and gives the keyed buttons aria-keyshortcuts', () => {
@@ -191,6 +207,10 @@ describe('the stylesheet', () => {
     expect(css).toContain('forced-colors');
     expect(css).toMatch(/@media \(pointer: coarse\)\s*\{[\s\S]*?\.cap\s*\{\s*display: none/);
     expect(css).toContain('max-width: 40rem');
+  });
+  it('has the folded-tab rule and the timetable peek rule', () => {
+    expect(css).toContain('.panel[data-collapsed="true"]');
+    expect(css).toContain('#timetable[data-peek="true"]');
   });
   it('leaves the focus ring on lit buttons in forced colours', () => {
     const block = css.slice(css.indexOf('@media (forced-colors: active)'));

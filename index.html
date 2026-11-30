@@ -28,13 +28,15 @@
       <symbol id="i-run" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-3-6.2"/><path d="M20 3v5h-5"/></symbol>
       <symbol id="i-station" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10 12 4l9 6"/><path d="M5 10v9h14v-9"/><path d="M10 19v-5h4v5"/></symbol>
       <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+      <symbol id="i-fold" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 15 6-6 6 6"/></symbol>
     </svg>
     <canvas id="scene"></canvas>
     <p id="message" role="alert" hidden></p>
     <div id="overlay">
     <div id="throttle" role="group" aria-label="Controls">
       <section id="driving" class="panel" role="group" aria-labelledby="driving-title">
-        <h2 class="panel-title" id="driving-title">Driving</h2>
+        <div class="panel-head"><h2 class="panel-title" id="driving-title">Driving</h2><button type="button" class="panel-toggle" data-panel-toggle aria-expanded="true" aria-controls="driving-body" aria-label="Driving panel" title="Fold or unfold this panel"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-fold"></use></svg></button></div>
+        <div class="panel-body" id="driving-body">
         <output id="throttle-readout" class="readout" aria-live="polite">Stopped</output>
         <div id="throttle-gauge" class="throttle-gauge" aria-hidden="true" data-notch="0">
           <div class="gauge-pips">
@@ -66,9 +68,11 @@
           <button type="button" id="mute" data-muted="false" aria-keyshortcuts="m"><svg class="icon icon-sound" aria-hidden="true" focusable="false"><use href="#i-sound"></use></svg><svg class="icon icon-muted" aria-hidden="true" focusable="false"><use href="#i-muted"></use></svg><span class="label">Mute</span>
           <kbd class="cap" aria-hidden="true">M</kbd></button>
         </div>
+        </div>
       </section>
       <section id="train-panel" class="panel" role="group" aria-labelledby="train-title">
-        <h2 class="panel-title" id="train-title">Train</h2>
+        <div class="panel-head"><h2 class="panel-title" id="train-title">Train</h2><button type="button" class="panel-toggle" data-panel-toggle aria-expanded="true" aria-controls="train-body" aria-label="Train panel" title="Fold or unfold this panel"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-fold"></use></svg></button></div>
+        <div class="panel-body" id="train-body">
         <div id="train" class="train-buttons button-row" role="group" aria-label="Train">
           <button type="button" data-train="freight" aria-pressed="true"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-freight"></use></svg><span class="label">Freight</span></button>
           <button type="button" data-train="passenger" aria-pressed="false"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-passenger"></use></svg><span class="label">Passenger</span></button>
@@ -78,19 +82,23 @@
           <output id="wagons-readout" aria-live="polite">3 wagons</output>
           <button type="button" data-wagons="add-wagon" aria-label="One wagon more" title="Stop the train to change its length"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-plus"></use></svg></button>
         </div>
+        </div>
       </section>
     </div>
     <div id="top-strip">
     <div id="timetable" class="panel" role="group" aria-labelledby="timetable-title">
-      <h2 class="panel-title" id="timetable-title">Timetable</h2>
+      <div class="panel-head"><h2 class="panel-title" id="timetable-title">Timetable</h2><button type="button" class="panel-toggle" data-panel-toggle aria-expanded="true" aria-controls="timetable-body" aria-label="Timetable panel" title="Fold or unfold this panel"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-fold"></use></svg></button></div>
+      <div class="panel-body" id="timetable-body">
       <span id="timetable-stop" class="next-stop"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-station"></use></svg> <span class="label" aria-hidden="true">Next stop: </span><span id="timetable-stop-name" aria-hidden="true">Northfield</span><output id="timetable-station" aria-live="polite" class="sr-only">Next stop: Northfield</output></span>
       <span><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-clock"></use></svg> <output id="timetable-next" aria-live="off">Next departure in 1:00</output></span>
       <span><span class="label">Waiting </span><output id="timetable-waiting" aria-live="off">0</output></span>
       <span><span class="label">Carried </span><output id="timetable-carried" aria-live="off">0</output></span>
       <span><span class="dot" aria-hidden="true"></span><output id="timetable-punctuality">Due</output></span>
+      </div>
     </div>
     <section id="view" class="panel" role="group" aria-labelledby="view-title">
-      <h2 class="panel-title" id="view-title">View</h2>
+      <div class="panel-head"><h2 class="panel-title" id="view-title">View</h2><button type="button" class="panel-toggle" data-panel-toggle aria-expanded="true" aria-controls="view-body" aria-label="View panel" title="Fold or unfold this panel"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-fold"></use></svg></button></div>
+      <div class="panel-body" id="view-body">
       <div class="button-row">
         <button type="button" id="follow-train" aria-pressed="false" aria-keyshortcuts="f" title="Follow the train"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-follow"></use></svg><span class="label">Follow train</span>
           <kbd class="cap" aria-hidden="true">F</kbd></button>
@@ -105,6 +113,7 @@
         <span class="mouse">Drag to move · Right-drag or Shift-drag to turn · Scroll to zoom · Touchpad: two fingers move · pinch zooms · twist (Safari) or two-finger click-drag turns · Keys: + − zoom · Q E turn · I J K L move · 0 focus board · 9 look at desk</span
         ><span class="touch">One finger to move · Two fingers: pinch to zoom, twist to turn, slide to move</span>
       </p>
+      </div>
     </section>
     </div>
     </div>

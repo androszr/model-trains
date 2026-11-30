@@ -77,6 +77,49 @@ body {
   -webkit-user-select: none;
 }
 
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 0 0 0.35rem;
+}
+
+.panel-head .panel-title {
+  margin: 0;
+}
+
+.panel-toggle {
+  min-width: 1.75rem;
+  min-height: 1.75rem;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  box-shadow: none;
+  flex: 0 0 auto;
+}
+
+.panel-toggle .icon {
+  transition: transform 120ms;
+}
+
+.panel[data-collapsed="true"] .panel-toggle .icon {
+  transform: rotate(180deg);
+}
+
+/* A folded panel is a slim tab: the head alone, on the panel's own face. */
+.panel[data-collapsed="true"]:not([data-peek="true"]) {
+  padding: 0.2rem 0.5rem;
+}
+
+.panel[data-collapsed="true"]:not([data-peek="true"]) .panel-head {
+  margin: 0;
+}
+
+.panel-body[hidden] {
+  display: none;
+}
+
 .panel-title {
   margin: 0 0 0.35rem;
   font-size: 0.75rem;
@@ -113,28 +156,28 @@ body {
   text-align: center;
 }
 
-#driving > .readout {
+#driving .panel-body > .readout {
   display: block;
   margin-bottom: 0.5rem;
   text-align: center;
 }
 
-#driving > #stop-readout {
+#driving .panel-body > #stop-readout {
   max-width: 100%;
   box-sizing: border-box;
 }
 
-#driving > #stop-readout[hidden] {
+#driving .panel-body > #stop-readout[hidden] {
   display: none;
 }
 
-#driving > #delivery-readout {
+#driving .panel-body > #delivery-readout {
   max-width: 100%;
   box-sizing: border-box;
   overflow-wrap: anywhere;
 }
 
-#driving > #delivery-readout[hidden] {
+#driving .panel-body > #delivery-readout[hidden] {
   display: none;
 }
 
@@ -364,19 +407,29 @@ button[aria-pressed="true"] .cap,
 }
 
 #timetable {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.25rem 0.75rem;
   max-width: 100%;
   font-size: 0.875rem;
   line-height: 1.4;
   pointer-events: none;
 }
 
-#timetable .panel-title {
-  flex: 0 0 100%;
-  margin: 0;
+#timetable .panel-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+}
+
+#timetable .panel-body[hidden] {
+  display: none;
+}
+
+#timetable .panel-head {
+  pointer-events: auto;
+}
+
+#timetable[data-peek="true"] .panel-body {
+  pointer-events: auto;
 }
 
 #timetable .label {
@@ -512,6 +565,8 @@ button[aria-pressed="true"] .cap,
   }
   #timetable {
     max-width: 50vw;
+  }
+  #timetable .panel-body {
     gap: 0 0.5rem;
   }
   #timetable .label {
@@ -536,6 +591,9 @@ button[aria-pressed="true"] .cap,
     padding: 0.2rem 0.4rem 0.3rem;
     touch-action: pan-y;
   }
+  .panel[data-collapsed="true"]:not([data-peek="true"]) {
+    padding: 0.2rem 0.4rem;
+  }
   .panel-title {
     margin-bottom: 0.15rem;
     font-size: 0.65rem;
@@ -551,19 +609,22 @@ button[aria-pressed="true"] .cap,
   #top-strip {
     gap: 0.35rem;
   }
-  #driving,
-  #train-panel {
+  #driving .panel-body,
+  #train-panel .panel-body {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.2rem 0.4rem;
   }
-  #driving .panel-title,
-  #train-panel .panel-title {
+  #driving .panel-body[hidden],
+  #train-panel .panel-body[hidden] {
+    display: none;
+  }
+  .panel-head {
     flex: 0 0 100%;
     margin: 0;
   }
-  #driving > .readout {
+  #driving .panel-body > .readout {
     display: inline-block;
     margin: 0;
   }
@@ -592,9 +653,11 @@ button[aria-pressed="true"] .cap,
     flex: 1 1 15rem;
   }
   #timetable {
+    max-width: 50vw;
+  }
+  #timetable .panel-body {
     flex-direction: column;
     flex-wrap: nowrap;
-    max-width: 50vw;
     gap: 0;
   }
   #timetable .label {
@@ -604,7 +667,17 @@ button[aria-pressed="true"] .cap,
 
 /* ---- Preferences ----------------------------------------------------- */
 
+@media (pointer: coarse) {
+  .panel-toggle {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .panel-toggle .icon,
   button,
   .readout,
   #wagons-readout {

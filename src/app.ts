@@ -2,6 +2,8 @@ import { Color, Group, PCFShadowMap, PerspectiveCamera, Scene, Timer, Vector3, W
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { canChangeWagons, changeWagons } from './drive/consist';
 import { attachThrottleControls, attachTrainControls, attachWagonControls } from './drive/controls';
+import { attachPanelControls, type PanelElements } from './drive/panelControls';
+import type { PanelId } from './drive/panels';
 import { attachTap } from './drive/tapListener';
 import {
   anyCameraKeyHeld,
@@ -181,6 +183,10 @@ export function startApp(
     wagons?: HTMLElement | null;
     wagonsReadout?: HTMLElement | null;
     timetable?: TimetableElements;
+    /** The four panels' fold buttons; none means nothing folds. */
+    panels?: Partial<Record<PanelId, PanelElements>>;
+    /** True where a hovering pointer exists, so a folded panel peeks on hover; else it opens on a tap. */
+    canHover?: boolean;
     /** Where the view is remembered between visits; none means nothing is saved. */
     store?: KeyValueStore;
   } = { throttle: null, readout: null },
@@ -317,6 +323,7 @@ export function startApp(
   };
   // The view left last visit, or undefined; applied once, on the first frame, inside today's limits.
   const store = ui.store ?? safeStore(null);
+  const panelsUi = attachPanelControls(ui.panels ?? {}, store, { canHover: ui.canHover ?? false });
   const remembered = readSetting(store, cameraPoseSlot);
 
   const resize = (): void => {
@@ -1086,6 +1093,7 @@ export function startApp(
     window.removeEventListener('keydown', onViewKeyDown);
     throttleUi.dispose();
     timetableUi.dispose();
+    panelsUi.dispose();
     soundUi.dispose();
     player.dispose();
     trainUi.dispose();
