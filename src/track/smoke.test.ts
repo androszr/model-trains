@@ -162,7 +162,7 @@ describe('stepSmoke', () => {
 });
 
 describe('puffLook', () => {
-  const base = { serial: 0, age: 0, life: 1, x: 0, y: 0, z: 0, vx: 0, vz: 0, size: 0.05, darkness: 0.5 };
+  const base = { serial: 0, age: 0, life: 1, x: 0, y: 0, z: 0, vx: 0, vz: 0, size: 0.05, darkness: 0.5, squash: 0 };
 
   it('keeps opacity in [0, 1] and reaches 0 at the end of life', () => {
     for (let i = 0; i <= 10; i += 1) {
@@ -180,5 +180,39 @@ describe('puffLook', () => {
       expect(scale).toBeGreaterThan(last);
       last = scale;
     }
+  });
+});
+
+describe('confine hook and squash look', () => {
+  const beats = (confine?: SmokeInput['confine']) => {
+    const extra = confine ? { confine } : {};
+    let s = createSmoke();
+    let angle = 0;
+    for (let i = 0; i < 30; i += 1) {
+      const turned = 6 * q * (1 / 60);
+      s = stepSmoke(s, input({ wheelAngle: angle, turned, effort: 0.5, dt: 1 / 60, ...extra }));
+      angle = (((angle + turned) % TAU) + TAU) % TAU;
+    }
+    return s;
+  };
+
+  it('an identity confiner gives the same states as none', () => {
+    expect(beats((_previous, moved) => moved)).toEqual(beats());
+  });
+
+  it('a confiner reaches aged puffs and newborns alike', () => {
+    const s = beats((_previous, moved) => ({ ...moved, y: 0.5 }));
+    expect(s.puffs.length).toBeGreaterThan(1);
+    for (const puff of s.puffs) expect(puff.y).toBe(0.5);
+  });
+
+  it('puffLook is round at squash 0 and wide and low at squash 1', () => {
+    const base: Puff = { serial: 0, age: 0.3, life: 1, x: 0, y: 0, z: 0, vx: 0, vz: 0, size: 0.05, darkness: 0.5, squash: 0 };
+    const round = puffLook(base);
+    expect(round.width).toBeCloseTo(round.scale, 9);
+    expect(round.height).toBeCloseTo(round.scale, 9);
+    const flat = puffLook({ ...base, squash: 1 });
+    expect(flat.width).toBeCloseTo(1.7 * flat.scale, 9);
+    expect(flat.height).toBeCloseTo(0.4 * flat.scale, 9);
   });
 });

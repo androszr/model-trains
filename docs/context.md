@@ -90,7 +90,9 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `beats.ts` (`BEATS_PER_TURN`, `beatsCrossed`, `beatFractions`: one beat per
   quarter-turn of a wheel, shared by the smoke and the coming sounds),
   `smoke.ts` (`createSmoke`, `stepSmoke`, `puffLook`: the chimney's puffs as
-  pure frame state, a fixed pool, no randomness).
+  pure frame state, a fixed pool, no randomness; `SmokeInput.confine` is its one hook for obstacles),
+  `tunnelBore.ts` (`tunnelBore`, `boreCoordinates`, `insideBore`, `boreCeiling`, `nearestMouth`: the tunnel's inside as geometry the smoke can test against),
+  `tunnelSmoke.ts` (`confinePuff`, `tunnelConfiner`: puffs squash under the roof and gather at the mouths).
   `types.ts` also carries the optional `road` key (`RoadPiece[]`, read as `[]` when absent): `RoadPiece` is its own shape,
   a `straight`, `curve` or road-only `tee` (three ports: through pair, then stem; `roadPortsOf`, `teeStem`, `isRoadKind` in
   `pieces.ts`) with an optional `sidewalks` mark (absent or not `true` = plain road),
@@ -179,7 +181,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   part written every frame (plan
   `plans/2026-11-21-cab-glow-and-firebox-flicker.md`);
   `smoke.ts` (`buildSmoke`: a fixed pool of sprites sharing one generated
-  `DataTexture`; `placeSmoke`) and `locomotive.ts`'s `chimneyTop` (the puffs'
+  `DataTexture`; `placeSmoke`, which draws each puff with its own width and height) and `locomotive.ts`'s `chimneyTop` (the puffs'
   birthplace);
   `people.ts` (`buildPeople`: three `InstancedMesh` per station for the people,
   `place(seconds)` each frame));
@@ -364,6 +366,10 @@ four gates on every push and pull request.
   `DataTexture`, never a canvas texture or a point cloud (point size is clamped
   on mobile GPUs). The wheel-beat module `src/track/beats.ts` is shared with
   the sounds card.
+
+**Decisions** (2026-11-21, plan `2026-11-21-smoke-reacts-to-tunnel`):
+
+- Obstacles reach the smoke only through `SmokeInput.confine`, a pure `(previous, moved, step) → Puff` hook, so `smoke.ts` knows nothing about hills and a layout without a tunnel runs the unchanged path.
 
 **Decisions** (2026-11-15, plan `2026-11-15-train-sounds`):
 

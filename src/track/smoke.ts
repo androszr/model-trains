@@ -29,7 +29,16 @@ export interface Puff {
   readonly vz: number;
   readonly size: number;
   readonly darkness: number;
+  /** 0 round … 1 flat: how far an obstacle has pressed the puff (0 at birth). */
+  readonly squash: number;
 }
+
+/**
+ * An obstacle's say over one puff: given the puff as it was, the puff as free
+ * flight would have it and the frame's step, returns the puff to keep. Lets
+ * this module stay ignorant of hills.
+ */
+export type PuffConfiner = (previous: Puff, moved: Puff, step: number) => Puff;
 
 /** `effort` is the eased effort in `[0, 1]`. Frame state only — never stored. */
 export interface SmokeState {
@@ -49,6 +58,8 @@ export interface SmokeInput {
   readonly turned: number;
   readonly effort: number;
   readonly dt: number;
+  /** Optional obstacle rule; absent means open air. */
+  readonly confine?: PuffConfiner;
 }
 
 export interface SmokeConfig {
@@ -62,6 +73,10 @@ export interface SmokeConfig {
   readonly wind: { readonly x: number; readonly z: number };
   readonly scatter: number;
   readonly effortTimeConstant: number;
+  /** Extra width at full squash (fraction of `scale`). */
+  readonly squashSpread: number;
+  /** Height lost at full squash (fraction of `scale`). */
+  readonly squashFlatten: number;
 }
 
 export const DEFAULT_SMOKE_CONFIG: SmokeConfig = {
@@ -75,6 +90,8 @@ export const DEFAULT_SMOKE_CONFIG: SmokeConfig = {
   wind: { x: 0.05, z: 0.03 },
   scatter: 0.06,
   effortTimeConstant: 0.4,
+  squashSpread: 0.7,
+  squashFlatten: 0.6,
 };
 
 const GOLDEN = 0.6180339887;
@@ -108,13 +125,14 @@ export function stepSmoke(state: SmokeState, input: SmokeInput, config: SmokeCon
   for (const puff of state.puffs) {
     const age = puff.age + step;
     if (age >= puff.life) continue;
-    puffs.push({
+    const moved: Puff = {
       ...puff,
       age,
       x: puff.x + (puff.vx + config.wind.x) * step,
       y: puff.y + config.rise * step,
       z: puff.z + (puff.vz + config.wind.z) * step,
-    });
+    };
+    puffs.push(input.confine ? input.confine(puff, moved, step) : moved);
   }
 
   let nextSerial = state.nextSerial;
@@ -125,18 +143,17 @@ export function stepSmoke(state: SmokeState, input: SmokeInput, config: SmokeCon
     const age = (1 - fraction) * step;
     const vx = (frac(serial * GOLDEN) - 0.5) * 2 * config.scatter;
     const vz = (frac(serial * GOLDEN + 0.5) - 0.5) * 2 * config.scatter;
-    puffs.push({
-      serial,
+    const life = config.life + config.lifePerEffort * effort;
+    const size = config.size + config.sizePerEffort * effort;
+    const born: Puff = { serial, age: 0, life, x: input.source.x, y: input.source.y, z: input.source.z, vx, vz, size, darkness: effort, squash: 0 };
+    const drifted: Puff = {
+      ...born,
       age,
-      life: config.life + config.lifePerEffort * effort,
       x: input.source.x + (vx + config.wind.x) * age,
       y: input.source.y + config.rise * age,
       z: input.source.z + (vz + config.wind.z) * age,
-      vx,
-      vz,
-      size: config.size + config.sizePerEffort * effort,
-      darkness: effort,
-    });
+    };
+    puffs.push(input.confine ? input.confine(born, drifted, step) : drifted);
   }
   while (puffs.length > config.pool) {
     let oldest = 0;
@@ -151,15 +168,18 @@ export function stepSmoke(state: SmokeState, input: SmokeInput, config: SmokeCon
 /**
  * How a puff is drawn: `scale` grows from `size` as it ages, `opacity` fades
  * to 0 at the end of its life (darker smoke is more opaque), `darkness`
- * passes through.
+ * passes through. `width` and `height` are `scale` spread and flattened by `squash`.
  */
 export function puffLook(
   puff: Puff,
   config: SmokeConfig = DEFAULT_SMOKE_CONFIG,
-): { readonly scale: number; readonly opacity: number; readonly darkness: number } {
+): { readonly scale: number; readonly width: number; readonly height: number; readonly opacity: number; readonly darkness: number } {
   const t = puff.life > 0 ? clamp(puff.age / puff.life, 0, 1) : 1;
+  const scale = puff.size * (1 + config.growth * t);
   return {
-    scale: puff.size * (1 + config.growth * t),
+    scale,
+    width: scale * (1 + config.squashSpread * puff.squash),
+    height: scale * (1 - config.squashFlatten * puff.squash),
     opacity: clamp((0.25 + 0.55 * puff.darkness) * Math.pow(1 - t, 1.5), 0, 1),
     darkness: puff.darkness,
   };
