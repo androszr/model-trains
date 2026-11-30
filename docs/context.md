@@ -62,7 +62,7 @@ keyboard and on-screen buttons (plan `plans/2026-11-15-locomotive-throttle.md`).
 **Entry chain.** `index.html` (a `<canvas id="scene">`, a hidden
 `<p id="message">` and the four labelled control panels — `#throttle` holding
 `#driving` and `#train-panel`, `#view` and `#timetable` — with an inline SVG
-icon sprite; its only stylesheet is `styles/controls.css`, outside `src/` so
+icon sprite; each panel is a `.panel-head` (title plus a fold button) over a `.panel-body`; its only stylesheet is `styles/controls.css`, outside `src/` so
 convention 4's grep stays empty; the older wording "a canvas and a hidden
 message" was stale) → `src/main.ts` → `validateLayout(sampleLayout)` from
 `src/track/validate.ts` → on issues, `formatIssues` text into `#message` and
@@ -213,7 +213,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `follow.ts` (follow-the-train target maths and the F key; imports `isTypingTarget` from `src/drive/keys.ts`, pure, as `cameraKeys.ts` does; with `station.ts`'s `stopMark` import these are the only render → drive imports).
 - `src/drive/` — pure driving logic (`tap.ts`: `classifyTap` tells a tap from a drag or a pinch, pointer type never read, and `tapListener.ts`
   is its DOM adapter on the canvas, which never calls `preventDefault`; `throttle.ts` state + `stepThrottle(dt)`,
-  `keys.ts` key → action (and `THROTTLE_SHORTCUTS`, the one table the key caps and `aria-keyshortcuts` in `index.html` come from; `src/drive/shortcuts.test.ts` keeps them in step), `controls.ts` the throttle's DOM adapter, `gauge.ts` (`gaugeReading`: the notch pips and speed-bar fractions the panel paints), `timetablePanel.ts` the timetable's); imports nothing
+  `keys.ts` key → action (and `THROTTLE_SHORTCUTS`, the one table the key caps and `aria-keyshortcuts` in `index.html` come from; `src/drive/shortcuts.test.ts` keeps them in step), `controls.ts` the throttle's DOM adapter, `gauge.ts` (`gaugeReading`: the notch pips and speed-bar fractions the panel paints), `timetablePanel.ts` the timetable's; `panels.ts` the pure fold/peek state of the four panels and `panelsSlot`, `panelControls.ts` its DOM adapter); imports nothing
   from `src/render/` or `three`; `src/app.ts` joins `throttle.speed` to the
   locomotive once per frame (plan `plans/2026-11-15-locomotive-throttle.md`).
   `timetable.ts` (plan `plans/2026-11-15-timetable-and-passengers.md`): the pure timetable — `stepTimetable(state, dt, input, config)` with a `MAX_STEP_SECONDS` cap, `punctuality`, `describeCountdown`; `timetablePanel.ts` paints it (`attachTimetablePanel`, on change only). `src/track/stations.ts` gains `spanContains`/`trainAtPlatform` (the whole train beside the platform, either direction); `src/render/waiting.ts` (`buildWaiting`) is a pool of platform figures of which the first `n` show (`setCount`).
@@ -241,7 +241,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   (`KeyValueStore`, `safeStore`, `browserStore`; the only non-test file naming
   `localStorage`); `session.ts` is the versioned record (`SESSION_VERSION`,
   `decodeSession`, `encodeSession`, `migrateSession`), the slots
-  (`defineSlot`, `readSetting`, `writeSetting`), `cameraPoseSlot` and the
+  (`defineSlot`, `readSetting`, `writeSetting`), `cameraPoseSlot`, `panelsSlot` (in `panels.ts`, the second slot) and the
   settle timer `stepSaveTimer`. `clampCameraPose` in `src/render/viewport.ts`
   pulls a remembered view inside today's limits; `startApp` takes
   `ui.store`. To remember a setting, define a `SessionSlot` with `defineSlot`
@@ -292,7 +292,7 @@ the centreline; sleepers are spaced along it, inset half a spacing from each
 end.
 
 **Runtime.** No server and no network at runtime; everything ships in the
-bundle. The one storage use is the remembered view: one versioned record under
+bundle. The storage use is two remembered settings, the view and which panels are folded: one versioned record under
 the key `model-trains:session` in the browser's `localStorage`, read and
 written only through `src/drive/storage.ts`. A browser that refuses storage, or
 a note that is missing, damaged or from another version, behaves as nothing
