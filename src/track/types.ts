@@ -41,7 +41,7 @@ export type StructureKind = 'station';
 export interface Station {
   id: string;
   kind: 'station';
-  /** Shown nowhere yet — the sign is a blank board; kept so a later card can letter it. */
+  /** Lettered on both faces of the station's sign (`src/render/station.ts`); upper-cased, unknown characters drawn blank. */
   name: string;
   /** The straight pieces the platform serves, any order; the checker insists they form one line. */
   pieceIds: string[];

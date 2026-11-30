@@ -1,4 +1,16 @@
-import { BoxGeometry, CylinderGeometry, ExtrudeGeometry, Group, Mesh, MeshStandardMaterial, Shape } from 'three';
+import {
+  BoxGeometry,
+  CylinderGeometry,
+  ExtrudeGeometry,
+  Group,
+  InstancedMesh,
+  Matrix4,
+  Mesh,
+  MeshStandardMaterial,
+  Quaternion,
+  Shape,
+  Vector3,
+} from 'three';
 import { PLATFORM_EDGE_OFFSET } from '../track/constants';
 import { platformFootprint } from '../track/geometry';
 import { stopMark } from '../drive/stopScore';
@@ -6,6 +18,7 @@ import { besidePath, buildLoopPath, type SidePlacement } from '../track/path';
 import { stationRun, stationSpan, stationsOf } from '../track/stations';
 import type { Layout } from '../track/types';
 import { markGlow } from './daylight';
+import { layoutText } from './glyphs';
 import { PALETTE } from './palette';
 
 // Model dimensions of a station, in its local frame: +x runs along the track,
@@ -25,6 +38,8 @@ export const CANOPY = { length: 3.0, depth: 0.4, thickness: 0.03, height: 0.42, 
 /** The canopy's track-side edge, measured from the platform's near edge. */
 export const CANOPY_NEAR = 0.13;
 export const SIGN = { width: 0.5, height: 0.16, thickness: 0.02, raise: 0.3, legRadius: 0.01, fromEnd: 1.5, across: 0.5 };
+/** The lettering on the sign: the margin kept clear round the word, and how far each dot stands proud of the face. */
+export const LETTER = { margin: 0.02, depth: 0.004 };
 export const BENCH = { length: 0.3, height: 0.08, depth: 0.1, across: 0.4, spacing: 0.9 };
 /** The stop board beside each of a station's two marks; `across` is how far past the platform's near edge it stands. */
 export const STOP_BOARD = { width: 0.12, height: 0.08, thickness: 0.012, raise: 0.22, postRadius: 0.008, across: 0.12 };
@@ -43,6 +58,7 @@ interface Materials {
   roof: MeshStandardMaterial;
   canopy: MeshStandardMaterial;
   sign: MeshStandardMaterial;
+  letters: MeshStandardMaterial;
   bench: MeshStandardMaterial;
   stopBoard: MeshStandardMaterial;
   lamp: MeshStandardMaterial;
@@ -133,7 +149,7 @@ function buildCanopy(nearEdge: number, materials: Materials): Group {
   return canopy;
 }
 
-function buildSign(length: number, nearEdge: number, materials: Materials): Group {
+function buildSign(name: string, length: number, nearEdge: number, materials: Materials): Group {
   const x = length / 2 - SIGN.fromEnd;
   const z = nearEdge + SIGN.across;
   const board = part('board', new BoxGeometry(SIGN.width, SIGN.height, SIGN.thickness), materials.sign);
@@ -145,6 +161,30 @@ function buildSign(length: number, nearEdge: number, materials: Materials): Grou
   const sign = new Group();
   sign.name = 'sign';
   sign.add(board, ...legs);
+  const text = layoutText(name, { width: SIGN.width, height: SIGN.height, margin: LETTER.margin });
+  if (text.cells.length > 0) {
+    // The track face looks towards +z with -x on its right, so its text advances along -x; the street face is the mirror.
+    const faces = [
+      ['letters-track', -1],
+      ['letters-street', 1],
+    ] as const;
+    const geometry = new BoxGeometry(1, 1, 1);
+    const identity = new Quaternion();
+    for (const [faceName, f] of faces) {
+      const dots = new InstancedMesh(geometry, materials.letters, text.cells.length);
+      dots.name = faceName;
+      const matrix = new Matrix4();
+      text.cells.forEach((cell, i) => {
+        const at = new Vector3(x + f * cell.x, board.position.y + cell.y, z + f * (SIGN.thickness / 2 + LETTER.depth / 2));
+        dots.setMatrixAt(i, matrix.compose(at, identity, new Vector3(text.cell, text.cell, LETTER.depth)));
+      });
+      dots.instanceMatrix.needsUpdate = true;
+      dots.computeBoundingBox();
+      dots.computeBoundingSphere();
+      shadowed(dots);
+      sign.add(dots);
+    }
+  }
   return sign;
 }
 
@@ -178,6 +218,7 @@ export function buildStations(layout: Layout): Group {
     roof: new MeshStandardMaterial({ color: PALETTE.stationRoof, roughness: 0.8 }),
     canopy: new MeshStandardMaterial({ color: PALETTE.canopy, roughness: 0.7 }),
     sign: new MeshStandardMaterial({ color: PALETTE.signBoard, roughness: 0.8 }),
+    letters: new MeshStandardMaterial({ color: PALETTE.signLetter, roughness: 0.9 }),
     bench: new MeshStandardMaterial({ color: PALETTE.bench, roughness: 0.9 }),
     stopBoard: new MeshStandardMaterial({ color: PALETTE.stopBoard, roughness: 0.8 }),
     lamp: new MeshStandardMaterial({ color: PALETTE.lampPost, roughness: 0.6, metalness: 0.3 }),
@@ -215,7 +256,7 @@ export function buildStations(layout: Layout): Group {
       edge,
       buildBuilding(farEdge, materials),
       buildCanopy(nearEdge, materials),
-      buildSign(length, nearEdge, materials),
+      buildSign(station.name, length, nearEdge, materials),
       ...benches,
       ...lamps,
     );
