@@ -76,7 +76,7 @@ export function placeSmoke(group: Object3D, state: SmokeState, brightness = 1): 
     }
     const look = puffLook(puff);
     child.position.set(puff.x, puff.y, puff.z);
-    child.scale.setScalar(look.scale);
+    child.scale.set(look.width, look.height, 1);
     child.material.opacity = look.opacity;
     child.material.color.lerpColors(LIGHT, DARK, look.darkness).multiplyScalar(brightness);
     child.visible = true;

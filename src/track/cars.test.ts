@@ -11,7 +11,12 @@ import {
   crossingClosed,
   crossingStops,
   type CarsState,
+  createTraffic,
   stepCars,
+  stepTraffic,
+  trafficPoses,
+  trafficStops,
+  type TrafficCrossing,
   type StopLine,
   stopLines,
 } from './cars';
@@ -216,5 +221,127 @@ describe('carPoses', () => {
     expect(pose?.position.x).toBeCloseTo(5 - CAR_LENGTH / 2, 9);
     expect(pose?.position.z).toBeCloseTo(-LANE_OFFSET, 9);
     expect(pose?.yaw).toBe(0);
+  });
+});
+
+const mirrored = (L: number, d: number): number => L - d;
+
+describe('reverse traffic', () => {
+  const path = buildRoadPath(sampleLayout);
+  if (!path) throw new Error('no road path');
+  const L = path.length;
+  const stop = stopLines(path, 'r-south-8');
+  if (!stop) throw new Error('no stop lines');
+  const a = L - stop.reverse;
+  const entry = (state: CrossingState): TrafficCrossing & { crossing: { state: CrossingState } } => ({
+    stop,
+    crossing: { state },
+  });
+  const closedState: CrossingState = { barrier: 0, warning: 2 };
+  const reverseRun = (cars: CarsState, seconds: number, stops: readonly StopLine[]): CarsState =>
+    run(cars, seconds, stops, L);
+
+  it('reverse streams get their own ids, never shared with the forward one', () => {
+    const t = createTraffic(17, 3);
+    expect(t.forward).toEqual(createCars(17, 3));
+    expect(t.reverse.map((c) => c.distance)).toEqual([17 - 17 / 6, 17 - 51 / 6, 17 - 85 / 6]);
+    expect(t.reverse.every((c) => c.speed === 0)).toBe(true);
+    expect(t.reverse.map((c) => c.id)).toEqual([3, 4, 5]);
+    expect(new Set([...t.forward, ...t.reverse].map((c) => c.id)).size).toBe(6);
+    expect(createCars(17, 3, 10).map((c) => c.id)).toEqual([10, 11, 12]);
+    expect(createCars(17, 3).map((c) => c.id)).toEqual([0, 1, 2]);
+  });
+
+  it('reverse cars drive against route order in the opposite lane facing the other way', () => {
+    const traffic = { forward: [], reverse: [{ distance: 3, speed: 0, id: 3 }] };
+    const [pose] = trafficPoses(path, traffic);
+    if (!pose) throw new Error('no pose');
+    expect(pose.distance).toBeCloseTo(L - 3 + CAR_LENGTH / 2, 9);
+    const centre = path.poseAt(pose.distance);
+    const dx = pose.position.x - centre.point.x;
+    const dz = pose.position.z - centre.point.z;
+    expect(Math.hypot(dx, dz)).toBeCloseTo(LANE_OFFSET, 6);
+    expect(centre.tangent.z * dx - centre.tangent.x * dz).toBeLessThan(0);
+    expect(Math.cos(pose.yaw - centre.heading)).toBeCloseTo(-1, 9);
+    const next = stepTraffic(traffic, 1, { forward: [], reverse: [] }, L);
+    expect(next.reverse[0]?.distance).toBeGreaterThan(3);
+    const [after] = trafficPoses(path, next);
+    expect(after?.distance).toBeLessThan(pose.distance);
+  });
+
+  it('a reverse car stops with its nose on the reverse stop line and never passes it', () => {
+    const e = entry(closedState);
+    expect(trafficStops([e], L).reverse).toEqual([{ at: a, closed: true }]);
+    let cars: CarsState = [{ distance: a - 2, speed: CAR_SPEED, id: 3 }];
+    const stops = trafficStops([e], L).reverse;
+    for (let i = 0; i < 300; i += 1) {
+      cars = stepCars(cars, FRAME, stops, L);
+      expect(at(cars, 0).distance).toBeLessThanOrEqual(a + 1e-9);
+    }
+    expect(at(cars, 0).distance).toBeCloseTo(a, 6);
+    expect(at(cars, 0).speed).toBe(0);
+    const [pose] = trafficPoses(path, { forward: [], reverse: cars });
+    expect(pose?.distance).toBeCloseTo(stop.reverse + CAR_LENGTH / 2, 6);
+    expect(mirrored(L, stop.reverse)).toBeCloseTo(a, 9);
+  });
+
+  it('reverse cars queue nose to tail behind each other at a closed crossing', () => {
+    const stops = trafficStops([entry(closedState)], L).reverse;
+    let cars: CarsState = [
+      { distance: a - 1, speed: 0, id: 3 },
+      { distance: a - 1.5, speed: 0, id: 4 },
+      { distance: a - 2, speed: 0, id: 5 },
+    ];
+    for (let i = 0; i < 600; i += 1) {
+      cars = stepCars(cars, FRAME, stops, L);
+      for (let k = 1; k < cars.length; k += 1) {
+        expect(at(cars, k - 1).distance - at(cars, k).distance).toBeGreaterThanOrEqual(SPACING - 1e-6);
+      }
+    }
+    expect(cars.map((c) => c.distance)).toEqual([
+      expect.closeTo(a, 6),
+      expect.closeTo(a - SPACING, 6),
+      expect.closeTo(a - 2 * SPACING, 6),
+    ]);
+  });
+
+  it('a reverse car past the reverse line keeps going', () => {
+    const stops = trafficStops([entry(closedState)], L).reverse;
+    const next = reverseRun([{ distance: a + 0.01, speed: 0.5, id: 3 }], FRAME, stops);
+    expect(at(next, 0).speed).toBeGreaterThan(0);
+    expect(at(next, 0).distance).toBeGreaterThan(a + 0.01);
+  });
+
+  it('a reverse car wraps from the near end back beyond the far end', () => {
+    const none = { forward: [], reverse: [] };
+    const wrapped = stepTraffic({ forward: [], reverse: [{ distance: 17 + 0.31, speed: 0.8, id: 3 }] }, FRAME, none, 17);
+    expect(at(wrapped.reverse, 0).distance).toBeLessThanOrEqual(0);
+    expect(at(wrapped.reverse, 0).id).toBe(3);
+    expect(at(wrapped.reverse, 0).speed).toBeGreaterThan(0);
+    const kept = stepTraffic({ forward: [], reverse: [{ distance: 17 + 0.2, speed: 0.8, id: 3 }] }, FRAME, none, 17);
+    expect(at(kept.reverse, 0).distance).toBeGreaterThan(17);
+  });
+
+  it('the reverse stream opens with the barriers', () => {
+    const e = entry(closedState);
+    let cars: CarsState = [{ distance: a, speed: 0, id: 3 }];
+    cars = stepCars(cars, FRAME, trafficStops([e], L).reverse, L);
+    expect(at(cars, 0).speed).toBe(0);
+    e.crossing.state = { barrier: 1, warning: null };
+    cars = stepCars(cars, FRAME, trafficStops([e], L).reverse, L);
+    expect(at(cars, 0).speed).toBeGreaterThan(0);
+  });
+
+  it('forward cars are unchanged by the reverse stream', () => {
+    const s = closedAt(5);
+    const t = stepTraffic(createTraffic(17), FRAME, { forward: s, reverse: [] }, 17);
+    expect(t.forward).toEqual(stepCars(createCars(17), FRAME, s, 17));
+    const forward = createCars(L);
+    expect(trafficPoses(path, { forward, reverse: [] })).toEqual(carPoses(path, forward));
+  });
+
+  it('stepTraffic is deterministic', () => {
+    const stops = { forward: closedAt(5), reverse: closedAt(9) };
+    expect(stepTraffic(createTraffic(17), FRAME, stops, 17)).toEqual(stepTraffic(createTraffic(17), FRAME, stops, 17));
   });
 });
