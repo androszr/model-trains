@@ -63,7 +63,7 @@ export interface ReservedZone {
  * trees" (`crossing`). Kept beside the layout, not inside it, so the stored
  * `Layout` shape does not grow. No scenery stands on a `clearCells` cell.
  */
-export const reservedZones: Readonly<Record<'station' | 'tunnel' | 'crossing' | 'stationEast' | 'stationSouth', ReservedZone>> = {
+export const reservedZones: Readonly<Record<'station' | 'tunnel' | 'crossing' | 'stationEast' | 'stationSouth' | 'yard', ReservedZone>> = {
   station: {
     // 's-north-8' … 's-north-15': the platform runs south of them, a strip is kept north.
     pieceIds: straightsAlongRow(1, range(8, 15), 's-north').map((p) => p.id),
@@ -93,6 +93,11 @@ export const reservedZones: Readonly<Record<'station' | 'tunnel' | 'crossing' | 
   stationSouth: {
     pieceIds: range(6, 13).map((col) => `s-south-${col}`),
     clearCells: cells(range(6, 13), [20, 21]),
+  },
+  // The goods yard: four cells of the west link just past the tunnel, its platform on the north side, row 13; board coordinates.
+  yard: {
+    pieceIds: range(3, 6).map((col) => `s-west-link-${col}`),
+    clearCells: cells(range(3, 6), [12, 13]),
   },
 };
 
@@ -222,7 +227,7 @@ const originalLayout: Layout = {
 
 /**
  * The two lobes grown onto the original loop, the road's west leg, two more
- * stations and their scenery. Unlike `originalLayout` this block is written
+ * stations, the goods yard and their scenery. Unlike `originalLayout` this block is written
  * in BOARD coordinates and is never shifted by `LAYOUT_OFFSET`.
  */
 const extension: Pick<Layout, 'pieces' | 'scenery' | 'road' | 'structures'> = {
@@ -268,12 +273,13 @@ const extension: Pick<Layout, 'pieces' | 'scenery' | 'road' | 'structures'> = {
   structures: [
     { id: 'station-2', kind: 'station', name: 'Eastgate', pieceIds: [...reservedZones.stationEast.pieceIds], side: 'S' },
     { id: 'station-3', kind: 'station', name: 'Southmoor', pieceIds: [...reservedZones.stationSouth.pieceIds], side: 'N' },
+    { id: 'station-4', kind: 'station', name: 'Goods Yard', pieceIds: [...reservedZones.yard.pieceIds], side: 'N' },
   ],
 };
 
 /**
  * The map: a 40 × 24 board with one long loop reaching almost every edge,
- * three stations (Northfield, Eastgate, Southmoor), three level crossings,
+ * four stations (Northfield, Eastgate, Southmoor and the Goods Yard), three level crossings,
  * the village, the passing loop and the hill. The original block is shifted
  * by `LAYOUT_OFFSET`; the extension block is already in board coordinates.
  */
@@ -296,3 +302,10 @@ export const passingLoop: Readonly<{ turnoutIds: readonly string[]; sidingIds: r
   turnoutIds: ['t-east-s', 't-east-n'],
   sidingIds: ['p-loop-se', ...straightsAlongCol(21, range(3, 6), 'p-loop').reverse().map((p) => p.id), 'p-loop-ne'],
 };
+
+/**
+ * The goods run: which two stations the delivery jobs run between. Kept beside
+ * the layout, like `passingLoop`, so the stored `Layout` shape does not grow;
+ * the yard is also the one station the passenger timetable leaves out.
+ */
+export const goodsRun: Readonly<{ depotId: string; yardId: string }> = { depotId: 'station-1', yardId: 'station-4' };

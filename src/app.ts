@@ -38,6 +38,7 @@ import { soundPlacement } from './sound/spatial';
 import { cameraPoseSlot, type CameraPose, createSaveTimer, readSetting, trackPose, stepSaveTimer, writeSetting } from './drive/session';
 import { type KeyValueStore, safeStore } from './drive/storage';
 import { cameToRest, describeStop, leadingEdge, scoreStop } from './drive/stopScore';
+import { createDelivery, describeDelivery, stepDelivery } from './drive/delivery';
 import { loadedConfig, type TrainLoad, travelGradient } from './drive/load';
 import { DEFAULT_TIMETABLE_CONFIG, createTimetable, stepTimetable } from './drive/timetable';
 import { attachTimetablePanel, NO_TIMETABLE_ELEMENTS, type TimetableElements } from './drive/timetablePanel';
@@ -162,6 +163,10 @@ export function startApp(
     readout: HTMLElement | null;
     /** The line that judges a stop alongside a platform; hidden until the first stop is scored. */
     stopReadout?: HTMLElement | null;
+    /** The goods job line; hidden when there is no goods run. */
+    deliveryReadout?: HTMLElement | null;
+    /** Which two stations the delivery jobs run between; the yard is left out of the passenger timetable. */
+    goods?: { depotId: string; yardId: string };
     resetView?: HTMLElement | null;
     timeOfDay?: HTMLElement | null;
     runDay?: HTMLElement | null;
@@ -195,6 +200,10 @@ export function startApp(
     ui.stopReadout.hidden = true;
     ui.stopReadout.textContent = '';
     delete ui.stopReadout.dataset.grade;
+  }
+  if (ui.deliveryReadout) {
+    ui.deliveryReadout.hidden = true;
+    ui.deliveryReadout.textContent = '';
   }
   const world = buildWorld(layout);
   const locomotive = findLocomotive(world);
@@ -759,9 +768,15 @@ export function startApp(
   const stops = stationsOf(layout)
     .map((s) => ({ station: s, span: stationSpan(layout, s) }))
     .filter((s): s is { station: (typeof s)['station']; span: NonNullable<(typeof s)['span']> } => s.span !== undefined);
-  const stopOrder = routeOrder(stops.map((s) => ({ id: s.station.id, start: s.span.start })));
+  // The passenger timetable leaves the goods yard out; the stop score and the delivery still see every station.
+  const passengerStops = stops.filter((s) => s.station.id !== ui.goods?.yardId);
+  const stopOrder = routeOrder(passengerStops.map((s) => ({ id: s.station.id, start: s.span.start })));
   const stopById = new Map(stops.map((s) => [s.station.id, s]));
-  let targetId: string | undefined = firstTarget(stops.map((s) => s.station.id));
+  let targetId: string | undefined = firstTarget(passengerStops.map((s) => s.station.id));
+  const toStop = (s: (typeof stops)[number] | undefined) =>
+    s ? { id: s.station.id, name: s.station.name, start: s.span.start, end: s.span.end, length: s.span.length } : undefined;
+  let delivery = ui.goods && path ? createDelivery(toStop(stopById.get(ui.goods.depotId)), toStop(stopById.get(ui.goods.yardId)), path.length) : null;
+  let lastDeliveryText = '';
   let timetable = createTimetable(DEFAULT_TIMETABLE_CONFIG);
   const timetableUi = attachTimetablePanel(ui.timetable ?? NO_TIMETABLE_ELEMENTS);
   let shownWaiting = -1;
@@ -793,6 +808,7 @@ export function startApp(
       // the platforms are; on a branch `loopDistance` is an estimate and would grade a platform it is not beside.
       const reachNow = trainSpanNow();
       const wholeOnLoop = trainOnLoop(route, path, reachNow.rear, reachNow.front);
+      if (delivery) delivery = stepDelivery(delivery, { dt, loopDistance, speed: throttle.speed, onLoop: wholeOnLoop });
       if (wholeOnLoop && cameToRest(wasMoving, throttle.speed)) {
         // Judged on the main loop, where the platforms are, against the way the train was going,
         // even if a reverse flips it this frame.
@@ -894,6 +910,12 @@ export function startApp(
     people.place(timer.getElapsed());
     waitingFigures.place(timer.getElapsed());
     throttleUi.render(throttle);
+    const deliveryText = delivery ? describeDelivery(delivery) : '';
+    if (ui.deliveryReadout && deliveryText !== lastDeliveryText) {
+      ui.deliveryReadout.textContent = deliveryText;
+      ui.deliveryReadout.hidden = deliveryText === '';
+    }
+    lastDeliveryText = deliveryText;
     const keyStep = anyCameraKeyHeld(heldKeys) ? cameraKeyStep(heldKeys, dt) : emptyStep();
     const viewStep = addSteps(keyStep, touchpadPending);
     touchpadPending = emptyStep();
