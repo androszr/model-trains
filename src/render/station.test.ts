@@ -1,4 +1,4 @@
-import { Box3, Mesh, type MeshStandardMaterial, type Object3D, Scene, Vector3 } from 'three';
+import { Box3, InstancedMesh, Matrix4, Mesh, type MeshStandardMaterial, type Object3D, Scene, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { STOP_MARK_INSET, stopMark } from '../drive/stopScore';
 import { LAYOUT_OFFSET as O, sampleLayout } from '../layouts/sample';
@@ -10,7 +10,8 @@ import { makeLayout, oval } from '../track/testLayouts';
 import type { Layout } from '../track/types';
 import { validateLayout } from '../track/validate';
 import { applyDaylight } from './daylight';
-import { buildStations, PLATFORM_TOP, STOP_BOARD } from './station';
+import { layoutText } from './glyphs';
+import { buildStations, LETTER, PLATFORM_TOP, SIGN, STOP_BOARD } from './station';
 import { buildWorld } from './world';
 
 const { width, depth } = boardSize(sampleLayout);
@@ -63,7 +64,13 @@ describe('buildStations', () => {
     }
     expect(find(stations, 'building').children.map((c) => c.name)).toEqual(['walls', 'roof', 'door', 'window-1', 'window-2']);
     expect(find(stations, 'canopy').children.map((c) => c.name)).toEqual(['canopy-roof', 'post-1', 'post-2', 'post-3', 'post-4']);
-    expect(find(stations, 'sign').children.map((c) => c.name)).toEqual(['board', 'leg-1', 'leg-2']);
+    expect(find(stations, 'sign').children.map((c) => c.name)).toEqual([
+      'board',
+      'leg-1',
+      'leg-2',
+      'letters-track',
+      'letters-street',
+    ]);
   });
 
   it('marks both lamp heads to glow at dusk and leaves the posts dark (glow)', () => {
@@ -237,5 +244,88 @@ describe('stop boards', () => {
     }).not.toThrow();
     expect(built?.children).toHaveLength(1);
     expect(built?.getObjectByName('stop-board-forward')).toBeUndefined();
+  });
+});
+
+describe('the lettered sign', () => {
+  const BOX = { width: SIGN.width, height: SIGN.height, margin: LETTER.margin };
+  const expected = layoutText('Northfield', BOX);
+
+  /** Each instance's local position, read from its matrix, in the sign's own frame. */
+  function dots(mesh: InstancedMesh): { x: number; y: number; z: number }[] {
+    const matrix = new Matrix4();
+    const at = new Vector3();
+    return Array.from({ length: mesh.count }, (_, i) => {
+      mesh.getMatrixAt(i, matrix);
+      at.setFromMatrixPosition(matrix);
+      return { x: at.x, y: at.y, z: at.z };
+    });
+  }
+  const order = (a: { x: number; y: number }, b: { x: number; y: number }): number => a.x - b.x || a.y - b.y;
+  /** Instance matrices are 32-bit floats, so positions agree to about six places, not exactly. */
+  function expectSame(got: { x: number; y: number }[], want: { x: number; y: number }[]): void {
+    const a = [...got].sort(order);
+    const b = [...want].sort(order);
+    expect(a).toHaveLength(b.length);
+    a.forEach((p, i) => {
+      expect(p.x).toBeCloseTo(b[i]?.x ?? NaN, 5);
+      expect(p.y).toBeCloseTo(b[i]?.y ?? NaN, 5);
+    });
+  }
+
+  function parts(): { board: Mesh; track: InstancedMesh; street: InstancedMesh } {
+    const sign = find(buildStations(sampleLayout), 'sign');
+    return {
+      board: find(sign, 'board') as Mesh,
+      track: find(sign, 'letters-track') as InstancedMesh,
+      street: find(sign, 'letters-street') as InstancedMesh,
+    };
+  }
+
+  it('letters Northfield on both faces of the sign, one batch each, the track face mirrored', () => {
+    const { board, track, street } = parts();
+    expect(track).toBeInstanceOf(InstancedMesh);
+    expect(street).toBeInstanceOf(InstancedMesh);
+    expect(expected.cells.length).toBeGreaterThan(0);
+    expect(street.count).toBe(expected.cells.length);
+    expect(track.count).toBe(expected.cells.length);
+    expect(find(buildStations(sampleLayout), 'sign').children).toHaveLength(5);
+
+    const by = board.position.y;
+    const x0 = board.position.x;
+    expectSame(dots(street), expected.cells.map((c) => ({ x: x0 + c.x, y: by + c.y })));
+    expectSame(dots(track), expected.cells.map((c) => ({ x: x0 - c.x, y: by + c.y })));
+  });
+
+  it('stands every dot just proud of its own face', () => {
+    const { board, track, street } = parts();
+    for (const d of dots(street)) expect(d.z).toBeGreaterThan(board.position.z + SIGN.thickness / 2);
+    for (const d of dots(track)) expect(d.z).toBeLessThan(board.position.z - SIGN.thickness / 2);
+  });
+
+  it('keeps every dot inside the board edges by the margin', () => {
+    const { board, track, street } = parts();
+    const half = expected.cell / 2;
+    for (const d of [...dots(street), ...dots(track)]) {
+      expect(Math.abs(d.x - board.position.x) + half).toBeLessThanOrEqual(SIGN.width / 2 - LETTER.margin + 1e-9);
+      expect(Math.abs(d.y - board.position.y) + half).toBeLessThanOrEqual(SIGN.height / 2 - LETTER.margin + 1e-9);
+    }
+  });
+
+  it('casts and receives shadows on the letters and uses one dark material for both faces', () => {
+    const { track, street } = parts();
+    for (const mesh of [track, street]) {
+      expect(mesh.castShadow).toBe(true);
+      expect(mesh.receiveShadow).toBe(true);
+    }
+    expect(track.material).toBe(street.material);
+  });
+
+  it('keeps a bare board and legs for an empty or wholly unknown name', () => {
+    for (const name of ['', 'ßß']) {
+      const station = { id: 'lone', kind: 'station' as const, name, pieceIds: ['o-top-1', 'o-top-2', 'o-top-3'], side: 'N' as const };
+      const fixture = makeLayout(oval(0, 1, 3), 6, 6, [], [station]);
+      expect(find(buildStations(fixture), 'sign').children.map((c) => c.name)).toEqual(['board', 'leg-1', 'leg-2']);
+    }
   });
 });

@@ -209,6 +209,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   constructs in plain Node, which is the seam the tests use; only `src/app.ts`
   touches `WebGLRenderer` and `OrbitControls`, and no test imports it.
   `trackpad.ts` (touchpad and touch-screen gestures, pure: `classifyWheel` tells a mouse wheel, a touchpad scroll and a pinch apart; `touchpadStep`/`gestureStep` turn a two-finger scroll, Shift/Option-scroll and a Safari pinch-twist into a camera-key step, and `twoFingerStep` does the same for two fingers on a touch screen (pinch, twist, slide, as on a phone; the orbit controls keep only one finger); `app.ts` adds them to the held keys' step each frame).
+  `glyphs.ts` (plan `plans/2026-11-15-letter-station-name-sign.md`: the 5×7 block-letter glyph table and pure text-layout maths, no `three` import; `station.ts` letters the sign from it, one `InstancedMesh` per face).
   `station.ts` also stands a stop board at each of the station's two marks, read from `src/drive/stopScore.ts`'s `stopMark` (the one home of the mark) and placed by `besidePath` in `src/track/path.ts`.
   `follow.ts` (follow-the-train target maths and the F key; imports `isTypingTarget` from `src/drive/keys.ts`, pure, as `cameraKeys.ts` does; with `station.ts`'s `stopMark` import these are the only render → drive imports).
 - `src/drive/` — pure driving logic (`tap.ts`: `classifyTap` tells a tap from a drag or a pinch, pointer type never read, and `tapListener.ts`
