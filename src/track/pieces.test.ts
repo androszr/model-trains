@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allPortsOf, cellKey, divergingPort, headingStep, isPieceKind, isRoadKind, oppositeHeading, portsOf, roadPortsOf, rotateHeading, teeStem } from './pieces';
+import { allPortsOf, carParkEntrance, cellKey, divergingPort, headingStep, isPieceKind, isRoadKind, oppositeHeading, portsOf, roadPortsOf, rotateHeading, teeStem } from './pieces';
 import type { Heading, Rotation } from './types';
 
 const HEADINGS: Heading[] = ['N', 'E', 'S', 'W'];
@@ -130,5 +130,21 @@ describe('road tee', () => {
     expect(isRoadKind('tee')).toBe(true);
     expect(isRoadKind('roundabout')).toBe(false);
     expect(isPieceKind('tee')).toBe(false);
+  });
+});
+
+describe('road car park', () => {
+  it('has one port, its entrance, turning clockwise with the rotation', () => {
+    const expected: Heading[] = ['W', 'N', 'E', 'S'];
+    for (const rotation of [0, 1, 2, 3] as const) {
+      const piece = { kind: 'car-park' as const, rotation };
+      expect(roadPortsOf(piece)).toEqual([expected[rotation]]);
+      expect(roadPortsOf(piece)).toEqual([carParkEntrance(piece)]);
+    }
+  });
+
+  it('is a road kind but not a track kind', () => {
+    expect(isRoadKind('car-park')).toBe(true);
+    expect(isPieceKind('car-park')).toBe(false);
   });
 });

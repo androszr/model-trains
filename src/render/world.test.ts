@@ -75,6 +75,21 @@ describe('buildWorld', () => {
     expect(road.children.map((c) => c.name)).toEqual(['asphalt', 'road-line']);
   });
 
+  it('draws a car park as tarmac with bay lines and no kerb', () => {
+    const layout = makeLayout([], 4, 4, [], undefined, [{ id: 'p', kind: 'car-park', col: 1, row: 1, rotation: 0, sidewalks: true }]);
+    const road = buildRoad(layout);
+    expect(road.children.map((c) => c.name)).toEqual(['asphalt', 'road-line']);
+    const asphalt = new Box3().setFromObject(find(road, 'asphalt'));
+    expect(asphalt.max.x - asphalt.min.x).toBeCloseTo(1, 9);
+    expect(asphalt.max.z - asphalt.min.z).toBeCloseTo(1, 9);
+    const line = new Box3().setFromObject(find(road, 'road-line'));
+    // The lines lie on top of the tarmac, so compare across the board only.
+    expect(line.min.x).toBeGreaterThanOrEqual(asphalt.min.x);
+    expect(line.max.x).toBeLessThanOrEqual(asphalt.max.x);
+    expect(line.min.z).toBeGreaterThanOrEqual(asphalt.min.z);
+    expect(line.max.z).toBeLessThanOrEqual(asphalt.max.z);
+  });
+
   it('draws an empty road group for a layout without a road', () => {
     const withoutRoad = { ...sampleLayout };
     delete withoutRoad.road;

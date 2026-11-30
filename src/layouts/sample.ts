@@ -80,10 +80,14 @@ export const reservedZones: Readonly<Record<'station' | 'tunnel' | 'crossing' | 
   },
   crossing: {
     // 's-southeast-17' runs west–east, so a north–south road crosses it at right angles.
-    pieceIds: ['s-southeast-17'],
-    clearCells: cells([17], range(3, 13))
-      .filter((c) => c.row !== 8)
-      .map(shiftCell),
+    // 's-north-7' is the station street's second crossing, on its way north to the board edge;
+    // Like the first crossing's column, (7, 0) and (7, 2) — the road squares either side of the
+    // track, board (15, 5) and (15, 7) — are kept free of scenery.
+    pieceIds: ['s-southeast-17', 's-north-7'],
+    clearCells: [
+      ...cells([17], range(3, 13)).filter((c) => c.row !== 8),
+      ...cells([7], [0, 2]),
+    ].map(shiftCell),
   },
   // Eastgate and Southmoor are written in board coordinates (no `shiftCell`).
   stationEast: {
@@ -100,6 +104,34 @@ export const reservedZones: Readonly<Record<'station' | 'tunnel' | 'crossing' | 
     clearCells: cells(range(3, 6), [12, 13]),
   },
 };
+
+/**
+ * The station lane, in BOARD numbering like `northStreet` (never shifted): it
+ * leaves the tee `r-north-7` westwards on the station's side of the railway,
+ * bends south into the north-west wood and ends at a car park whose entrance
+ * faces north. Off the drive; nothing drives into it yet.
+ */
+const stationLane: RoadPiece[] = [
+  { id: 'r-lane-14', kind: 'straight', col: 14, row: 7, rotation: 0 },
+  { id: 'r-lane-corner', kind: 'curve', col: 13, row: 7, rotation: 1 },
+  { id: 'r-lane-13', kind: 'straight', col: 13, row: 8, rotation: 1 },
+  { id: 'r-car-park', kind: 'car-park', col: 13, row: 9, rotation: 1 },
+];
+
+/**
+ * The station street's run on to the north edge, in BOARD numbering (it is
+ * never passed through `shiftCell`: most of it lies in the margin, which has
+ * no original numbering). Driving order from the edge: seven straights down
+ * column 15 (rows 0-6, crossing the track's north straight at row 6), the tee at row 7 (stem west, the lane), then
+ * the corner at (15, 8) whose E port meets `r-street-8`. Only the corner has
+ * sidewalks; the north leg is plain country road.
+ */
+const northStreet: RoadPiece[] = [
+  ...straightsAlongCol(15, range(0, 6), 'r-north'),
+  // The junction the station lane leaves by: ports N, S and the stem W.
+  { id: 'r-north-7', kind: 'tee', col: 15, row: 7, rotation: 1 },
+  { id: 'r-north-corner', kind: 'curve', col: 15, row: 8, rotation: 0, sidewalks: true },
+];
 
 /**
  * The original block, in its own numbering (24 × 14, moved by `LAYOUT_OFFSET`):
@@ -158,9 +190,8 @@ const originalLayout: Layout = {
     // The north-west wood, around tree-3, inside the loop.
     { id: 'tree-at-3-3', kind: 'tree', col: 3, row: 3 },
     { id: 'tree-at-4-3', kind: 'tree', col: 4, row: 3 },
-    { id: 'tree-at-5-3', kind: 'tree', col: 5, row: 3 },
+    // Two trees of this wood were felled (cells (5,3) and (5,4)): the station lane and its car park stand there.
     { id: 'tree-at-3-4', kind: 'tree', col: 3, row: 4 },
-    { id: 'tree-at-5-4', kind: 'tree', col: 5, row: 4 },
     { id: 'tree-at-3-5', kind: 'tree', col: 3, row: 5 },
     { id: 'tree-at-4-5', kind: 'tree', col: 4, row: 5 },
     { id: 'tree-at-5-5', kind: 'tree', col: 5, row: 5 },
@@ -190,8 +221,8 @@ const originalLayout: Layout = {
     { id: 'tree-at-7-7', kind: 'tree', col: 7, row: 7 },
   ],
   // The station street, then the village street and a long straight south, in
-  // driving order from the street's west end (col 8, a dead end on purpose; a
-  // car drives in from there). The street runs along the station's front
+  // driving order from the street's west end (col 8, where the north leg in
+  // `northStreet` joins it). The street runs along the station's front
   // (row 3) with sidewalks, turns the corner at (17, 3) and meets the village
   // street at the T-junction (17, 4); the village street (cols 18-19) is a side
   // road off it, with two tees and a second block loop north of it. The country road runs on south through the reserved crossing
@@ -279,7 +310,7 @@ const extension: Pick<Layout, 'pieces' | 'scenery' | 'road' | 'structures'> = {
 
 /**
  * The map: a 40 × 24 board with one long loop reaching almost every edge,
- * four stations (Northfield, Eastgate, Southmoor and the Goods Yard), three level crossings,
+ * four stations (Northfield, Eastgate, Southmoor and the Goods Yard), four level crossings,
  * the village, the passing loop and the hill. The original block is shifted
  * by `LAYOUT_OFFSET`; the extension block is already in board coordinates.
  */
@@ -287,7 +318,8 @@ export const sampleLayout: Layout = {
   ...originalLayout,
   pieces: [...originalLayout.pieces.map(shiftCell), ...extension.pieces],
   scenery: [...originalLayout.scenery.map(shiftCell), ...(extension.scenery ?? [])],
-  road: [...(originalLayout.road ?? []).map(shiftCell), ...(extension.road ?? [])],
+  // The north leg goes first so the drive starts at the north edge.
+  road: [...northStreet, ...stationLane, ...(originalLayout.road ?? []).map(shiftCell), ...(extension.road ?? [])],
   structures: [...(originalLayout.structures ?? []), ...(extension.structures ?? [])],
   ...(originalLayout.hill ? { hill: { ...originalLayout.hill, footprint: shiftCell(originalLayout.hill.footprint) } } : {}),
 };

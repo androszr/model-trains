@@ -29,13 +29,13 @@ describe('buildRoadPath', () => {
     expect(sample().pieceIds).toEqual(roadRoute(sampleLayout));
   });
 
-  it('starts at the west end of the station street facing east', () => {
+  it('starts at the north edge of the board facing south', () => {
     const pose = sample().poseAt(0);
-    expect(pose.point.x).toBeCloseTo(16, 9);
-    expect(pose.point.z).toBeCloseTo(8.5, 9);
-    expect(pose.tangent.x).toBeCloseTo(1, 9);
-    expect(pose.tangent.z).toBeCloseTo(0, 9);
-    expect(pose.heading).toBeCloseTo(0, 9);
+    expect(pose.point.x).toBeCloseTo(15.5, 9);
+    expect(pose.point.z).toBeCloseTo(0, 9);
+    expect(pose.tangent.x).toBeCloseTo(0, 9);
+    expect(pose.tangent.z).toBeCloseTo(1, 9);
+    expect(pose.heading).toBeCloseTo(-Math.PI / 2, 9);
   });
 
   it('drives straight through the T-junction and leaves the village street as a branch', () => {
@@ -142,5 +142,22 @@ describe('buildRoadPath', () => {
     const last = path.poseAt(path.length);
     const turn = Math.abs(last.heading - first.heading);
     expect(turn).toBeCloseTo(Math.PI / 2, 6);
+  });
+});
+
+describe('buildRoadPath, a drive ending in a car park', () => {
+  it('drives on into the car park and poses inside it', () => {
+    const road: RoadPiece[] = [
+      { id: 'a', kind: 'straight', col: 0, row: 1, rotation: 0 },
+      { id: 'p', kind: 'car-park', col: 1, row: 1, rotation: 0 },
+    ];
+    const path = buildRoadPath(makeLayout([], 4, 4, [], undefined, road));
+    if (!path) throw new Error('expected a drive');
+    expect(path.pieceIds).toEqual(['a', 'p']);
+    expect(path.length).toBeCloseTo(2, 9);
+    const pose = path.poseAt(1.5);
+    expect(pose.point.x).toBeGreaterThan(1);
+    expect(pose.point.x).toBeLessThan(2);
+    expect(pose.point.z).toBeCloseTo(1.5, 9);
   });
 });

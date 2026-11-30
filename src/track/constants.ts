@@ -60,3 +60,12 @@ export const BARRIER_SETBACK = 0.45;
 export const STOP_LINE_SETBACK = BARRIER_SETBACK + 0.15;
 /** How far a car keeps left of the road's centre line, measured across the road (left-hand traffic). */
 export const LANE_OFFSET = ROAD_WIDTH / 4;
+
+/** How many parking bays a car park paints along its back edge. */
+export const CAR_PARK_BAYS = 4;
+/** Width of one parking bay, across the car park. */
+export const CAR_PARK_BAY_WIDTH = 0.2;
+/** Depth of one parking bay, from its front line to its back line: holds a 0.3 car. */
+export const CAR_PARK_BAY_DEPTH = 0.4;
+/** How far inside the far edge of the square the bays' back line stands. */
+export const CAR_PARK_BAY_SETBACK = 0.05;
