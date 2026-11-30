@@ -47,10 +47,10 @@ export interface CarPose {
 const EPSILON = 1e-6;
 
 /** Cars spaced evenly along the drive, the first one furthest on, all at rest. */
-export function createCars(routeLength: number, count = CAR_COUNT): CarsState {
+export function createCars(routeLength: number, count = CAR_COUNT, firstId = 0): CarsState {
   const cars: Car[] = [];
   for (let k = 0; k < count; k += 1) {
-    cars.push({ distance: routeLength - ((k + 0.5) * routeLength) / count, speed: 0, id: k });
+    cars.push({ distance: routeLength - ((k + 0.5) * routeLength) / count, speed: 0, id: firstId + k });
   }
   return cars;
 }
@@ -122,4 +122,61 @@ export function carPoses(path: RoadPath, cars: CarsState): CarPose[] {
     if (car.id !== undefined) placed.id = car.id;
     return placed;
   });
+}
+
+/**
+ * Two streams of cars. The reverse stream runs the same `stepCars` on a mirrored
+ * distance `m = routeLength - d` (`d` the drive distance of a nose), so increasing
+ * `m` drives against route order.
+ */
+export interface Traffic {
+  readonly forward: CarsState;
+  readonly reverse: CarsState;
+}
+
+/** `count` cars each way; the reverse ids follow the forward ones, so the streams never share a body. */
+export function createTraffic(routeLength: number, count = CAR_COUNT): Traffic {
+  return { forward: createCars(routeLength, count), reverse: createCars(routeLength, count, count) };
+}
+
+/** One frame for both streams. */
+export function stepTraffic(
+  traffic: Traffic,
+  dt: number,
+  stops: { readonly forward: readonly StopLine[]; readonly reverse: readonly StopLine[] },
+  routeLength: number,
+): Traffic {
+  return {
+    forward: stepCars(traffic.forward, dt, stops.forward, routeLength),
+    reverse: stepCars(traffic.reverse, dt, stops.reverse, routeLength),
+  };
+}
+
+/** A crossing on the road with both of its stop lines, in drive coordinates. */
+export interface TrafficCrossing {
+  readonly stop: { readonly forward: number; readonly reverse: number };
+  readonly crossing: { readonly state: CrossingState };
+}
+
+/** Both streams' stop lines as they stand now (the reverse ones mirrored); each reads its crossing's state at call time. */
+export function trafficStops(
+  entries: readonly TrafficCrossing[],
+  routeLength: number,
+): { forward: StopLine[]; reverse: StopLine[] } {
+  return {
+    forward: crossingStops(entries.map((e) => ({ at: e.stop.forward, crossing: e.crossing }))),
+    reverse: crossingStops(entries.map((e) => ({ at: routeLength - e.stop.reverse, crossing: e.crossing }))),
+  };
+}
+
+/** Poses of both streams: the reverse cars in the opposite lane, turned round, `distance` in drive coordinates. */
+export function trafficPoses(path: RoadPath, traffic: Traffic): CarPose[] {
+  const back = traffic.reverse.map((car) => {
+    const centre = path.length - (car.distance - CAR_LENGTH / 2);
+    const pose = path.poseAt(centre, -LANE_OFFSET);
+    const placed: CarPose = { position: pose.point, yaw: pose.heading + Math.PI, distance: centre };
+    if (car.id !== undefined) placed.id = car.id;
+    return placed;
+  });
+  return [...carPoses(path, traffic.forward), ...back];
 }

@@ -117,7 +117,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   (`stepCrossing`, `lampLit`); `geometry.ts` places it (`crossingPlacement`).
   `roadPath.ts` (`buildRoadPath`: the road as one open drive, `poseAt(distance, lane)`, straight on past
   either end) and `cars.ts` (plan `plans/2026-11-21-cars-queue-at-level-crossing.md`: `stepCars`,
-  `stopLines`, `crossingClosed`, `createCars`, `carPoses`; the cars queue at a closed crossing's stop line),
+  `stopLines`, `crossingClosed`, `createCars`, `carPoses`; the cars queue at a closed crossing's stop line; `createTraffic`, `stepTraffic`, `trafficStops`, `trafficPoses`: two streams, the reverse one runs `stepCars` on the mirrored distance `length − d`),
   `hash.ts` is the FNV-1a `hashUnit` (moved from render; `src/render/hash.ts` re-exports it),
   `people.ts` is pure people placement and motion (`planPeople`, `walkerPose`, `idleYaw`; plan
   `plans/2026-11-15-people-at-the-station.md`), and `stations.ts` gains `forecourtCells`/`forecourtClear`.
@@ -153,7 +153,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   road under the ballast, `sweep.ts` holds the profile sweep the road, track
   and tunnel lining share; `hill.ts` draws the mound, the two stone portals
   and the unlit tunnel lining; `crossing.ts` draws the level crossing (deck, two barriers with
-  lamps; `placeCrossing` moves the arms and lamps each frame); `cars.ts` draws three low-poly cars
+  lamps; `placeCrossing` moves the arms and lamps each frame); `cars.ts` draws six low-poly cars, three each way (`buildCars(2 * CAR_COUNT)`)
   (`buildCars`, `placeCars`, `carHeightAt`: they ride up onto the crossing's deck);
   `turnout.ts` (`buildTurnouts`: a `turnouts` child of the world holding one `turnout:<id>` group per turnout, a `pad` over its cell and a `blade`
   at its toe, `setTurnoutIndicator`), `pick.ts` (`pickTurnout`: the only raycast, over that group alone) and `viewport.ts`'s `pointerToNdc`;
@@ -229,7 +229,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `route.advance(distance, advanceAlong(…) − distance, settings, …)` (the route, not the loop path, places the engine and the wagons; the
   step is what really moved; a loop distance is kept for the crossings and the station) → wheel
   angles and `stepSlack(slack, step, dt)` → `stepSoundCues` → `player.play` → step and place the crossings, place engine, `stepSmoke` → `placeSmoke`, place wagons, spin
-  their wheels (only the chosen consist, wagons or coaches, is placed and spun) → step and place the cars (they read this frame's crossing state) → paint the readout → `controls.update()` → `player.place(soundPlacement(…))` after the camera lift → render. The orbit controls'
+  their wheels (only the chosen consist, wagons or coaches, is placed and spun) → step and place both streams of cars (they read this frame's crossing state) → paint the readout → `controls.update()` → `player.place(soundPlacement(…))` after the camera lift → render. The orbit controls'
   own keyboard handling is never enabled; the camera keys are `cameraKeys.ts`,
   applied by `src/app.ts` by writing target and position, the throttle keys
   `src/drive/keys.ts`, and the two key sets are disjoint by test.
