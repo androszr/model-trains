@@ -36,6 +36,16 @@
       <section id="driving" class="panel" role="group" aria-labelledby="driving-title">
         <h2 class="panel-title" id="driving-title">Driving</h2>
         <output id="throttle-readout" class="readout" aria-live="polite">Stopped</output>
+        <div id="throttle-gauge" class="throttle-gauge" aria-hidden="true" data-notch="0">
+          <div class="gauge-pips">
+            <span class="pip"></span>
+            <span class="pip"></span>
+            <span class="pip"></span>
+            <span class="pip"></span>
+            <span class="pip"></span>
+          </div>
+          <div class="gauge-speed"><span class="gauge-fill"></span><span class="gauge-target"></span></div>
+        </div>
         <output id="stop-readout" class="readout" aria-live="polite" hidden></output>
         <output id="delivery-readout" class="readout" aria-live="polite" hidden></output>
         <div class="throttle-buttons button-row">

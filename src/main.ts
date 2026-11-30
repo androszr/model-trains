@@ -38,6 +38,7 @@ function main(): void {
   }
 
   const readout = document.querySelector<HTMLElement>('#throttle-readout');
+  const gauge = document.querySelector<HTMLElement>('#throttle-gauge');
   const stopReadout = document.querySelector<HTMLElement>('#stop-readout');
   const deliveryReadout = document.querySelector<HTMLElement>('#delivery-readout');
 
@@ -52,7 +53,7 @@ function main(): void {
     const wagons = document.querySelector<HTMLElement>('#wagons');
     const wagonsReadout = document.querySelector<HTMLElement>('#wagons-readout');
     const runDay = document.querySelector<HTMLElement>('#run-day');
-    dispose = startApp(canvas, sampleLayout, { throttle: throttlePanel, readout, stopReadout, deliveryReadout, goods: goodsRun, resetView, timeOfDay, runDay, followTrain, lookDesk, mute, train, wagons, wagonsReadout,
+    dispose = startApp(canvas, sampleLayout, { throttle: throttlePanel, readout, gauge, stopReadout, deliveryReadout, goods: goodsRun, resetView, timeOfDay, runDay, followTrain, lookDesk, mute, train, wagons, wagonsReadout,
       store: browserStore(),
       timetable: {
         panel: timetablePanel,
