@@ -105,6 +105,8 @@ import { carPoses, type CarsState, createCars, crossingStops, stepCars, stopLine
 import { buildRoadPath } from './track/roadPath';
 import { createSlack, SLACK_MAX, stepSlack, wagonSteps } from './track/slack';
 import { createSmoke, stepSmoke } from './track/smoke';
+import { tunnelBore } from './track/tunnelBore';
+import { tunnelConfiner } from './track/tunnelSmoke';
 import type { Layout } from './track/types';
 import {
   COACH_LENGTH,
@@ -197,6 +199,9 @@ export function startApp(
     delete ui.stopReadout.dataset.grade;
   }
   const world = buildWorld(layout);
+  // The tunnel's bore is constant for a layout, so the smoke's confiner is built once.
+  const bore = tunnelBore(layout);
+  const confine = bore ? tunnelConfiner(bore) : undefined;
   const locomotive = findLocomotive(world);
   // The wagons share the engine's parent, so their board-space poses line up.
   // No loop means no engine, and then no wagons either.
@@ -689,7 +694,7 @@ export function startApp(
   // Each frame steps the throttle, moves the engine by its speed, turns every
   // wheel by the distance it rolled (and moves the engine's side rods and main rods on its
   // wheel angle) and steps the coupling slack, puffs smoke from the chimney
-  // on the wheel's beats (`stepSmoke`, then `placeSmoke`), then places
+  // on the wheel's beats (`stepSmoke`, shaped by the tunnel when there is one, then `placeSmoke`), then places
   // the wagons on the stretched gaps. The browser suspends the animation loop
   // while the tab is hidden; on the way back `stepThrottle`, `advanceAlong`
   // and `stepSlack` each cap the long gap, so the engine neither lurches to a
@@ -850,6 +855,7 @@ export function startApp(
         turned: step / LOCOMOTIVE_WHEEL_RADIUS,
         effort: throttleEffort(throttle, config),
         dt,
+        ...(confine ? { confine } : {}),
       });
       placeSmoke(smoke, smokeState, smokeBrightness);
       // The engine is placed by its centre; the first coupling hangs off its
