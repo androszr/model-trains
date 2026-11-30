@@ -160,6 +160,8 @@ export function startApp(
   ui: {
     throttle: HTMLElement | null;
     readout: HTMLElement | null;
+    /** The notch marks and speed bar under the readout; none means nothing is painted. */
+    gauge?: HTMLElement | null;
     /** The line that judges a stop alongside a platform; hidden until the first stop is scored. */
     stopReadout?: HTMLElement | null;
     resetView?: HTMLElement | null;
@@ -639,7 +641,7 @@ export function startApp(
   const throttleUi = attachThrottleControls(ui.throttle, ui.readout, (action) => {
     throttle = applyAction(throttle, action);
     throttleUi.render(throttle);
-  });
+  }, ui.gauge ?? null);
   throttleUi.render(throttle);
 
   // Synthesized in the browser, silent until the first gesture. The mute flag

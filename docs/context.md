@@ -211,7 +211,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `follow.ts` (follow-the-train target maths and the F key; imports `isTypingTarget` from `src/drive/keys.ts`, pure, as `cameraKeys.ts` does; with `station.ts`'s `stopMark` import these are the only render → drive imports).
 - `src/drive/` — pure driving logic (`tap.ts`: `classifyTap` tells a tap from a drag or a pinch, pointer type never read, and `tapListener.ts`
   is its DOM adapter on the canvas, which never calls `preventDefault`; `throttle.ts` state + `stepThrottle(dt)`,
-  `keys.ts` key → action, `controls.ts` the throttle's DOM adapter, `timetablePanel.ts` the timetable's); imports nothing
+  `keys.ts` key → action, `controls.ts` the throttle's DOM adapter, `gauge.ts` (`gaugeReading`: the notch pips and speed-bar fractions the panel paints), `timetablePanel.ts` the timetable's); imports nothing
   from `src/render/` or `three`; `src/app.ts` joins `throttle.speed` to the
   locomotive once per frame (plan `plans/2026-11-15-locomotive-throttle.md`).
   `timetable.ts` (plan `plans/2026-11-15-timetable-and-passengers.md`): the pure timetable — `stepTimetable(state, dt, input, config)` with a `MAX_STEP_SECONDS` cap, `punctuality`, `describeCountdown`; `timetablePanel.ts` paints it (`attachTimetablePanel`, on change only). `src/track/stations.ts` gains `spanContains`/`trainAtPlatform` (the whole train beside the platform, either direction); `src/render/waiting.ts` (`buildWaiting`) is a pool of platform figures of which the first `n` show (`setCount`).
@@ -229,7 +229,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `route.advance(distance, advanceAlong(…) − distance, settings, …)` (the route, not the loop path, places the engine and the wagons; the
   step is what really moved; a loop distance is kept for the crossings and the station) → wheel
   angles and `stepSlack(slack, step, dt)` → `stepSoundCues` → `player.play` → step and place the crossings, place engine, `stepSmoke` → `placeSmoke`, place wagons, spin
-  their wheels (only the chosen consist, wagons or coaches, is placed and spun) → step and place the cars (they read this frame's crossing state) → paint the readout → `controls.update()` → `player.place(soundPlacement(…))` after the camera lift → render. The orbit controls'
+  their wheels (only the chosen consist, wagons or coaches, is placed and spun) → step and place the cars (they read this frame's crossing state) → paint the readout and gauge → `controls.update()` → `player.place(soundPlacement(…))` after the camera lift → render. The orbit controls'
   own keyboard handling is never enabled; the camera keys are `cameraKeys.ts`,
   applied by `src/app.ts` by writing target and position, the throttle keys
   `src/drive/keys.ts`, and the two key sets are disjoint by test.

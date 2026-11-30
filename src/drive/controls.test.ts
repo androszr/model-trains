@@ -19,6 +19,14 @@ class FakeElement {
   readonly listeners = new Map<string, Listener>();
   readonly dataset: Record<string, string> = {};
   textContent = '';
+  readonly style = {
+    properties: new Map<string, string>(),
+    writes: 0,
+    setProperty(name: string, value: string): void {
+      this.properties.set(name, value);
+      this.writes += 1;
+    },
+  };
   blurred = 0;
   parent: FakeElement | null = null;
   id = '';
@@ -91,11 +99,41 @@ function setup() {
   faster.parent = panel;
   stop.parent = panel;
   const actions: ThrottleAction[] = [];
-  const ui = attachThrottleControls(panel as unknown as HTMLElement, readout as unknown as HTMLElement, (a) => actions.push(a));
-  return { panel, readout, faster, stop, actions, ui };
+  const gauge = new FakeElement('DIV');
+  const ui = attachThrottleControls(
+    panel as unknown as HTMLElement,
+    readout as unknown as HTMLElement,
+    (a) => actions.push(a),
+    gauge as unknown as HTMLElement,
+  );
+  return { panel, readout, gauge, faster, stop, actions, ui };
 }
 
 describe('attachThrottleControls', () => {
+  it('paints the gauge: lit notch, target marker and empty bar', () => {
+    const { gauge, ui } = setup();
+    ui.render(notchUp(createThrottle()));
+    expect(gauge.dataset.notch).toBe('1');
+    expect(gauge.style.properties.get('--target')).toBe('0.200');
+    expect(gauge.style.properties.get('--speed')).toBe('0.000');
+  });
+
+  it('writes the gauge only when a value changes', () => {
+    const { gauge, ui } = setup();
+    const state = notchUp(createThrottle());
+    ui.render(state);
+    const writes = gauge.style.writes;
+    ui.render(state);
+    expect(gauge.style.writes).toBe(writes);
+  });
+
+  it('renders without a gauge', () => {
+    const panel = new FakeElement('DIV');
+    const readout = new FakeElement('OUTPUT');
+    const ui = attachThrottleControls(panel as unknown as HTMLElement, readout as unknown as HTMLElement, () => undefined);
+    expect(() => ui.render(notchUp(createThrottle()))).not.toThrow();
+  });
+
   it('a click on a panel button sends its action', () => {
     const { panel, faster, actions } = setup();
     panel.listeners.get('click')?.({ target: faster });

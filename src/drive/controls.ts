@@ -6,6 +6,7 @@
  * `click`.
  */
 import { asWagonChange, describeWagons, type WagonChange } from './consist';
+import { formatFraction, gaugeReading } from './gauge';
 import { throttleActionForKey } from './keys';
 import { asTrainKind, type TrainKind } from './train';
 import { MAX_WAGON_COUNT } from '../track/wagons';
@@ -43,13 +44,15 @@ function blurPanelButtons(
 }
 
 /**
- * `panel` and `readout` may be missing: the keyboard still drives, and
- * nothing is painted.
+ * `panel`, `readout` and `gauge` may be missing: the keyboard still drives,
+ * and nothing is painted. The gauge shows the chosen notch and the actual
+ * speed (see `gauge.ts`), written as data attributes and custom properties.
  */
 export function attachThrottleControls(
   panel: HTMLElement | null,
   readout: HTMLElement | null,
   onAction: (action: ThrottleAction) => void,
+  gauge: HTMLElement | null = null,
 ): ThrottleControls {
   const onClick = (event: MouseEvent): void => {
     if (!(event.target instanceof Element)) return;
@@ -79,6 +82,10 @@ export function attachThrottleControls(
   let lastText: string | undefined;
   let lastPhase: string | undefined;
   let lastDirection: string | undefined;
+  let lastNotch: string | undefined;
+  let lastSpeed: string | undefined;
+  let lastTarget: string | undefined;
+  let lastLagging: string | undefined;
 
   return {
     render(state) {
@@ -91,6 +98,21 @@ export function attachThrottleControls(
       lastPhase = phase;
       if (panel && state.direction !== lastDirection) panel.dataset.direction = state.direction;
       lastDirection = state.direction;
+      if (gauge) {
+        const g = gaugeReading(state);
+        const notch = String(g.notch);
+        if (notch !== lastNotch) gauge.dataset.notch = notch;
+        lastNotch = notch;
+        const speed = formatFraction(g.speedFraction);
+        if (speed !== lastSpeed) gauge.style.setProperty('--speed', speed);
+        lastSpeed = speed;
+        const target = formatFraction(g.targetFraction);
+        if (target !== lastTarget) gauge.style.setProperty('--target', target);
+        lastTarget = target;
+        const lagging = String(g.lagging);
+        if (lagging !== lastLagging) gauge.dataset.lagging = lagging;
+        lastLagging = lagging;
+      }
     },
     dispose() {
       panel?.removeEventListener('click', onClick);
