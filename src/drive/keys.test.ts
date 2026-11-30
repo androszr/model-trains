@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { isTypingTarget, type KeyLike, throttleActionForKey } from './keys';
+import { isTypingTarget, type KeyLike, THROTTLE_SHORTCUTS, throttleActionForKey } from './keys';
+import type { ThrottleAction } from './throttle';
 
 function press(key: string, extra: Partial<KeyLike> = {}): KeyLike {
   return {
@@ -13,6 +14,32 @@ function press(key: string, extra: Partial<KeyLike> = {}): KeyLike {
     ...extra,
   };
 }
+
+describe('THROTTLE_SHORTCUTS', () => {
+  const actions = Object.keys(THROTTLE_SHORTCUTS) as ThrottleAction[];
+
+  it('every key in the table drives its action, lowercase letters too', () => {
+    for (const action of actions) {
+      for (const key of THROTTLE_SHORTCUTS[action].keys) {
+        const given = key === 'Space' ? ' ' : key;
+        expect(throttleActionForKey(press(given))).toBe(action);
+        expect(throttleActionForKey(press(given.toLowerCase() === 'arrowup' || given.length > 1 ? given : given.toLowerCase()))).toBe(action);
+      }
+    }
+  });
+
+  it('the aria-keyshortcuts strings are the four expected values and match the keys', () => {
+    expect(Object.fromEntries(actions.map((a) => [a, THROTTLE_SHORTCUTS[a].ariaKeyshortcuts]))).toEqual({
+      'notch-up': 'W ArrowUp',
+      'notch-down': 'S ArrowDown',
+      stop: 'Space',
+      reverse: 'R',
+    });
+    for (const action of actions) {
+      expect(THROTTLE_SHORTCUTS[action].ariaKeyshortcuts).toBe(THROTTLE_SHORTCUTS[action].keys.join(' '));
+    }
+  });
+});
 
 describe('throttleActionForKey', () => {
   it('maps the up arrow, w and W to a notch up', () => {

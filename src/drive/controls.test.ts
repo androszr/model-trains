@@ -140,6 +140,14 @@ describe('attachThrottleControls', () => {
     expect(actions).toEqual(['notch-up']);
   });
 
+  it('a click on a key cap inside a button sends that button\'s action', () => {
+    const { panel, faster, actions } = setup();
+    const cap = new FakeElement('KBD');
+    cap.parent = faster;
+    panel.listeners.get('click')?.({ target: cap });
+    expect(actions).toEqual(['notch-up']);
+  });
+
   it('a mouse press keeps focus off the clicked button', () => {
     const { panel, stop } = setup();
     const preventDefault = vi.fn();
