@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sampleLayout } from '../layouts/sample';
+import { goodsRun, sampleLayout } from '../layouts/sample';
 import { stationSpan, stationsOf } from '../track/stations';
 import { advanceTarget, arrivalHeading, firstTarget, nextStation, nextStopText, routeOrder } from './nextStop';
 
@@ -40,7 +40,8 @@ describe('nextStopText', () => {
 
 describe('first target and advancing', () => {
   it('starts at Northfield on the sample layout, though it is not first round the loop', () => {
-    const stops = stationsOf(sampleLayout).flatMap((station) => {
+    // The passenger timetable leaves the goods yard out, as `startApp` does.
+    const stops = stationsOf(sampleLayout).filter((s) => s.id !== goodsRun.yardId).flatMap((station) => {
       const span = stationSpan(sampleLayout, station);
       return span ? [{ station, span }] : [];
     });

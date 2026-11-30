@@ -1,6 +1,6 @@
 import { startApp } from './app';
 import { browserStore } from './drive/storage';
-import { sampleLayout } from './layouts/sample';
+import { goodsRun, sampleLayout } from './layouts/sample';
 import { formatIssues } from './track/issues';
 import { validateLayout } from './track/validate';
 
@@ -39,6 +39,7 @@ function main(): void {
 
   const readout = document.querySelector<HTMLElement>('#throttle-readout');
   const stopReadout = document.querySelector<HTMLElement>('#stop-readout');
+  const deliveryReadout = document.querySelector<HTMLElement>('#delivery-readout');
 
   let dispose: (() => void) | undefined;
   try {
@@ -51,7 +52,7 @@ function main(): void {
     const wagons = document.querySelector<HTMLElement>('#wagons');
     const wagonsReadout = document.querySelector<HTMLElement>('#wagons-readout');
     const runDay = document.querySelector<HTMLElement>('#run-day');
-    dispose = startApp(canvas, sampleLayout, { throttle: throttlePanel, readout, stopReadout, resetView, timeOfDay, runDay, followTrain, lookDesk, mute, train, wagons, wagonsReadout,
+    dispose = startApp(canvas, sampleLayout, { throttle: throttlePanel, readout, stopReadout, deliveryReadout, goods: goodsRun, resetView, timeOfDay, runDay, followTrain, lookDesk, mute, train, wagons, wagonsReadout,
       store: browserStore(),
       timetable: {
         panel: timetablePanel,

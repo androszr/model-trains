@@ -6,7 +6,7 @@ import { pieceCenterline, pieceLength } from '../track/geometry';
 import { forecourtCells, forecourtClear, stationCells, stationsOf } from '../track/stations';
 import type { Point2, TrackPiece } from '../track/types';
 import { validateLayout } from '../track/validate';
-import { LAYOUT_OFFSET as O, passingLoop, reservedZones, sampleLayout } from './sample';
+import { goodsRun, LAYOUT_OFFSET as O, passingLoop, reservedZones, sampleLayout } from './sample';
 
 const byId = new Map<string, TrackPiece>(sampleLayout.pieces.map((p) => [p.id, p]));
 const close = (a: Point2, b: Point2): boolean => Math.hypot(a.x - b.x, a.z - b.z) < 1e-9;
@@ -227,18 +227,20 @@ describe('sampleLayout', () => {
     expect(sampleLayout.scenery.some((s) => !inside(s))).toBe(true);
   });
 
-  it('has three stations with distinct names, Northfield first', () => {
+  it('has four stations with distinct names, Northfield first', () => {
     const stations = stationsOf(sampleLayout);
-    expect(stations.map((s) => s.id)).toEqual(['station-1', 'station-2', 'station-3']);
-    expect(stations.map((s) => s.name)).toEqual(['Northfield', 'Eastgate', 'Southmoor']);
-    const [north, east, south] = stations;
-    if (!north || !east || !south) return;
+    expect(stations.map((s) => s.id)).toEqual(['station-1', 'station-2', 'station-3', 'station-4']);
+    expect(stations.map((s) => s.name)).toEqual(['Northfield', 'Eastgate', 'Southmoor', 'Goods Yard']);
+    const [north, east, south, yard] = stations;
+    if (!north || !east || !south || !yard) return;
     expect(north.pieceIds).toEqual([...reservedZones.station.pieceIds]);
     expect(north.side).toBe('S');
     expect(stationCells(sampleLayout, north)).toEqual(Array.from({ length: 8 }, (_, i) => ({ col: 8 + i + O.col, row: 2 + O.row })));
     expect(stationCells(sampleLayout, east)).toEqual(range(28, 35).map((col) => ({ col, row: 2 })));
     expect(stationCells(sampleLayout, south)).toEqual(range(6, 13).map((col) => ({ col, row: 21 })));
-    const zones = [reservedZones.station, reservedZones.stationEast, reservedZones.stationSouth];
+    expect(stationCells(sampleLayout, yard)).toEqual(range(3, 6).map((col) => ({ col, row: 13 })));
+    expect(yard.side).toBe('N');
+    const zones = [reservedZones.station, reservedZones.stationEast, reservedZones.stationSouth, reservedZones.yard];
     stations.forEach((station, i) => {
       const clear = new Set((zones[i]?.clearCells ?? []).map(key));
       expect(station.pieceIds).toEqual([...(zones[i]?.pieceIds ?? [])]);
@@ -249,6 +251,13 @@ describe('sampleLayout', () => {
       }
       expect(forecourtClear(sampleLayout, station), station.id).toBe(true);
     });
+  });
+
+  it('names two distinct existing stations for the goods run', () => {
+    const ids = stationsOf(sampleLayout).map((s) => s.id);
+    expect(goodsRun.depotId).not.toBe(goodsRun.yardId);
+    expect(ids).toContain(goodsRun.depotId);
+    expect(ids).toContain(goodsRun.yardId);
   });
 
   it("keeps the station's street side free for a road", () => {
