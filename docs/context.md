@@ -90,12 +90,14 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `beats.ts` (`BEATS_PER_TURN`, `beatsCrossed`, `beatFractions`: one beat per
   quarter-turn of a wheel, shared by the smoke and the coming sounds),
   `smoke.ts` (`createSmoke`, `stepSmoke`, `puffLook`: the chimney's puffs as
-  pure frame state, a fixed pool, no randomness).
+  pure frame state, a fixed pool, no randomness; `SmokeInput.confine` is its one hook for obstacles),
+  `tunnelBore.ts` (`tunnelBore`, `boreCoordinates`, `insideBore`, `boreCeiling`, `nearestMouth`: the tunnel's inside as geometry the smoke can test against),
+  `tunnelSmoke.ts` (`confinePuff`, `tunnelConfiner`: puffs squash under the roof and gather at the mouths).
   `types.ts` also carries the optional `road` key (`RoadPiece[]`, read as `[]` when absent): `RoadPiece` is its own shape,
-  a `straight`, `curve` or road-only `tee` (three ports: through pair, then stem; `roadPortsOf`, `teeStem`, `isRoadKind` in
-  `pieces.ts`) with an optional `sidewalks` mark (absent or not `true` = plain road),
+  a `straight`, `curve`, road-only `tee` (three ports: through pair, then stem; `roadPortsOf`, `teeStem`, `isRoadKind` in
+  `pieces.ts`) or road-only `car-park` (one port, its entrance, `carParkEntrance`: W at rotation 0, turning clockwise; a whole square of tarmac, bay lines from `carParkBays` in `geometry.ts`, no kerb; `road-on-track` refuses it on the track as it does a tee; the drive crosses it along its entrance axis, a walk ends there) with an optional `sidewalks` mark (absent or not `true` = plain road),
   `connectivity.ts` has `roadRoute` (the road's ids in driving order, through a tee) and `roadConnected` (every piece reachable by port-to-port joins in any direction), the checker refuses a road with a gap in it (`'road-disconnected'`, one issue per sound road piece `roadConnected` never reaches, so a side road off a tee is fine; skipped while a road piece is unreadable or shares a square, so one mistake is reported once) and sidewalks or a tee on the track (`'road-on-track'`), and
-  `geometry.ts` has `roadCenterline`/`roadEdges`/`scatterInCell`, `roadSurface` (a tee's two strips) and `sidewalkStrips` (two strips, or five on a tee); `src/render/road.ts` draws `asphalt`, `road-line` and, when any piece has sidewalks, a third `sidewalk` mesh. A street — every forecourt square one sidewalked straight running along the platform (`forecourtHasStreet` in `stations.ts`; anything less is not a street, so it blocks) — does not block a station's forecourt (`forecourtClear`): the station street runs along row 3 and the walkers keep to its station-side pavement (`pavementForecourt`, standing at `SIDEWALK_TOP`).
+  `geometry.ts` has `roadCenterline`/`roadEdges`/`scatterInCell`, `roadSurface` (a tee's two strips) and `sidewalkStrips` (two strips, or five on a tee); `src/render/road.ts` draws `asphalt`, `road-line` (a car park's bays go here) and, when any piece has sidewalks, a third `sidewalk` mesh. A street — every forecourt square one sidewalked straight running along the platform (`forecourtHasStreet` in `stations.ts`; anything less is not a street, so it blocks) — does not block a station's forecourt (`forecourtClear`): the station street runs along row 3 and the walkers keep to its station-side pavement (`pavementForecourt`, standing at `SIDEWALK_TOP`).
   `connectivity.ts` also has `traceSiding` (a turnout's branch walked to where
   it ends: `rejoins`, `main-port`, `self`, `loose`, `repeat`). `validate.ts`
   adds three issue codes for layouts holding a turnout — `main-route`,
@@ -117,7 +119,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   (`stepCrossing`, `lampLit`); `geometry.ts` places it (`crossingPlacement`).
   `roadPath.ts` (`buildRoadPath`: the road as one open drive, `poseAt(distance, lane)`, straight on past
   either end) and `cars.ts` (plan `plans/2026-11-21-cars-queue-at-level-crossing.md`: `stepCars`,
-  `stopLines`, `crossingClosed`, `createCars`, `carPoses`; the cars queue at a closed crossing's stop line),
+  `stopLines`, `crossingClosed`, `createCars`, `carPoses`; the cars queue at a closed crossing's stop line; `createTraffic`, `stepTraffic`, `trafficStops`, `trafficPoses`: two streams, the reverse one runs `stepCars` on the mirrored distance `length − d`),
   `hash.ts` is the FNV-1a `hashUnit` (moved from render; `src/render/hash.ts` re-exports it),
   `people.ts` is pure people placement and motion (`planPeople`, `walkerPose`, `idleYaw`; plan
   `plans/2026-11-15-people-at-the-station.md`), and `stations.ts` gains `forecourtCells`/`forecourtClear`.
@@ -126,14 +128,14 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   and the camera's `hillClearance`; `geometry.ts` places the tunnel mouths
   (`portalPlacements`) and the lining's walls (`tunnelLiningLines`).
 - `src/layouts/` — data: `sample.ts`, the 40 × 24 board (`BOARD` in `src/layouts/sample.ts`; the 24 × 14 layout sits on it at `LAYOUT_OFFSET`) with a 114-piece loop
-  (one long loop with a north-east and a south-west lobe, plan `plans/2026-11-28-rework-map-three-stations.md`) and a 52-piece road (a sidewalked station street, a T-junction, the village street as a side road (with a back street: a closed block loop joined to it by two tees, a second block of the village), the N–S country road and a west leg off the board's west edge) with three stations (Northfield, Eastgate, Southmoor) and three level crossings, plus a six-piece
+  (one long loop with a north-east and a south-west lobe, plan `plans/2026-11-28-rework-map-three-stations.md`) and a 65-piece road (it runs in from the north edge, over the north straight at a second level crossing, through a tee at (15,7) whose stem is a short station lane west and south into the north-west wood, ending at the `car-park` at (13,9) (46 trees: two were felled for it), round the corner onto the sidewalked station street, a T-junction, the village street as a side road (with a back street: a closed block loop joined to it by two tees, a second block of the village), the N–S country road and a west leg off the board's west edge) with three stations (Northfield, Eastgate, Southmoor) and four level crossings, two of them reserved (`s-southeast-17`, `s-north-7`), plus a six-piece
   passing loop in column 29 beside the east run, whose end straights are the
   turnouts `t-east-n` and `t-east-s` — 120 pieces in all (the original block is written in a 24 × 14 numbering shifted by `LAYOUT_OFFSET`; the extension block is written in board coordinates) (plan
   `plans/2026-11-15-add-turnout-track-pieces.md`; ids in the `passingLoop`
   export); its `reservedZones`
   export names the station, tunnel and level-crossing cells the follow-up
   cards build on, plus `stationEast` and `stationSouth` for Eastgate and
-  Southmoor (board coordinates, not shifted).
+  Southmoor and `yard` for the Goods Yard (board coordinates, not shifted). The sample has a fourth station, `station-4` the Goods Yard, on `s-west-link-3..6` just past the tunnel (platform row 13, side `'N'`); `goodsRun` (`{ depotId: 'station-1', yardId: 'station-4' }`) sits beside the layout, like `passingLoop`, naming the delivery run's two stations and the one station the passenger timetable leaves out.
   `Layout.structures` (optional, default none) holds stations:
   `src/track/stations.ts` orders a station's pieces, lists its platform cells
   and measures its span along the loop; `src/render/station.ts` draws it
@@ -153,7 +155,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   road under the ballast, `sweep.ts` holds the profile sweep the road, track
   and tunnel lining share; `hill.ts` draws the mound, the two stone portals
   and the unlit tunnel lining; `crossing.ts` draws the level crossing (deck, two barriers with
-  lamps; `placeCrossing` moves the arms and lamps each frame); `cars.ts` draws three low-poly cars
+  lamps; `placeCrossing` moves the arms and lamps each frame); `cars.ts` draws six low-poly cars, three each way (`buildCars(2 * CAR_COUNT)`)
   (`buildCars`, `placeCars`, `carHeightAt`: they ride up onto the crossing's deck);
   `turnout.ts` (`buildTurnouts`: a `turnouts` child of the world holding one `turnout:<id>` group per turnout, a `pad` over its cell and a `blade`
   at its toe, `setTurnoutIndicator`), `pick.ts` (`pickTurnout`: the only raycast, over that group alone) and `viewport.ts`'s `pointerToNdc`;
@@ -179,7 +181,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   part written every frame (plan
   `plans/2026-11-21-cab-glow-and-firebox-flicker.md`);
   `smoke.ts` (`buildSmoke`: a fixed pool of sprites sharing one generated
-  `DataTexture`; `placeSmoke`) and `locomotive.ts`'s `chimneyTop` (the puffs'
+  `DataTexture`; `placeSmoke`, which draws each puff with its own width and height) and `locomotive.ts`'s `chimneyTop` (the puffs'
   birthplace);
   `people.ts` (`buildPeople`: three `InstancedMesh` per station for the people,
   `place(seconds)` each frame));
@@ -221,6 +223,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   rates account for the wagons and gradient (`WAGON_MASS_BY_KIND`: open 0.25, brake van 0.30, tanker 0.40, coal 0.55; `trainMass` sums the optional `TrainLoad.kinds` from `consistKinds`, and a missing or unknown kind weighs as an open wagon); `travelGradient` signs the slope
   by direction; the gradient input is 0 until a sloped stretch exists.
   `stopScore.ts` (plan `plans/2026-11-15-station-stop-challenge.md`) judges a halt alongside a platform against a mark half a square before its far end (`cameToRest`, `leadingEdge`, `scoreStop`, `describeStop`); the best score is per visit, in memory, shown in `#stop-readout`.
+  `delivery.ts` (plan `plans/2026-11-21-first-game-rules-goods-delivery.md`): the goods delivery rules, pure — jobs (`makeJob`), the dwell, the clock, `latePay`, `stepDelivery`, `describeDelivery`; `src/app.ts` steps it once per frame after `trainOnLoop` (beside the timetable) and paints `#delivery-readout`.
   `throttle.ts` also has `throttleEffort` (how hard the engine works, 0 to 1).
   `consist.ts` is the train's length (`clampWagonCount`, `canChangeWagons`,
   `changeWagons`, `describeWagons`); `controls.ts` also holds
@@ -229,7 +232,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `route.advance(distance, advanceAlong(…) − distance, settings, …)` (the route, not the loop path, places the engine and the wagons; the
   step is what really moved; a loop distance is kept for the crossings and the station) → wheel
   angles and `stepSlack(slack, step, dt)` → `stepSoundCues` → `player.play` → step and place the crossings, place engine, `stepSmoke` → `placeSmoke`, place wagons, spin
-  their wheels (only the chosen consist, wagons or coaches, is placed and spun) → step and place the cars (they read this frame's crossing state) → paint the readout and gauge → `controls.update()` → `player.place(soundPlacement(…))` after the camera lift → render. The orbit controls'
+  their wheels (only the chosen consist, wagons or coaches, is placed and spun) → step and place both streams of cars (they read this frame's crossing state) → paint the readout and gauge → `controls.update()` → `player.place(soundPlacement(…))` after the camera lift → render. The orbit controls'
   own keyboard handling is never enabled; the camera keys are `cameraKeys.ts`,
   applied by `src/app.ts` by writing target and position, the throttle keys
   `src/drive/keys.ts`, and the two key sets are disjoint by test.
@@ -364,6 +367,10 @@ four gates on every push and pull request.
   on mobile GPUs). The wheel-beat module `src/track/beats.ts` is shared with
   the sounds card.
 
+**Decisions** (2026-11-21, plan `2026-11-21-smoke-reacts-to-tunnel`):
+
+- Obstacles reach the smoke only through `SmokeInput.confine`, a pure `(previous, moved, step) → Puff` hook, so `smoke.ts` knows nothing about hills and a layout without a tunnel runs the unchanged path.
+
 **Decisions** (2026-11-15, plan `2026-11-15-train-sounds`):
 
 - Sound is synthesized with Web Audio, never recorded samples: nothing is
@@ -402,9 +409,17 @@ four gates on every push and pull request.
 
 - The table is legs plus an apron (`apron-N/E/S/W` under the slab, a room part: night fill, no shadows). The fascia is part of the board: sun-lit, in the shadow pass, no night fill. The lip is `LIP_HEIGHT` 0.06 and no track sits on an edge cell; the road's west exit passes through the lip (a notch is a follow-up).
 
+**Decisions** (2026-11-29, plan `2026-11-29-lane-into-wood-station-car-park`):
+
+- A car park is a one-port road kind (`'car-park'`), additive: `version` stays 1 and an older build shows `unknown-kind`. A car park on the drive is crossed along its entrance axis until the parking card; nothing drives into the sample's car park yet.
+
 **Decisions** (2026-11-28, plan `2026-11-28-rework-map-three-stations`):
 
-- The timetable and its waiting people serve the first station (Northfield) only: `WaitingRig.setCount(n, stationId)` shows the crowd at that station and none at the others. Calling at Eastgate and Southmoor is a follow-up card. The sample file keeps two numberings (the original block shifted by `LAYOUT_OFFSET`, the extension in board coordinates).
+- The timetable calls at every passenger station in loop order starting at Northfield (`advanceTarget`), and never at the Goods Yard; `WaitingRig.setCount(n, stationId)` shows the crowd at the target station and none at the others. The sample file keeps two numberings (the original block shifted by `LAYOUT_OFFSET`, the extension in board coordinates).
+
+**Decisions** (2026-11-30, plan `2026-11-21-first-game-rules-goods-delivery`):
+
+- The game clock runs on the same capped `dt` as the throttle. Pay is whole coins (20 a crate), a coin per late second off, floored at a quarter. The Goods Yard is a plain `Station`, so the stored shape did not grow; it is kept out of the timetable by id through `goodsRun`, not by a field on `Station`. Jobs alternate Northfield and the yard, crates 3, 4, 2; loading needs 2 s stopped wholly on the main loop.
 
 **Decisions** (2026-11-15, plan `2026-11-15-remember-session`):
 

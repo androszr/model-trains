@@ -6,7 +6,8 @@
  * every position comes from `pointAlong` in `./geometry`. A tee is driven as
  * the straight or quarter curve joining the two of its ports the route uses
  * (through and through, or stem and through), the same rule `roadRoute`
- * walks it by.
+ * walks it by. A car park at the end of a drive is crossed along its entrance
+ * axis; parking in it is a later card.
  */
 import { roadRoute } from './connectivity';
 import { pieceLength, pointAlong } from './geometry';
@@ -47,6 +48,8 @@ function stepHeading(prev: RoadPiece, cur: RoadPiece): Heading | null {
 function leaveBy(piece: RoadPiece, arriving: Heading): Heading | null {
   const ports = roadPortsOf(piece);
   const [a, b, stem] = ports;
+  // A car park is driven through along its entrance axis: out by the side opposite its entrance.
+  if (piece.kind === 'car-park') return arriving === a ? oppositeHeading(a) : null;
   if (a === undefined || b === undefined) return null;
   if (piece.kind === 'tee' && arriving === stem) return a;
   if (arriving === a) return b;
@@ -56,6 +59,7 @@ function leaveBy(piece: RoadPiece, arriving: Heading): Heading | null {
 
 /** The straight or curve on `piece`'s cell whose two ports are `entry` and `exit`; `null` for none (a U-turn). */
 function driveShape(piece: RoadPiece, entry: Heading, exit: Heading): DriveShape | null {
+  if (piece.kind === 'car-park') return { kind: 'straight', col: piece.col, row: piece.row, rotation: piece.rotation };
   if (piece.kind !== 'tee') return piece as DriveShape;
   for (const kind of ['straight', 'curve'] as const) {
     for (const rotation of [0, 1, 2, 3] as Rotation[]) {

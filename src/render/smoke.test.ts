@@ -16,6 +16,7 @@ const puff = (over: Partial<Puff> = {}): Puff => ({
   vz: 0,
   size: 0.05,
   darkness: 0.5,
+  squash: 0,
   ...over,
 });
 const stateOf = (...puffs: Puff[]): SmokeState => ({ ...createSmoke(), puffs });
@@ -117,5 +118,22 @@ describe('placeSmoke', () => {
     placeSmoke(group, stateOf(puff(), puff()));
     placeSmoke(group, createSmoke());
     expect(group.children.every((c) => !c.visible)).toBe(true);
+  });
+});
+
+describe('placeSmoke squash', () => {
+  it('draws a puff with no squash round', () => {
+    const group = buildSmoke();
+    placeSmoke(group, stateOf(puff()));
+    const sprite = sprites(group)[0];
+    expect(sprite?.scale.x).toBe(sprite?.scale.y);
+  });
+
+  it('draws a fully squashed puff wider than it is tall, z left at 1', () => {
+    const group = buildSmoke();
+    placeSmoke(group, stateOf(puff({ squash: 1 })));
+    const sprite = sprites(group)[0];
+    expect(sprite?.scale.x).toBeGreaterThan(sprite?.scale.y ?? 0);
+    expect(sprite?.scale.z).toBe(1);
   });
 });

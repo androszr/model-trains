@@ -178,4 +178,33 @@ describe('roads with a tee', () => {
   it('is empty for no road', () => {
     expect(roadConnected(makeLayout([]))).toEqual([]);
   });
+
+  it('reaches a car park off a tee stem, but the drive skips it', () => {
+    const layout = makeLayout([], 4, 4, [], undefined, [r('n', 'straight', 1, 0, 1), r('t', 'tee', 1, 1, 3), r('s', 'straight', 1, 2, 1), r('p', 'car-park', 2, 1, 0)]);
+    expect(roadConnected(layout)).toContain('p');
+    expect(roadRoute(layout)).toEqual(['n', 't', 's']);
+  });
+
+  it('drives a closed ring from a piece with two ports even when a car park is listed first', () => {
+    const ring = [
+      r('p', 'car-park', 2, 0, 3),
+      r('nw', 'curve', 1, 1, 1),
+      r('t', 'tee', 2, 1, 2),
+      r('ne', 'curve', 3, 1, 2),
+      r('e', 'straight', 3, 2, 1),
+      r('se', 'curve', 3, 3, 3),
+      r('s', 'straight', 2, 3, 0),
+      r('sw', 'curve', 1, 3, 0),
+      r('w', 'straight', 1, 2, 1),
+    ];
+    const route = roadRoute(makeLayout([], 6, 6, [], undefined, ring));
+    expect(route).toHaveLength(8);
+    expect(route).not.toContain('p');
+  });
+
+  it('ends a route at a car park, and walks a lone one', () => {
+    const ending = makeLayout([], 4, 4, [], undefined, [r('a', 'straight', 0, 1, 0), r('p', 'car-park', 1, 1, 0)]);
+    expect(roadRoute(ending)).toEqual(['a', 'p']);
+    expect(roadRoute(makeLayout([], 4, 4, [], undefined, [r('p', 'car-park', 1, 1, 0)]))).toEqual(['p']);
+  });
 });

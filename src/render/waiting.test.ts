@@ -40,8 +40,9 @@ describe('buildWaiting', () => {
     expect(at('station-1')).toEqual([3, 3, 3]);
     expect(at('station-2')).toEqual([0, 0, 0]);
     expect(at('station-3')).toEqual([0, 0, 0]);
+    expect(at('station-4')).toEqual([0, 0, 0]);
     rig.setCount(3);
-    for (const id of ['station-1', 'station-2', 'station-3']) expect(at(id), id).toEqual([3, 3, 3]);
+    for (const id of ['station-1', 'station-2', 'station-3', 'station-4']) expect(at(id), id).toEqual([3, 3, 3]);
   });
 
   it('is the same pool every time', () => {

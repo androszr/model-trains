@@ -38,6 +38,7 @@ import { soundPlacement } from './sound/spatial';
 import { cameraPoseSlot, type CameraPose, createSaveTimer, readSetting, trackPose, stepSaveTimer, writeSetting } from './drive/session';
 import { type KeyValueStore, safeStore } from './drive/storage';
 import { cameToRest, describeStop, leadingEdge, scoreStop } from './drive/stopScore';
+import { createDelivery, describeDelivery, stepDelivery } from './drive/delivery';
 import { loadedConfig, type TrainLoad, travelGradient } from './drive/load';
 import { DEFAULT_TIMETABLE_CONFIG, createTimetable, stepTimetable } from './drive/timetable';
 import { attachTimetablePanel, NO_TIMETABLE_ELEMENTS, type TimetableElements } from './drive/timetablePanel';
@@ -101,10 +102,12 @@ import { advanceAlong } from './track/motion';
 import { buildLoopPath } from './track/path';
 import { createRoute, loopDistanceAt, trainOnLoop } from './track/route';
 import { defaultSettings, settingOf, toggleTurnout } from './track/turnouts';
-import { carPoses, type CarsState, createCars, crossingStops, stepCars, stopLines } from './track/cars';
+import { CAR_COUNT, createTraffic, stepTraffic, stopLines, type Traffic, trafficPoses, trafficStops } from './track/cars';
 import { buildRoadPath } from './track/roadPath';
 import { createSlack, SLACK_MAX, stepSlack, wagonSteps } from './track/slack';
 import { createSmoke, stepSmoke } from './track/smoke';
+import { tunnelBore } from './track/tunnelBore';
+import { tunnelConfiner } from './track/tunnelSmoke';
 import type { Layout } from './track/types';
 import {
   COACH_LENGTH,
@@ -164,6 +167,10 @@ export function startApp(
     gauge?: HTMLElement | null;
     /** The line that judges a stop alongside a platform; hidden until the first stop is scored. */
     stopReadout?: HTMLElement | null;
+    /** The goods job line; hidden when there is no goods run. */
+    deliveryReadout?: HTMLElement | null;
+    /** Which two stations the delivery jobs run between; the yard is left out of the passenger timetable. */
+    goods?: { depotId: string; yardId: string };
     resetView?: HTMLElement | null;
     timeOfDay?: HTMLElement | null;
     runDay?: HTMLElement | null;
@@ -198,7 +205,14 @@ export function startApp(
     ui.stopReadout.textContent = '';
     delete ui.stopReadout.dataset.grade;
   }
+  if (ui.deliveryReadout) {
+    ui.deliveryReadout.hidden = true;
+    ui.deliveryReadout.textContent = '';
+  }
   const world = buildWorld(layout);
+  // The tunnel's bore is constant for a layout, so the smoke's confiner is built once.
+  const bore = tunnelBore(layout);
+  const confine = bore ? tunnelConfiner(bore) : undefined;
   const locomotive = findLocomotive(world);
   // The wagons share the engine's parent, so their board-space poses line up.
   // No loop means no engine, and then no wagons either.
@@ -230,7 +244,7 @@ export function startApp(
   // The cars drive the road and stop at each crossing's stop line while its barriers are down;
   // they run whether or not the layout has a loop. A crossing the road does not reach holds nobody.
   const roadPath = buildRoadPath(layout);
-  const carsGroup = buildCars();
+  const carsGroup = buildCars(2 * CAR_COUNT);
   if (roadPath) world.add(carsGroup);
   const crossingsOnRoad = crossings.flatMap((entry) => {
     const info = crossingInfo.find((c) => c.id === entry.group.name);
@@ -238,7 +252,7 @@ export function startApp(
     return stop ? [{ crossing: entry, stop }] : [];
   });
   const decks = crossingsOnRoad.map((c) => ({ centre: (c.stop.forward + c.stop.reverse) / 2, top: DECK_TOP }));
-  let cars: CarsState = roadPath ? createCars(roadPath.length) : [];
+  let traffic: Traffic = roadPath ? createTraffic(roadPath.length) : { forward: [], reverse: [] };
   // The people at the stations share the world's board space; they are posed each frame from the page's age.
   const people = buildPeople(layout);
   world.add(people.group);
@@ -691,7 +705,7 @@ export function startApp(
   // Each frame steps the throttle, moves the engine by its speed, turns every
   // wheel by the distance it rolled (and moves the engine's side rods and main rods on its
   // wheel angle) and steps the coupling slack, puffs smoke from the chimney
-  // on the wheel's beats (`stepSmoke`, then `placeSmoke`), then places
+  // on the wheel's beats (`stepSmoke`, shaped by the tunnel when there is one, then `placeSmoke`), then places
   // the wagons on the stretched gaps. The browser suspends the animation loop
   // while the tab is hidden; on the way back `stepThrottle`, `advanceAlong`
   // and `stepSlack` each cap the long gap, so the engine neither lurches to a
@@ -761,9 +775,15 @@ export function startApp(
   const stops = stationsOf(layout)
     .map((s) => ({ station: s, span: stationSpan(layout, s) }))
     .filter((s): s is { station: (typeof s)['station']; span: NonNullable<(typeof s)['span']> } => s.span !== undefined);
-  const stopOrder = routeOrder(stops.map((s) => ({ id: s.station.id, start: s.span.start })));
+  // The passenger timetable leaves the goods yard out; the stop score and the delivery still see every station.
+  const passengerStops = stops.filter((s) => s.station.id !== ui.goods?.yardId);
+  const stopOrder = routeOrder(passengerStops.map((s) => ({ id: s.station.id, start: s.span.start })));
   const stopById = new Map(stops.map((s) => [s.station.id, s]));
-  let targetId: string | undefined = firstTarget(stops.map((s) => s.station.id));
+  let targetId: string | undefined = firstTarget(passengerStops.map((s) => s.station.id));
+  const toStop = (s: (typeof stops)[number] | undefined) =>
+    s ? { id: s.station.id, name: s.station.name, start: s.span.start, end: s.span.end, length: s.span.length } : undefined;
+  let delivery = ui.goods && path ? createDelivery(toStop(stopById.get(ui.goods.depotId)), toStop(stopById.get(ui.goods.yardId)), path.length) : null;
+  let lastDeliveryText = '';
   let timetable = createTimetable(DEFAULT_TIMETABLE_CONFIG);
   const timetableUi = attachTimetablePanel(ui.timetable ?? NO_TIMETABLE_ELEMENTS);
   let shownWaiting = -1;
@@ -795,6 +815,7 @@ export function startApp(
       // the platforms are; on a branch `loopDistance` is an estimate and would grade a platform it is not beside.
       const reachNow = trainSpanNow();
       const wholeOnLoop = trainOnLoop(route, path, reachNow.rear, reachNow.front);
+      if (delivery) delivery = stepDelivery(delivery, { dt, loopDistance, speed: throttle.speed, onLoop: wholeOnLoop });
       if (wholeOnLoop && cameToRest(wasMoving, throttle.speed)) {
         // Judged on the main loop, where the platforms are, against the way the train was going,
         // even if a reverse flips it this frame.
@@ -852,6 +873,7 @@ export function startApp(
         turned: step / LOCOMOTIVE_WHEEL_RADIUS,
         effort: throttleEffort(throttle, config),
         dt,
+        ...(confine ? { confine } : {}),
       });
       placeSmoke(smoke, smokeState, smokeBrightness);
       // The engine is placed by its centre; the first coupling hangs off its
@@ -889,13 +911,19 @@ export function startApp(
     }
     // After this frame's barriers are stepped, so the cars see what the lamps show.
     if (roadPath) {
-      const stops = crossingStops(crossingsOnRoad.map((c) => ({ at: c.stop.forward, crossing: c.crossing })));
-      cars = stepCars(cars, dt, stops, roadPath.length);
-      placeCars(carsGroup, carPoses(roadPath, cars), ROAD_TOP, decks);
+      const stops = trafficStops(crossingsOnRoad, roadPath.length);
+      traffic = stepTraffic(traffic, dt, stops, roadPath.length);
+      placeCars(carsGroup, trafficPoses(roadPath, traffic), ROAD_TOP, decks);
     }
     people.place(timer.getElapsed());
     waitingFigures.place(timer.getElapsed());
     throttleUi.render(throttle);
+    const deliveryText = delivery ? describeDelivery(delivery) : '';
+    if (ui.deliveryReadout && deliveryText !== lastDeliveryText) {
+      ui.deliveryReadout.textContent = deliveryText;
+      ui.deliveryReadout.hidden = deliveryText === '';
+    }
+    lastDeliveryText = deliveryText;
     const keyStep = anyCameraKeyHeld(heldKeys) ? cameraKeyStep(heldKeys, dt) : emptyStep();
     const viewStep = addSteps(keyStep, touchpadPending);
     touchpadPending = emptyStep();

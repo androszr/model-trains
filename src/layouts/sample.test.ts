@@ -4,9 +4,10 @@ import { roadConnected, roadRoute, traceLoops, traceSiding } from '../track/conn
 import { levelCrossings } from '../track/crossings';
 import { pieceCenterline, pieceLength } from '../track/geometry';
 import { forecourtCells, forecourtClear, stationCells, stationsOf } from '../track/stations';
-import type { Point2, TrackPiece } from '../track/types';
+import { roadPortsOf } from '../track/pieces';
+import type { Point2, RoadPiece, TrackPiece } from '../track/types';
 import { validateLayout } from '../track/validate';
-import { LAYOUT_OFFSET as O, passingLoop, reservedZones, sampleLayout } from './sample';
+import { goodsRun, LAYOUT_OFFSET as O, passingLoop, reservedZones, sampleLayout } from './sample';
 
 const byId = new Map<string, TrackPiece>(sampleLayout.pieces.map((p) => [p.id, p]));
 const close = (a: Point2, b: Point2): boolean => Math.hypot(a.x - b.x, a.z - b.z) < 1e-9;
@@ -102,7 +103,7 @@ describe('sampleLayout', () => {
       }
     }
     expect(reservedZones.station.pieceIds.length).toBeGreaterThanOrEqual(6);
-    expect(reservedZones.crossing.pieceIds).toEqual(['s-southeast-17']);
+    expect(reservedZones.crossing.pieceIds).toEqual(['s-southeast-17', 's-north-7']);
     expect(byId.get('s-southeast-17')?.rotation).toBe(0);
   });
 
@@ -131,26 +132,26 @@ describe('sampleLayout', () => {
     }
   });
 
-  it('has forty-eight trees and thirteen buildings', () => {
-    expect(sampleLayout.scenery.filter((s) => s.kind === 'tree')).toHaveLength(48);
+  it('has forty-six trees and thirteen buildings', () => {
+    expect(sampleLayout.scenery.filter((s) => s.kind === 'tree')).toHaveLength(46);
     expect(sampleLayout.scenery.filter((s) => s.kind === 'building')).toHaveLength(13);
-    expect(sampleLayout.scenery).toHaveLength(61);
+    expect(sampleLayout.scenery).toHaveLength(59);
   });
 
-  it('the road is a station street, a junction, a country road and a west leg, and a back street: 52 pieces, 46 on the drive', () => {
+  it('the road is a station street, a junction, a country road and a west leg run on to the north edge, and a back street and a station lane: 65 pieces, 55 on the drive', () => {
     const route = roadRoute(sampleLayout);
-    expect(road).toHaveLength(52);
-    expect(route).toHaveLength(46);
-    expect(route[0]).toBe('r-street-8');
+    expect(road).toHaveLength(65);
+    expect(route).toHaveLength(55);
+    expect(route[0]).toBe('r-north-0');
     expect(route[route.length - 1]).toBe('r-west-0');
     expect(route).toContain('r-junction');
-    for (const id of ['r-south-8', 'r-west-20', 'r-west-2']) expect(route).toContain(id);
+    for (const id of ['r-north-6', 'r-north-corner', 'r-street-8', 'r-south-8', 'r-west-20', 'r-west-2']) expect(route).toContain(id);
     const connected = roadConnected(sampleLayout);
     for (const id of ['r-town-18', 'r-town-19', 'r-block-w', 'r-block-e', 'r-block-nw', 'r-block-ne']) {
       expect(route, id).not.toContain(id);
       expect(connected, id).toContain(id);
     }
-    expect(connected).toHaveLength(52);
+    expect(connected).toHaveLength(road.length);
     expect(connected).toContain('r-town-18');
     expect(connected).toContain('r-town-19');
     for (const piece of road) {
@@ -160,6 +161,32 @@ describe('sampleLayout', () => {
     expect(road.find((p) => p.id === 'r-junction')?.kind).toBe('tee');
     // The west end leaves the board through its W port.
     expect(road.find((p) => p.id === 'r-west-0')).toMatchObject({ col: 0, row: 19, kind: 'straight' });
+  });
+
+  it('has a lane off the north leg into the wood ending in a station car park', () => {
+    const at = (id: string) => road.find((p) => p.id === id);
+    expect(at('r-north-7')).toMatchObject({ kind: 'tee', col: 15, row: 7, rotation: 1 });
+    expect(at('r-lane-14')).toMatchObject({ kind: 'straight', col: 14, row: 7, rotation: 0 });
+    expect(at('r-lane-corner')).toMatchObject({ kind: 'curve', col: 13, row: 7, rotation: 1 });
+    expect(at('r-lane-13')).toMatchObject({ kind: 'straight', col: 13, row: 8, rotation: 1 });
+    const park = at('r-car-park');
+    expect(park).toMatchObject({ kind: 'car-park', col: 13, row: 9, rotation: 1 });
+    expect(roadPortsOf(park as RoadPiece)).toEqual(['N']);
+    const scenery = (col: number, row: number) => sampleLayout.scenery.find((s) => s.col === col && s.row === row);
+    expect(scenery(13, 8)).toBeUndefined();
+    expect(scenery(13, 9)).toBeUndefined();
+    for (const [col, row] of [[12, 8], [12, 9], [12, 10], [13, 10]] as const) expect(scenery(col, row)?.kind, `${col},${row}`).toBe('tree');
+    const route = roadRoute(sampleLayout);
+    for (const id of ['r-north-6', 'r-north-7', 'r-north-corner']) expect(route).toContain(id);
+    const lane = ['r-lane-14', 'r-lane-corner', 'r-lane-13', 'r-car-park'];
+    const connected = roadConnected(sampleLayout);
+    for (const id of lane) {
+      expect(route, id).not.toContain(id);
+      expect(connected, id).toContain(id);
+    }
+    expect(connected).toHaveLength(road.length);
+    expect(road.length - route.length).toBe(10);
+    expect(validateLayout(sampleLayout)).toEqual([]);
   });
 
   it('has a second street block north of the village street', () => {
@@ -180,6 +207,14 @@ describe('sampleLayout', () => {
     expect(buildings.find((b) => b.col === 18 + O.col && b.row === 3 + O.row)).toBeUndefined();
   });
 
+  it('the north street leaves the board through its north port, with a pavement only at the corner', () => {
+    expect(road.find((p) => p.id === 'r-north-0')).toMatchObject({ col: 15, row: 0, kind: 'straight', rotation: 1 });
+    expect(road.find((p) => p.id === 'r-north-corner')?.sidewalks).toBe(true);
+    for (let row = 0; row <= 7; row += 1) {
+      expect(road.find((p) => p.id === `r-north-${row}`)?.sidewalks, `r-north-${row}`).toBeUndefined();
+    }
+  });
+
   it('puts sidewalks on the station street and the village street, and none on the country road', () => {
     for (let col = 8 + O.col; col <= 15 + O.col; col += 1) {
       const here = road.find((p) => p.col === col && p.row === 3 + O.row);
@@ -195,18 +230,19 @@ describe('sampleLayout', () => {
     expect(crossing?.sidewalks).toBeUndefined();
   });
 
-  it('has three level crossings, each a straight road over a straight track at right angles', () => {
+  it('has four level crossings, each a straight road over a straight track at right angles', () => {
     const found = levelCrossings(sampleLayout);
     expect(found).toEqual([
+      { id: 'crossing-r-north-6', col: 15, row: 6, trackPieceId: 's-north-7', roadPieceId: 'r-north-6' },
       { id: 'crossing-r-south-8', col: 25, row: 13, trackPieceId: 's-southeast-17', roadPieceId: 'r-south-8' },
       { id: 'crossing-r-west-20', col: 20, row: 19, trackPieceId: 's-jog-14', roadPieceId: 'r-west-20' },
       { id: 'crossing-r-west-2', col: 2, row: 19, trackPieceId: 's-far-west-19', roadPieceId: 'r-west-2' },
     ]);
-    expect(found[0]?.trackPieceId).toBe(reservedZones.crossing.pieceIds[0]);
-    // The only squares track and road share are those three, each straight over straight, turned a quarter.
+    expect(found.slice(0, 2).map((c) => c.trackPieceId).sort()).toEqual([...reservedZones.crossing.pieceIds].sort());
+    // The only squares track and road share are those four, each straight over straight, turned a quarter.
     const roadCells = new Map(road.map((p) => [key(p), p]));
     const shared = sampleLayout.pieces.filter((p) => roadCells.has(key(p)));
-    expect(shared.map(key)).toEqual(['25,13', '20,19', '2,19']);
+    expect(shared.map(key)).toEqual(['15,6', '25,13', '20,19', '2,19']);
     for (const track of shared) {
       const over = roadCells.get(key(track));
       expect(track.kind).toBe('straight');
@@ -227,18 +263,20 @@ describe('sampleLayout', () => {
     expect(sampleLayout.scenery.some((s) => !inside(s))).toBe(true);
   });
 
-  it('has three stations with distinct names, Northfield first', () => {
+  it('has four stations with distinct names, Northfield first', () => {
     const stations = stationsOf(sampleLayout);
-    expect(stations.map((s) => s.id)).toEqual(['station-1', 'station-2', 'station-3']);
-    expect(stations.map((s) => s.name)).toEqual(['Northfield', 'Eastgate', 'Southmoor']);
-    const [north, east, south] = stations;
-    if (!north || !east || !south) return;
+    expect(stations.map((s) => s.id)).toEqual(['station-1', 'station-2', 'station-3', 'station-4']);
+    expect(stations.map((s) => s.name)).toEqual(['Northfield', 'Eastgate', 'Southmoor', 'Goods Yard']);
+    const [north, east, south, yard] = stations;
+    if (!north || !east || !south || !yard) return;
     expect(north.pieceIds).toEqual([...reservedZones.station.pieceIds]);
     expect(north.side).toBe('S');
     expect(stationCells(sampleLayout, north)).toEqual(Array.from({ length: 8 }, (_, i) => ({ col: 8 + i + O.col, row: 2 + O.row })));
     expect(stationCells(sampleLayout, east)).toEqual(range(28, 35).map((col) => ({ col, row: 2 })));
     expect(stationCells(sampleLayout, south)).toEqual(range(6, 13).map((col) => ({ col, row: 21 })));
-    const zones = [reservedZones.station, reservedZones.stationEast, reservedZones.stationSouth];
+    expect(stationCells(sampleLayout, yard)).toEqual(range(3, 6).map((col) => ({ col, row: 13 })));
+    expect(yard.side).toBe('N');
+    const zones = [reservedZones.station, reservedZones.stationEast, reservedZones.stationSouth, reservedZones.yard];
     stations.forEach((station, i) => {
       const clear = new Set((zones[i]?.clearCells ?? []).map(key));
       expect(station.pieceIds).toEqual([...(zones[i]?.pieceIds ?? [])]);
@@ -249,6 +287,13 @@ describe('sampleLayout', () => {
       }
       expect(forecourtClear(sampleLayout, station), station.id).toBe(true);
     });
+  });
+
+  it('names two distinct existing stations for the goods run', () => {
+    const ids = stationsOf(sampleLayout).map((s) => s.id);
+    expect(goodsRun.depotId).not.toBe(goodsRun.yardId);
+    expect(ids).toContain(goodsRun.depotId);
+    expect(ids).toContain(goodsRun.yardId);
   });
 
   it("keeps the station's street side free for a road", () => {
