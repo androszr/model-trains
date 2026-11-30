@@ -9,7 +9,7 @@ import type { Puff, PuffConfiner } from './smoke';
 import { boreCeiling, boreCoordinates, insideBore, nearestMouth, type TunnelBore } from './tunnelBore';
 
 export interface TunnelSmokeConfig {
-  /** How far below the ceiling a puff's top is held. */
+  /** How far below the ceiling a puff's centre is held (its drawn edge may reach past it). */
   readonly roofGap: number;
   /** How far from the side walls a puff is kept. */
   readonly wallGap: number;
