@@ -123,13 +123,17 @@ const stationLane: RoadPiece[] = [
  * never passed through `shiftCell`: most of it lies in the margin, which has
  * no original numbering). Driving order from the edge: seven straights down
  * column 15 (rows 0-6, crossing the track's north straight at row 6), the tee at row 7 (stem west, the lane), then
- * the corner at (15, 8) whose E port meets `r-street-8`. Only the corner has
- * sidewalks; the north leg is plain country road.
+ * the corner at (15, 8) whose E port meets `r-street-8`. The corner and the tee
+ * have sidewalks, so the pavement runs from the station street up to the edge
+ * of the crossing square at row 6 and stops there, clear of the ballast; the
+ * seven straights north of it, the crossing included, and the station lane are
+ * plain road.
  */
 const northStreet: RoadPiece[] = [
   ...straightsAlongCol(15, range(0, 6), 'r-north'),
-  // The junction the station lane leaves by: ports N, S and the stem W.
-  { id: 'r-north-7', kind: 'tee', col: 15, row: 7, rotation: 1 },
+  // The junction the station lane leaves by: ports N, S and the stem W. It
+  // carries the pavement; its stubs stop where the lane's plain tarmac begins.
+  { id: 'r-north-7', kind: 'tee', col: 15, row: 7, rotation: 1, sidewalks: true },
   { id: 'r-north-corner', kind: 'curve', col: 15, row: 8, rotation: 0, sidewalks: true },
 ];
 
