@@ -3,6 +3,7 @@ import { CAR_PARK_BAY_DEPTH, CAR_PARK_BAYS, CELL_SIZE, CURVE_RADIUS, CURVE_SEGME
 import {
   boardSize,
   carParkBays,
+  cellAt,
   cellCenter,
   legsOf,
   offsetCenterline,
@@ -616,5 +617,32 @@ describe('road car park', () => {
       expect(roadCenterline(park(rotation))).toEqual([portPoint(2, 3, carParkEntrance(park(rotation))), centre]);
       expect(sidewalkStrips(park(rotation))).toEqual([]);
     }
+  });
+});
+
+describe('cellAt', () => {
+  const board = { cols: 5, rows: 4 };
+
+  it('finds the cell a centre belongs to, for every cell', () => {
+    for (let row = 0; row < board.rows; row++) {
+      for (let col = 0; col < board.cols; col++) expect(cellAt(cellCenter(col, row), board)).toEqual({ col, row });
+    }
+  });
+
+  it('floors a point just inside an edge to that cell', () => {
+    expect(cellAt({ x: 2 - 1e-9, z: 0 }, board)).toEqual({ col: 1, row: 0 });
+    expect(cellAt({ x: 2, z: 0 }, board)).toEqual({ col: 2, row: 0 });
+  });
+
+  it('is null on the east and south edges and past them', () => {
+    expect(cellAt({ x: 5, z: 1 }, board)).toBeNull();
+    expect(cellAt({ x: 1, z: 4 }, board)).toBeNull();
+    expect(cellAt({ x: 9, z: 9 }, board)).toBeNull();
+  });
+
+  it('is null for a negative or non-finite coordinate', () => {
+    expect(cellAt({ x: -0.1, z: 1 }, board)).toBeNull();
+    expect(cellAt({ x: 1, z: -0.1 }, board)).toBeNull();
+    expect(cellAt({ x: Number.NaN, z: 1 }, board)).toBeNull();
   });
 });

@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { type KeyLike, throttleActionForKey } from './drive/keys';
+import { editActionForKey } from './edit/keys';
+import { TOOLS } from './edit/edit';
 import { cameraActionForKey } from './render/cameraKeys';
 import { followKeyPressed } from './render/follow';
 import { soundActionForKey } from './sound/keys';
@@ -145,7 +147,8 @@ describe('the page contract', () => {
     expect(count(/<kbd class="cap"/g)).toBe(count(/<kbd class="cap" aria-hidden="true">/g));
     const capped = buttons.filter((b) => b.inner.includes('<kbd class="cap"'));
     const keyed = buttons.filter((b) => b.attrs['aria-keyshortcuts'] !== undefined);
-    expect(keyed.length).toBe(9);
+    // Nine driving, sound and view buttons, the Edit layout toggle and the six tools.
+    expect(keyed.length).toBe(16);
     expect(capped).toEqual(keyed);
   });
 
@@ -160,6 +163,8 @@ describe('the page contract', () => {
         else if (b.open.includes('id="follow-train"')) expect(followKeyPressed(press), token).toBe(true);
         else if (b.open.includes('id="reset-view"')) expect(cameraActionForKey(press), token).toBe('reset');
         else if (b.open.includes('id="look-desk"')) expect(cameraActionForKey(press), token).toBe('look-desk');
+        else if (b.open.includes('id="edit-toggle"')) expect(editActionForKey(press), token).toEqual({ type: 'toggle' });
+        else if (b.attrs['data-tool']) expect(editActionForKey(press), token).toEqual({ type: 'tool', tool: b.attrs['data-tool'] });
         else throw new Error(`unchecked shortcut on ${b.open}`);
       }
     }
@@ -297,5 +302,17 @@ describe('overlay scrolling', () => {
     const base = css.replace(/@media[^{]*\{(?:[^{}]|\{[^{}]*\})*\}/g, '');
     expect(base).toMatch(/#overlay\s*\{[^}]*overflow-y:\s*auto/);
     expect(base).toMatch(/#overlay\s*\{[^}]*pointer-events:\s*none/);
+  });
+});
+
+describe('the editor panel', () => {
+  it('has one button per tool, in key order, and one toggle and problems output', () => {
+    expect(buttons.filter((b) => b.attrs['data-tool']).map((b) => b.attrs['data-tool'])).toEqual([...TOOLS]);
+    expect(count(/id="edit-toggle"/g)).toBe(1);
+    expect(count(/id="edit-problems"/g)).toBe(1);
+  });
+
+  it('starts hidden, so the page opens as a driving page', () => {
+    expect(html).toMatch(/<section id="edit"[^>]*\bhidden\b/);
   });
 });

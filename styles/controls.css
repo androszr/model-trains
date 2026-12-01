@@ -748,6 +748,56 @@ button[aria-pressed="true"] .cap,
   display: none;
 }
 
+/* ---- Edit layout ------------------------------------------------------ */
+
+#throttle[hidden] {
+  display: none;
+}
+
+#edit {
+  align-self: center;
+  width: 100%;
+  max-width: min(36rem, 100%);
+}
+
+#edit[hidden] {
+  display: none;
+}
+
+#edit .edit-tools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+#edit-problems {
+  display: block;
+  box-sizing: border-box;
+  margin-top: 0.5rem;
+  padding: 0.25rem 0.75rem;
+  max-height: 30vh;
+  overflow-y: auto;
+  white-space: pre-line;
+  touch-action: pan-y;
+  background: var(--btn-bg);
+  color: var(--btn-ink);
+  border: 1px solid var(--panel-edge);
+  border-radius: 0.5rem;
+}
+
+#edit-problems[hidden] {
+  display: none;
+}
+
+@media (forced-colors: active) {
+  #edit-problems {
+    background: Canvas;
+    color: CanvasText;
+    border-color: CanvasText;
+  }
+}
+
 /* ---- Station name on hover ------------------------------------------- */
 
 #station-tag {

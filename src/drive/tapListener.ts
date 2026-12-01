@@ -12,12 +12,18 @@ export interface TapTarget {
 }
 
 /** Calls `onTap(clientX, clientY)` for every press-and-release that counts as a tap. Returns the remover. */
-export function attachTap(target: TapTarget, onTap: (clientX: number, clientY: number) => void, now: () => number = () => performance.now()): () => void {
+export function attachTap(
+  target: TapTarget,
+  onTap: (clientX: number, clientY: number) => void,
+  now: () => number = () => performance.now(),
+  /** A press this refuses is still counted as a pointer down but can never be a tap. */
+  accept: (event: PointerEvent) => boolean = () => true,
+): () => void {
   let count: PointerCount = NO_POINTERS;
   let down: PointerSample | null = null;
   const onDown = (event: PointerEvent): void => {
     count = pointerDown(count);
-    if (count.active === 1) down = { x: event.clientX, y: event.clientY, time: now() };
+    if (count.active === 1 && accept(event)) down = { x: event.clientX, y: event.clientY, time: now() };
   };
   const onUp = (event: PointerEvent): void => {
     const pressed = down;
@@ -37,4 +43,10 @@ export function attachTap(target: TapTarget, onTap: (clientX: number, clientY: n
     target.removeEventListener('pointerup', onUp);
     target.removeEventListener('pointercancel', onUp);
   };
+}
+
+/** The primary button only: not a right or middle press, nor a Control-click (a right-click on a Mac). Touch and pen report button 0. */
+export function isPrimaryPress(event: Pick<PointerEvent, 'button' | 'ctrlKey' | 'pointerType'>): boolean {
+  if (event.button !== 0) return false;
+  return !(event.pointerType === 'mouse' && event.ctrlKey);
 }

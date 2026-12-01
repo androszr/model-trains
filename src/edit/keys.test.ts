@@ -1,0 +1,37 @@
+import { describe, expect, it } from 'vitest';
+import type { KeyLike } from '../drive/keys';
+import { TOOLS } from './edit';
+import { editActionForKey } from './keys';
+
+function press(key: string, extra: Partial<KeyLike> = {}): KeyLike {
+  return { key, code: `Key${key.toUpperCase()}`, repeat: false, altKey: false, ctrlKey: false, metaKey: false, target: null, ...extra };
+}
+
+describe('editActionForKey', () => {
+  it('B toggles editing, either case', () => {
+    expect(editActionForKey(press('b'))).toEqual({ type: 'toggle' });
+    expect(editActionForKey(press('B'))).toEqual({ type: 'toggle' });
+  });
+
+  it('1 to 6 pick the tools in order', () => {
+    TOOLS.forEach((tool, i) => expect(editActionForKey(press(String(i + 1)))).toEqual({ type: 'tool', tool }));
+  });
+
+  it('ignores 0, 7, 9 and the throttle keys', () => {
+    for (const key of ['0', '7', '9', 'w', 's', 'r', ' ']) expect(editActionForKey(press(key))).toBeNull();
+  });
+
+  it('ignores a held-down repeat', () => {
+    expect(editActionForKey(press('b', { repeat: true }))).toBeNull();
+  });
+
+  it('leaves Control, Alt and Command presses to the browser', () => {
+    expect(editActionForKey(press('b', { ctrlKey: true }))).toBeNull();
+    expect(editActionForKey(press('b', { altKey: true }))).toBeNull();
+    expect(editActionForKey(press('1', { metaKey: true }))).toBeNull();
+  });
+
+  it('ignores keys typed into a field', () => {
+    expect(editActionForKey(press('B', { target: { tagName: 'INPUT' } }))).toBeNull();
+  });
+});
