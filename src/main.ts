@@ -1,6 +1,8 @@
 import { startApp } from './app';
 import type { PanelElements } from './drive/panelControls';
 import type { PanelId } from './drive/panels';
+import { clearSavedLayout, loadSavedLayout, saveLayout } from './drive/layoutStore';
+import { browserStorage } from './drive/remembered';
 import { browserStore } from './drive/storage';
 import { goodsRun, sampleLayout } from './layouts/sample';
 import { formatIssues } from './track/issues';
@@ -35,7 +37,9 @@ function main(): void {
   const timetablePanel = document.querySelector<HTMLElement>('#timetable');
   const editPanel = document.querySelector<HTMLElement>('#edit');
   const editToggle = document.querySelector<HTMLElement>('#edit-toggle');
+  const shipped = document.querySelector<HTMLElement>('#shipped-layout');
   if (!canvas) {
+    shipped?.remove();
     editPanel?.remove();
     editToggle?.remove();
     throttlePanel?.remove();
@@ -45,8 +49,16 @@ function main(): void {
     return;
   }
 
-  const issues = validateLayout(sampleLayout);
+  // The layout the person saved last time, when there is a sound one; otherwise the shipped one.
+  // A copy that cannot be used is left in storage untouched (a newer game may still want it).
+  const storage = browserStorage();
+  const loaded = loadSavedLayout(storage);
+  if (loaded.kind === 'ignored') console.warn(`Saved layout ignored (${loaded.reason}): ${loaded.detail}`);
+  const firstLayout = loaded.kind === 'saved' ? loaded.layout : sampleLayout;
+
+  const issues = validateLayout(firstLayout);
   if (issues.length > 0) {
+    shipped?.remove();
     editPanel?.remove();
     editToggle?.remove();
     throttlePanel?.remove();
@@ -61,10 +73,16 @@ function main(): void {
   const stopReadout = document.querySelector<HTMLElement>('#stop-readout');
   const deliveryReadout = document.querySelector<HTMLElement>('#delivery-readout');
 
+  const setShippedButton = (visible: boolean): void => {
+    if (shipped) shipped.hidden = !visible;
+  };
+  // A readable or an unreadable copy can both be thrown away.
+  setShippedButton(loaded.kind !== 'none');
+
   let dispose: (() => void) | undefined;
   // Done editing hands back a clean edited layout; the page starts a fresh app on it, so
   // everything derived from the track (route, platforms, crossings, people) is built again.
-  // The layout lives in memory for the visit only: reloading brings back the shipped one.
+  // `onLayoutSettled` also saves it in the browser, so a reload comes back to it.
   const start = (layout: Layout): void => {
     try {
       const resetView = document.querySelector<HTMLElement>('#reset-view');
@@ -78,6 +96,16 @@ function main(): void {
       const runDay = document.querySelector<HTMLElement>('#run-day');
       dispose = startApp(canvas, layout, { throttle: throttlePanel, readout, gauge, stopReadout, deliveryReadout, goods: goodsRun, resetView, timeOfDay, runDay, followTrain, lookDesk, mute, train, wagons, wagonsReadout,
         store: browserStore(),
+        onLayoutSettled: (settled) => {
+          if (saveLayout(storage, settled)) {
+            setShippedButton(true);
+            return;
+          }
+          // A failed write must not leave an older copy to come back stale on reload.
+          clearSavedLayout(storage);
+          console.warn('Could not save the layout');
+          setShippedButton(loadSavedLayout(storage).kind !== 'none');
+        },
         edit: {
           panel: editPanel,
           toggle: editToggle,
@@ -113,11 +141,20 @@ function main(): void {
       throttlePanel?.remove();
       timetablePanel?.remove();
       viewPanel?.remove();
+      shipped?.remove();
       showMessage(message, NO_3D);
       return;
     }
   };
-  start(sampleLayout);
+  start(firstLayout);
+  shipped?.addEventListener('click', (event) => {
+    // A mouse click leaves the button focused, and a focused button swallows Space, the stop key.
+    if (event.detail > 0 && event.currentTarget instanceof HTMLElement) event.currentTarget.blur();
+    clearSavedLayout(storage);
+    dispose?.();
+    start(sampleLayout);
+    setShippedButton(false);
+  });
   import.meta.hot?.dispose(() => dispose?.());
 }
 

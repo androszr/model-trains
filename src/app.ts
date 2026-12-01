@@ -206,6 +206,11 @@ export function startApp(
      * None means there is no editor, and the B key does nothing.
      */
     edit?: EditElements & { onLayout: (layout: Layout) => void };
+    /**
+     * Called once with the edited layout when Done editing passed the checker, just before
+     * `edit.onLayout` restarts the app; the page decides whether to keep it between visits.
+     */
+    onLayoutSettled?: (layout: Layout) => void;
   } = { throttle: null, readout: null },
 ): () => void {
   const renderer = new WebGLRenderer({ canvas, antialias: true });
@@ -942,6 +947,7 @@ export function startApp(
       return;
     }
     if (draft !== layout && ui.edit) {
+      ui.onLayoutSettled?.(draft);
       ui.edit.onLayout(draft);
       return;
     }
