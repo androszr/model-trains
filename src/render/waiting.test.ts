@@ -55,3 +55,12 @@ describe('buildWaiting', () => {
     expect(Array.from(ma)).toEqual(Array.from(mb));
   });
 });
+
+describe('buildWaiting at a goods yard', () => {
+  it('builds no pool for the named yard and leaves the others alone', () => {
+    const rig = buildWaiting(sampleLayout, capacity, { yardIds: ['station-4'] });
+    expect(rig.group.getObjectByName('waiting-station-4')).toBeUndefined();
+    rig.setCount(3);
+    expect(shown(rig)).toEqual([3, 3, 3]);
+  });
+});

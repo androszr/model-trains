@@ -218,6 +218,13 @@ button {
     box-shadow 120ms;
 }
 
+/* The Whistle button is held: a long press must select no text and open no callout. */
+#throttle button {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
 @media (hover: hover) {
   button:hover:not(:disabled) {
     background: color-mix(in srgb, var(--btn-bg) 85%, var(--lit-bg));

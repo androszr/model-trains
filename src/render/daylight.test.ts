@@ -1,4 +1,4 @@
-import { Color, DirectionalLight, HemisphereLight, Mesh, MeshStandardMaterial, BoxGeometry, Scene, SpotLight } from 'three';
+import { Color, DirectionalLight, HemisphereLight, Mesh, MeshStandardMaterial, BoxGeometry, Scene, SpotLight, PointLight } from 'three';
 import { describe, expect, it } from 'vitest';
 import { sampleLayout } from '../layouts/sample';
 import { boardSize } from '../track/geometry';
@@ -36,6 +36,7 @@ import {
   type TimeOfDay,
 } from './daylight';
 import { RAIL_BEAM, RAIL_BEAM_NAME } from './lamps';
+import { LAMP_LIGHT } from './station';
 import { createLights, SKY_LIGHT_NAME, SUN_NAME } from './lights';
 import { PALETTE } from './palette';
 import { buildRoom } from './room';
@@ -221,6 +222,36 @@ describe('applyDaylight', () => {
     expect(plain.intensity).toBe(2);
     applyDaylight(scene, world, 2);
     expect(marked.intensity).toBe(3);
+  });
+
+  it('drives marked point lights and leaves unmarked ones alone (pool)', () => {
+    const { scene, world } = sampleScene();
+    const marked = new PointLight(0xffffff, 0);
+    markGlow(marked, { day: 0, dusk: 0.8 });
+    const plain = new PointLight(0xffffff, 2);
+    world.add(marked, plain);
+    applyDaylight(scene, world, 1);
+    expect(marked.intensity).toBe(0.8);
+    expect(plain.intensity).toBe(2);
+    applyDaylight(scene, world, 0.5);
+    expect(marked.intensity).toBeCloseTo(0.4, 12);
+    applyDaylight(scene, world, 0);
+    expect(marked.intensity).toBe(0);
+    expect(plain.intensity).toBe(2);
+  });
+
+  it('lights every station lamp light at dusk and none by day (pool)', () => {
+    const { scene, world } = sampleScene();
+    const lights: PointLight[] = [];
+    world.traverse((node) => {
+      if (node instanceof PointLight && node.userData.glow) lights.push(node);
+    });
+    expect(lights.length).toBeGreaterThanOrEqual(2);
+    expect(lights.length % 2).toBe(0);
+    applyDaylight(scene, world, 0);
+    for (const light of lights) expect(light.intensity).toBe(0);
+    applyDaylight(scene, world, 1);
+    for (const light of lights) expect(light.intensity).toBe(LAMP_LIGHT.intensity);
   });
 
   it("lights the engine's rail beam in the sample world (rails)", () => {
@@ -467,10 +498,10 @@ describe('collectGlow', () => {
   it('finds every marked mesh, at least every lamp head and window', () => {
     const world = buildWorld(sampleLayout);
     world.updateMatrixWorld(true);
-    const manual: (Mesh | SpotLight)[] = [];
+    const manual: (Mesh | SpotLight | PointLight)[] = [];
     let houses = 0;
     world.traverse((node) => {
-      if ((node instanceof Mesh || node instanceof SpotLight) && node.userData.glow) manual.push(node);
+      if ((node instanceof Mesh || node instanceof SpotLight || node instanceof PointLight) && node.userData.glow) manual.push(node);
       if (node.name === 'window-4') houses += 1;
     });
     const glow = collectGlow(world);
@@ -487,9 +518,9 @@ describe('collectGlow', () => {
     applyDaylight(a.scene, a.world, 2, cached);
     applyDaylight(b.scene, b.world, 2);
     const fresh = collectGlow(b.world);
-    const level = (m: Mesh | SpotLight): number => (m instanceof SpotLight ? m.intensity : (m.material as MeshStandardMaterial).emissiveIntensity);
+    const level = (m: Mesh | SpotLight | PointLight): number => (m instanceof SpotLight || m instanceof PointLight ? m.intensity : (m.material as MeshStandardMaterial).emissiveIntensity);
     expect(cached.map(level)).toEqual(fresh.map(level));
-    for (const m of cached) expect(level(m)).toBe(m instanceof SpotLight ? RAIL_BEAM.intensity : 1);
+    for (const m of cached) expect(level(m)).toBe(m instanceof SpotLight ? RAIL_BEAM.intensity : m instanceof PointLight ? LAMP_LIGHT.intensity : 1);
   });
 
   it('reads a mark without night as its dusk value, and honours an explicit night', () => {

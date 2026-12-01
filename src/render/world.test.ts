@@ -363,3 +363,12 @@ describe('disposeTree', () => {
     expect(shadowFreed).toBe(1);
   });
 });
+
+describe('buildWorld and the goods yard', () => {
+  it('draws a crane at the named yard only, and none without an option', () => {
+    const yard = buildWorld(sampleLayout, { yardIds: ['station-4'] });
+    expect(yard.getObjectByName('station-4')?.getObjectByName('crane')).toBeDefined();
+    expect(yard.getObjectByName('station-1')?.getObjectByName('crane')).toBeUndefined();
+    expect(buildWorld(sampleLayout).getObjectByName('crane')).toBeUndefined();
+  });
+});

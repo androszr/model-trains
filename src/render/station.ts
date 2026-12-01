@@ -7,6 +7,7 @@ import {
   Matrix4,
   Mesh,
   MeshStandardMaterial,
+  PointLight,
   Quaternion,
   Shape,
   Vector3,
@@ -44,11 +45,22 @@ export const BENCH = { length: 0.3, height: 0.08, depth: 0.1, across: 0.4, spaci
 /** The stop board beside each of a station's two marks; `across` is how far past the platform's near edge it stands. */
 export const STOP_BOARD = { width: 0.12, height: 0.08, thickness: 0.012, raise: 0.22, postRadius: 0.008, across: 0.12 };
 const WINDOW = { width: 0.12, height: 0.1, depth: 0.01 };
+/** The goods yard's crane: a mast with a jib running along the platform, a cable and a hook. */
+export const CRANE = { mastRadius: 0.02, mastHeight: 0.5, jibLength: 0.45, jibThickness: 0.025, cableRadius: 0.004, hookDrop: 0.16, hookSize: 0.03, fromEnd: 0.9, across: 0.3 };
+/** The goods yard's stacks: `at` are their x positions, `across` how far past the near edge they stand. */
+export const GOODS = { crate: 0.09, sackLength: 0.1, sackHeight: 0.045, sackWidth: 0.06, across: 0.3, at: [-0.75, 0, 1.1] as const };
+/** The small light under each lamp head: lit only at dusk and after, short reach, no shadow (a shadow-casting point light is six extra render passes). */
+export const LAMP_LIGHT = { intensity: 0.6, distance: 1.5, decay: 2 } as const;
 export const LAMP = { radius: 0.012, height: 0.4, head: 0.06, headHeight: 0.04, fromEnd: 0.6, across: 0.4 };
 
 /** The three bench centres in the station's local frame; the benches and the people on them share this. */
 export function benchPositions(nearEdge: number): { x: number; z: number }[] {
   return [-1, 0, 1].map((k) => ({ x: k * BENCH.spacing, z: nearEdge + BENCH.across }));
+}
+
+/** Which stations are goods yards (by id): no canopy, no benches, a crane and stacked goods. */
+export interface StationOptions {
+  yardIds?: readonly string[];
 }
 
 interface Materials {
@@ -60,6 +72,8 @@ interface Materials {
   sign: MeshStandardMaterial;
   letters: MeshStandardMaterial;
   bench: MeshStandardMaterial;
+  crate: MeshStandardMaterial;
+  sack: MeshStandardMaterial;
   stopBoard: MeshStandardMaterial;
   lamp: MeshStandardMaterial;
   lampHead: MeshStandardMaterial;
@@ -78,7 +92,7 @@ function part(name: string, geometry: BoxGeometry | CylinderGeometry | ExtrudeGe
   return mesh;
 }
 
-function group(name: string, ...children: (Mesh | Group)[]): Group {
+function group(name: string, ...children: (Mesh | Group | PointLight)[]): Group {
   const holder = new Group();
   holder.name = name;
   holder.add(...children);
@@ -199,16 +213,63 @@ function buildStopBoard(name: string, at: SidePlacement, materials: Materials): 
   return holder;
 }
 
+function buildCrane(x: number, nearEdge: number, materials: Materials): Group {
+  const z = nearEdge + CRANE.across;
+  const mast = post('mast', CRANE.mastRadius, CRANE.mastHeight, x, z, materials.lamp);
+  const jibY = PLATFORM_TOP + CRANE.mastHeight - CRANE.jibThickness / 2;
+  const jib = part('jib', new BoxGeometry(CRANE.jibLength, CRANE.jibThickness, CRANE.jibThickness), materials.lamp);
+  jib.position.set(x + CRANE.jibLength / 2, jibY, z);
+  const tipX = x + CRANE.jibLength;
+  const cableTop = jibY - CRANE.jibThickness / 2;
+  const cable = part('cable', new CylinderGeometry(CRANE.cableRadius, CRANE.cableRadius, CRANE.hookDrop, 6), materials.lamp);
+  cable.position.set(tipX, cableTop - CRANE.hookDrop / 2, z);
+  const hook = part('hook', new BoxGeometry(CRANE.hookSize, CRANE.hookSize, CRANE.hookSize), materials.lamp);
+  hook.position.set(tipX, cableTop - CRANE.hookDrop - CRANE.hookSize / 2, z);
+  return group('crane', mast, jib, cable, hook);
+}
+
+/** A stack of three crates or three sacks, its centre at (x, z) on the platform. */
+function buildGoods(name: string, x: number, z: number, kind: 'crates' | 'sacks', materials: Materials): Group {
+  const parts: Mesh[] = [];
+  if (kind === 'crates') {
+    const c = GOODS.crate;
+    for (const [i, dx] of [-c / 2, c / 2].entries()) {
+      const crate = part(`crate-${i + 1}`, new BoxGeometry(c, c, c), materials.crate);
+      crate.position.set(x + dx, PLATFORM_TOP + c / 2, z);
+      parts.push(crate);
+    }
+    const top = part('crate-3', new BoxGeometry(c, c, c), materials.crate);
+    top.position.set(x, PLATFORM_TOP + c + c / 2, z);
+    parts.push(top);
+  } else {
+    const { sackLength: l, sackHeight: h, sackWidth: w } = GOODS;
+    for (const [i, dx] of [-l / 2, l / 2].entries()) {
+      const sack = part(`sack-${i + 1}`, new BoxGeometry(l, h, w), materials.sack);
+      sack.position.set(x + dx, PLATFORM_TOP + h / 2, z);
+      parts.push(sack);
+    }
+    const top = part('sack-3', new BoxGeometry(w, h, l), materials.sack);
+    top.position.set(x, PLATFORM_TOP + h + h / 2, z);
+    parts.push(top);
+  }
+  return group(name, ...parts);
+}
+
 function buildLamp(name: string, x: number, z: number, materials: Materials): Group {
   const stem = post('post', LAMP.radius, LAMP.height, x, z, materials.lamp);
   const head = part('head', new BoxGeometry(LAMP.head, LAMP.headHeight, LAMP.head), materials.lampHead);
   markGlow(head, { day: 0, dusk: 1 });
   head.position.set(x, PLATFORM_TOP + LAMP.height + LAMP.headHeight / 2, z);
-  return group(name, stem, head);
+  const light = new PointLight(PALETTE.lampGlow, 0, LAMP_LIGHT.distance, LAMP_LIGHT.decay);
+  light.name = 'light';
+  light.castShadow = false;
+  light.position.set(x, PLATFORM_TOP + LAMP.height, z);
+  markGlow(light, { day: 0, dusk: LAMP_LIGHT.intensity });
+  return group(name, stem, head, light);
 }
 
 /** One group, `'stations'`, with a child per station that stands beside one straight run, named by id. */
-export function buildStations(layout: Layout): Group {
+export function buildStations(layout: Layout, options: StationOptions = {}): Group {
   const stations = new Group();
   stations.name = 'stations';
   const materials: Materials = {
@@ -220,6 +281,8 @@ export function buildStations(layout: Layout): Group {
     sign: new MeshStandardMaterial({ color: PALETTE.signBoard, roughness: 0.8 }),
     letters: new MeshStandardMaterial({ color: PALETTE.signLetter, roughness: 0.9 }),
     bench: new MeshStandardMaterial({ color: PALETTE.bench, roughness: 0.9 }),
+    crate: new MeshStandardMaterial({ color: PALETTE.crate, roughness: 0.9 }),
+    sack: new MeshStandardMaterial({ color: PALETTE.sack, roughness: 0.9 }),
     stopBoard: new MeshStandardMaterial({ color: PALETTE.stopBoard, roughness: 0.8 }),
     lamp: new MeshStandardMaterial({ color: PALETTE.lampPost, roughness: 0.6, metalness: 0.3 }),
     lampHead: new MeshStandardMaterial({ color: PALETTE.lampGlass, emissive: PALETTE.stationLampGlow, emissiveIntensity: 0, roughness: 0.4 }),
@@ -250,16 +313,31 @@ export function buildStations(layout: Layout): Group {
     const lampX = length / 2 - LAMP.fromEnd;
     const lamps = [-lampX, lampX].map((x, i) => buildLamp(`lamp-${i + 1}`, x, nearEdge + LAMP.across, materials));
 
-    const holder = group(
-      station.id,
-      platform,
-      edge,
-      buildBuilding(farEdge, materials),
-      buildCanopy(nearEdge, materials),
-      buildSign(station.name, length, nearEdge, materials),
-      ...benches,
-      ...lamps,
-    );
+    const isYard = (options.yardIds ?? []).includes(station.id);
+    const goodsZ = nearEdge + GOODS.across;
+    const holder = isYard
+      ? group(
+          station.id,
+          platform,
+          edge,
+          buildBuilding(farEdge, materials),
+          buildSign(station.name, length, nearEdge, materials),
+          buildCrane(-length / 2 + CRANE.fromEnd, nearEdge, materials),
+          buildGoods('goods-1', GOODS.at[0], goodsZ, 'crates', materials),
+          buildGoods('goods-2', GOODS.at[1], goodsZ, 'sacks', materials),
+          buildGoods('goods-3', GOODS.at[2], goodsZ, 'crates', materials),
+          ...lamps,
+        )
+      : group(
+          station.id,
+          platform,
+          edge,
+          buildBuilding(farEdge, materials),
+          buildCanopy(nearEdge, materials),
+          buildSign(station.name, length, nearEdge, materials),
+          ...benches,
+          ...lamps,
+        );
     holder.position.set(footprint.centre.x, 0, footprint.centre.z);
     holder.rotation.y = footprint.angle;
     // The boards are placed in board space from the judge's mark; `attach` keeps that spot.

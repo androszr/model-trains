@@ -169,3 +169,11 @@ describe('buildPeople edge layouts', () => {
     expect(buildPeople(layout).group.children).toHaveLength(0);
   });
 });
+
+describe('buildPeople at a goods yard', () => {
+  it('builds nobody for the named yard', () => {
+    const rig = buildPeople(sampleLayout, { yardIds: ['station-4'] });
+    expect(rig.group.children.map((c) => c.name)).toEqual(['people-station-1', 'people-station-2', 'people-station-3']);
+    expect(rig.people).toHaveLength(3);
+  });
+});

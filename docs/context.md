@@ -171,7 +171,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   between the two neighbouring keyframes; `applyDaylight` moves the sun (the
   moon at night), recolours the sky light and background and sets
   `emissiveIntensity` on every mesh tagged with `markGlow` (`{ day, dusk,
-  night? }`, night defaulting to dusk) — the station lamp heads and the house
+  night? }`, night defaulting to dusk), and `intensity` on any `SpotLight` or `PointLight` so tagged (the two lamp lights per station, `station.ts` `LAMP_LIGHT`, cast no shadow) — the station lamp heads and the house
   and station windows are tagged, and `collectGlow` lists them once at
   start-up so the per-frame loop never walks the scene. The time-of-day
   button (the `.label` child = the setting shown, `data-time-of-day` picks its icon) and Run the day (`aria-pressed`) sit
@@ -211,6 +211,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   touches `WebGLRenderer` and `OrbitControls`, and no test imports it.
   `trackpad.ts` (touchpad and touch-screen gestures, pure: `classifyWheel` tells a mouse wheel, a touchpad scroll and a pinch apart; `touchpadStep`/`gestureStep` turn a two-finger scroll, Shift/Option-scroll and a Safari pinch-twist into a camera-key step, and `twoFingerStep` does the same for two fingers on a touch screen (pinch, twist, slide, as on a phone; the orbit controls keep only one finger); `app.ts` adds them to the held keys' step each frame).
   `glyphs.ts` (plan `plans/2026-11-15-letter-station-name-sign.md`: the 5×7 block-letter glyph table and pure text-layout maths, no `three` import; `station.ts` letters the sign from it, one `InstancedMesh` per face).
+  `station.ts` takes `StationOptions.yardIds`: a station whose id is listed is drawn as a goods yard (no `canopy`, no `bench-*`; a `crane` of `mast`/`jib`/`cable`/`hook` and `goods-1..3` stacks), `buildWorld` forwards the option, and `people.ts`/`waiting.ts` build nothing for those ids; `wagons.ts` has `showCrates(group, n)`, which dresses the first wagon as an open wagon with a `crate-bed` and `crate-1..N` (visual only; the mass table still reads `consistKinds`).
   `station.ts` also stands a stop board at each of the station's two marks, read from `src/drive/stopScore.ts`'s `stopMark` (the one home of the mark) and placed by `besidePath` in `src/track/path.ts`.
   `follow.ts` (follow-the-train target maths and the F key; imports `isTypingTarget` from `src/drive/keys.ts`, pure, as `cameraKeys.ts` does; with `station.ts`'s `stopMark` import these are the only render → drive imports).
 - `src/drive/` — pure driving logic (`tap.ts`: `classifyTap` tells a tap from a drag or a pinch, pointer type never read, and `tapListener.ts`
@@ -225,14 +226,14 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   rates account for the wagons and gradient (`WAGON_MASS_BY_KIND`: open 0.25, brake van 0.30, tanker 0.40, coal 0.55; `trainMass` sums the optional `TrainLoad.kinds` from `consistKinds`, and a missing or unknown kind weighs as an open wagon); `travelGradient` signs the slope
   by direction; the gradient input is 0 until a sloped stretch exists.
   `stopScore.ts` (plan `plans/2026-11-15-station-stop-challenge.md`) judges a halt alongside a platform against a mark half a square before its far end (`cameToRest`, `leadingEdge`, `scoreStop`, `describeStop`); the best score is per visit, in memory, shown in `#stop-readout`.
-  `delivery.ts` (plan `plans/2026-11-21-first-game-rules-goods-delivery.md`): the goods delivery rules, pure — jobs (`makeJob`), the dwell, the clock, `latePay`, `stepDelivery`, `describeDelivery`; `src/app.ts` steps it once per frame after `trainOnLoop` (beside the timetable) and paints `#delivery-readout`.
+  `delivery.ts` (plan `plans/2026-11-21-first-game-rules-goods-delivery.md`): the goods delivery rules, pure — jobs (`makeJob`), the dwell, the clock, `latePay`, `stepDelivery`, `describeDelivery`, `cratesAboard` (the crates aboard, from the end of loading to the end of unloading); `src/app.ts` steps it once per frame after `trainOnLoop` (beside the timetable) and paints `#delivery-readout`.
   `throttle.ts` also has `throttleEffort` (how hard the engine works, 0 to 1).
   `consist.ts` is the train's length (`clampWagonCount`, `canChangeWagons`,
   `changeWagons`, `describeWagons`); `controls.ts` also holds
   `attachWagonControls`. `TrainLoad.wagonCount` is the length chosen on screen.
   Per frame, `startApp` runs: `Timer` `dt` → `stepThrottle` →
   `route.advance(distance, advanceAlong(…) − distance, settings, …)` (the route, not the loop path, places the engine and the wagons; the
-  step is what really moved; a loop distance is kept for the crossings and the station) → wheel
+  step is what really moved; a loop distance is kept for the crossings and the station) → dress the lead wagon's crates on change (`cratesAboard` → `showCrates`, after the delivery step) → wheel
   angles and `stepSlack(slack, step, dt)` → `stepSoundCues` → `player.play` → step and place the crossings, place engine, `stepSmoke` → `placeSmoke`, place wagons, spin
   their wheels (only the chosen consist, wagons or coaches, is placed and spun) → step and place both streams of cars (they read this frame's crossing state), then `stepCarSounds` for each stream → paint the readout and gauge → `controls.update()` → `player.place(soundPlacement(…))` then `player.playCars(…)` after the camera lift → render. The orbit controls'
   own keyboard handling is never enabled; the camera keys are `cameraKeys.ts`,
@@ -254,8 +255,8 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   fetched): `cues.ts` (`stepSoundCues`: chuffs per wheel turn, squeal, clanks
   from the slack, pure), `synth.ts` (recipes as plain numbers, seeded noise),
   `player.ts` (the one Web Audio adapter over `AudioContextLike`; silent and
-  context-free until `unlock()`), `keys.ts` (H, M), `controls.ts` (the DOM
-  adapter: Whistle and Mute buttons; the mute word goes into the button's `.label` child and `data-muted` picks its icon; first-gesture unlock, hidden-tab pause), `cars.ts` (`stepCarSounds`: per-car hum level from speed and the one-per-wait honk, deterministic from `hashUnit`; `player.playCars` gives each car its own hum voice and spatial stage before the mute master), `spatial.ts` (`soundPlacement`: camera-space engine position → stereo pan and distance gain, pure; the engine's sounds run through one spatial gain and stereo panner and each car has its own, all before the mute master).
+  context-free until `unlock()`), `keys.ts` (H, M; `isWhistleKey` for the release), `hold.ts` (`stepWhistleHold`: who is holding the whistle, the 0.35 s minimum, the 8 s cap; pure, clock passed in), `controls.ts` (the DOM
+  adapter: Whistle and Mute buttons, the whistle held by `pointer*` and H `keydown`/`keyup`, released by blur and a hidden tab; the mute word goes into the button's `.label` child and `data-muted` picks its icon; first-gesture unlock, hidden-tab pause), `cars.ts` (`stepCarSounds`: per-car hum level from speed and the one-per-wait honk, deterministic from `hashUnit`; `player.playCars` gives each car its own hum voice and spatial stage before the mute master), `spatial.ts` (`soundPlacement`: camera-space engine position → stereo pan and distance gain, pure; the engine's sounds run through one spatial gain and stereo panner and each car has its own, all before the mute master).
   Imports `src/track/` and `src/drive/` only; never `three` or `src/render/`
   (lint gate). `src/app.ts` is the one place that names `new AudioContext()`.
 - `src/render/` and `src/app.ts` may import `src/track/` and `src/layouts/`,
@@ -345,7 +346,7 @@ four gates on every push and pull request.
 
 **Decisions** (2026-11-15, plan `2026-11-15-time-of-day-dusk`):
 
-- Lamps and windows glow by emissive materials only, no point lights. The fade
+- Lamps and windows glow by emissive materials; each station lamp also carries one non-shadow `PointLight` (`LAMP_LIGHT`, two per station), present from build and driven by intensity only, so the shader never recompiles on toggle and no extra render pass exists. The fade
   lasts 1.5 s (`DUSK_SECONDS`), eased with `ease`. The sun moves on a sphere of
   constant radius so its shadow camera stays valid. Nothing is persisted.
 
@@ -388,6 +389,10 @@ four gates on every push and pull request.
 
 - One voice per car with its own pan and gain, wired into the master (the engine keeps its one shared stage). The honk is a hash of the car id and the wait index, at most one per wait; a stopped car is "waiting" only with a closed stop line within `QUEUE_REACH` ahead. Hum and horn loudness are pinned under the chuff and whistle by test. Both streams share one `CarSoundState` (ids never overlap); each is stepped with its own stop lines.
 
+**Decisions** (2026-11-21, plan `2026-11-21-hold-h-long-whistle`):
+
+- The whistle is held, not one-shot; the hold logic is a pure state machine driven by a caller-supplied clock, stopped on the frame tick.
+
 **Decisions** (2026-11-15, plan `2026-11-15-choose-train-length`):
 
 - Train length changes only while stopped; the eight wagon meshes are built
@@ -426,6 +431,10 @@ four gates on every push and pull request.
 **Decisions** (2026-11-30, plan `2026-11-21-first-game-rules-goods-delivery`):
 
 - The game clock runs on the same capped `dt` as the throttle. Pay is whole coins (20 a crate), a coin per late second off, floored at a quarter. The Goods Yard is a plain `Station`, so the stored shape did not grow; it is kept out of the timetable by id through `goodsRun`, not by a field on `Station`. Jobs alternate Northfield and the yard, crates 3, 4, 2; loading needs 2 s stopped wholly on the main loop.
+
+**Decisions** (2026-12-01, plan `2026-12-01-goods-yard-look-and-wagon-crates`):
+
+- The yard look is an option on the builders (`yardIds`, from `goodsRun`), not a field on `Station`. The crates are a body swap on the lead wagon driven by `cratesAboard` on change ("dress the lead wagon's crates on change", right after the delivery step each frame), visual only. The yard's people pools are not built rather than hidden.
 
 **Decisions** (2026-11-21, plan `2026-11-21-in-browser-layout-editor`):
 
