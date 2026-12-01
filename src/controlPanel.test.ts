@@ -102,7 +102,7 @@ describe('the page contract', () => {
       expect(idCount(by as string)).toBe(1);
     }
     expect(count(/class="panel-title"/g)).toBe(4);
-    for (const title of ['Driving', 'Train', 'View', 'Timetable']) expect(html).toMatch(new RegExp(`class="panel-title"[^>]*>${title}<`));
+    for (const title of ['Driving', 'Train', 'View', 'Objective']) expect(html).toMatch(new RegExp(`class="panel-title"[^>]*>${title}<`));
   });
 
   it('gives every button type, an icon from the sprite, and a name', () => {
@@ -117,19 +117,28 @@ describe('the page contract', () => {
     }
   });
 
-  it('has four fold buttons, each a real button naming a body inside its own panel', () => {
+  it('folds only the objective, whose head keeps the next stop, and leaves the cab and the view toolbar open', () => {
     const toggles = buttons.filter((b) => b.attrs.class === 'panel-toggle');
-    expect(toggles.length).toBe(4);
-    const panelOf: Record<string, string> = { 'driving-body': 'driving', 'train-body': 'train-panel', 'timetable-body': 'timetable', 'view-body': 'view' };
-    for (const t of toggles) {
-      expect(t.attrs['aria-expanded'], t.open).toBe('true');
-      expect(t.attrs['aria-keyshortcuts'], t.open).toBeUndefined();
-      const controls = t.attrs['aria-controls'] as string;
-      expect(idCount(controls), t.open).toBe(1);
-      expect(inside(controls, panelOf[controls] as string), t.open).toBe(true);
-    }
+    expect(toggles.length).toBe(1);
+    const toggle = toggles[0] as Button;
+    expect(toggle.attrs['aria-expanded']).toBe('true');
+    expect(toggle.attrs['aria-keyshortcuts']).toBeUndefined();
+    expect(toggle.attrs['aria-controls']).toBe('timetable-body');
+    expect(inside('timetable-body', 'timetable')).toBe(true);
+    // Folded, the body goes and the head stays: the next stop lives in the head, the instruction in the body.
+    const [headStart] = elementSpan('timetable');
+    const headEnd = html.indexOf('</div>', html.indexOf('class="panel-head"', headStart));
+    const stop = html.indexOf('id="timetable-stop"', headStart);
+    expect(stop).toBeGreaterThan(headStart);
+    expect(stop).toBeLessThan(headEnd);
+    expect(inside('delivery-readout', 'timetable-body')).toBe(true);
     expect(count(/class="panel-head"/g)).toBe(4);
     expect(count(/class="panel-body"/g)).toBe(4);
+  });
+
+  it('keeps the how-to behind a help button rather than always on screen', () => {
+    expect(html).toMatch(/<details class="view-help">\s*<summary[^>]*>[\s\S]*?<\/summary>\s*<p class="view-hint">/);
+    expect(inside('view-body', 'view')).toBe(true);
   });
 
   it('hides every key cap from readers and gives the keyed buttons aria-keyshortcuts', () => {
@@ -176,7 +185,9 @@ describe('the page contract', () => {
     expect(inside('throttle', 'overlay')).toBe(true);
     expect(css).toMatch(/#overlay\s*\{[^}]*position:\s*fixed[^}]*inset:\s*0/);
     const fixed = [...css.matchAll(/([^{}]+)\{[^}]*position:\s*fixed/g)].map((m) => (m[1] as string).trim().split('\n').pop());
-    expect(fixed.sort()).toEqual(['#message', '#overlay']);
+    // The station hover tag follows the pointer, not a strip; it takes no clicks, so it never covers a control.
+    expect(fixed.sort()).toEqual(['#message', '#overlay', '#station-tag']);
+    expect(css).toMatch(/#station-tag\s*\{[^}]*pointer-events:\s*none/);
   });
 
   it('keeps every word visible on a phone, hides the hint only on short screens, and scrolls rather than clips', () => {

@@ -75,4 +75,16 @@ describe('attachTimetablePanel', () => {
     expect(() => panel.render(base)).not.toThrow();
     expect(() => panel.dispose()).not.toThrow();
   });
+
+  it('reads paused while a freight run is the objective, naming the delivery stop', () => {
+    const { els, panel } = rig();
+    panel.render(withState({ clock: 500 }), undefined, 'Goods Yard', true);
+    expect(els.next.textContent).toBe('Departures paused: freight run');
+    expect(els.punctuality.textContent).toBe('Passenger timetable paused');
+    expect(els.panel.dataset.state).toBe('paused');
+    expect(els.stationName.textContent).toBe('Goods Yard');
+    panel.render(withState({ clock: 500 }), undefined, 'Eastgate', false);
+    expect(els.next.textContent).toBe('Departure overdue');
+    expect(els.panel.dataset.state).toBe('late');
+  });
 });
