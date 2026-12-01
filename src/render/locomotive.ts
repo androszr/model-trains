@@ -8,6 +8,7 @@ import type { Vec3 } from '../track/smoke';
 import { PALETTE } from './palette';
 import { RAIL_TOP } from './track';
 import { mainRodPose } from '../track/mainRod';
+import { returnCrankLength, valveGearPose, type ValveGearGeometry } from '../track/valveGear';
 import { crankOffset, QUARTER_TURN } from '../track/wheels';
 import { addWheelMark, WHEEL_MARK_OFFSET, WHEEL_MARK_PROUD } from './wheels';
 
@@ -104,6 +105,42 @@ export const CROSSHEAD_NAME_PREFIX = 'crosshead-';
 export const CYLINDER_NAME_PREFIX = 'cylinder-';
 export const GUIDE_NAME_PREFIX = 'guide-';
 
+/** The valve gear, outboard of the main rod: three layers across the track, each `MOTION_CLEAR` from the last. */
+export const RETURN_CRANK_NAME_PREFIX = 'return-crank-';
+export const ECCENTRIC_ROD_NAME_PREFIX = 'eccentric-rod-';
+export const LINK_NAME_PREFIX = 'expansion-link-';
+export const TRUNNION_NAME_PREFIX = 'trunnion-';
+/** The eccentric pin's radius about the axle, and its lead over the crank pin. */
+export const ECCENTRIC_RADIUS = 0.008;
+export const ECCENTRIC_LEAD = QUARTER_TURN;
+const RETURN_CRANK_END = 0.005;
+const RETURN_CRANK_Z = MAIN_ROD_Z + ROD_THICKNESS + MOTION_CLEAR;
+const ECCENTRIC_ROD_Z = RETURN_CRANK_Z + ROD_THICKNESS + MOTION_CLEAR;
+const LINK_Z = ECCENTRIC_ROD_Z + ROD_THICKNESS + MOTION_CLEAR;
+/** The trunnion, fixed to the engine above the slide bar, in the model's frame. */
+export const LINK_PIVOT_X = 0.13;
+export const LINK_PIVOT_Y = 0.1;
+/** Pivot to the link's foot; the link is twice this long and `LINK_WIDTH` across. */
+export const LINK_ARM = 0.024;
+const LINK_LENGTH = 2 * LINK_ARM;
+const LINK_WIDTH = 0.008;
+/** Eccentric pin centre to the link's foot centre. */
+export const ECCENTRIC_ROD_LENGTH = 0.135;
+const ECCENTRIC_ROD_END = 0.006;
+const TRUNNION_RADIUS = 0.004;
+const TRUNNION_HEIGHT = ROD_THICKNESS + 2 * PIN_PROUD;
+/** The one geometry handed to `valveGearPose`; the pivot is given relative to the middle axle. */
+export const VALVE_GEAR: ValveGearGeometry = {
+  crankRadius: CRANK_RADIUS,
+  eccentricRadius: ECCENTRIC_RADIUS,
+  eccentricLead: ECCENTRIC_LEAD,
+  pivotAlong: LINK_PIVOT_X - MAIN_PIN_X,
+  pivotUp: LINK_PIVOT_Y - WHEEL_RADIUS,
+  linkArm: LINK_ARM,
+  rodLength: ECCENTRIC_ROD_LENGTH,
+};
+const RETURN_CRANK_LENGTH = returnCrankLength(VALVE_GEAR);
+
 /** The quartering phase of a side: the right (+z) is the reference, the left leads it by a quarter-turn. */
 export function rodPhase(side: 1 | -1): number {
   return side === 1 ? 0 : QUARTER_TURN;
@@ -119,7 +156,7 @@ function part(name: string, geometry: BoxGeometry | CylinderGeometry, material: 
 
 /**
  * One simple engine: frame, boiler, cab, chimney with a brass cap, a dome and
- * six wheels, each with a brass mark, two side rods, two cylinders with their slide bars, crossheads and tilting main rods, a nose lamp, two glowing
+ * six wheels, each with a brass mark, two side rods, two cylinders with their slide bars, crossheads and tilting main rods and, above each slide bar, a return crank, eccentric rod and rocking expansion link on a brass trunnion, a nose lamp, two glowing
  * cab panes and a firebox. One fixed model — no hashed variation, nothing random.
  */
 export function buildLocomotive(): Group {
@@ -237,8 +274,29 @@ export function buildLocomotive(): Group {
     main.userData.phase = rodPhase(side);
     loco.add(cylinder, guide, crosshead, main);
   }
+  const linkGeometry = new BoxGeometry(LINK_WIDTH, LINK_LENGTH, ROD_THICKNESS);
+  const trunnionGeometry = new CylinderGeometry(TRUNNION_RADIUS, TRUNNION_RADIUS, TRUNNION_HEIGHT, 12);
+  const returnCrankGeometry = new BoxGeometry(RETURN_CRANK_LENGTH + 2 * RETURN_CRANK_END, ROD_DEPTH, ROD_THICKNESS);
+  const eccentricRodGeometry = new BoxGeometry(ECCENTRIC_ROD_LENGTH + 2 * ECCENTRIC_ROD_END, ROD_DEPTH, ROD_THICKNESS);
+  for (const side of [1, -1] as const) {
+    const name = side === 1 ? 'right' : 'left';
+    const link = part(`${LINK_NAME_PREFIX}${name}`, linkGeometry, steel);
+    link.position.set(LINK_PIVOT_X, LINK_PIVOT_Y, side * LINK_Z);
+    link.userData.phase = rodPhase(side);
+    const trunnion = part(`${TRUNNION_NAME_PREFIX}${name}`, trunnionGeometry, brass);
+    trunnion.rotation.x = Math.PI / 2;
+    trunnion.position.set(LINK_PIVOT_X, LINK_PIVOT_Y, side * LINK_Z);
+    const returnCrank = part(`${RETURN_CRANK_NAME_PREFIX}${name}`, returnCrankGeometry, steel);
+    returnCrank.position.z = side * RETURN_CRANK_Z;
+    returnCrank.userData.phase = rodPhase(side);
+    const eccentricRod = part(`${ECCENTRIC_ROD_NAME_PREFIX}${name}`, eccentricRodGeometry, steel);
+    eccentricRod.position.z = side * ECCENTRIC_ROD_Z;
+    eccentricRod.userData.phase = rodPhase(side);
+    loco.add(link, trunnion, returnCrank, eccentricRod);
+  }
   placeRods(loco, 0);
   placeMainRods(loco, 0);
+  placeValveGear(loco, 0);
   return loco;
 }
 
@@ -278,6 +336,33 @@ export function placeMainRods(loco: Object3D, angle: number): void {
     main.position.x = MAIN_PIN_X + pose.along;
     main.position.y = WHEEL_RADIUS + pose.up;
     main.rotation.z = pose.tilt;
+  }
+}
+
+/**
+ * The valve gear: a return crank rigid to the middle wheel's pin (its inner end
+ * where that side's `pin-1` boss, mark and main-rod big end are), an eccentric
+ * rod from its tip to the foot of the expansion link, and the link itself
+ * rocking about its fixed trunnion — the first part on the engine that turns
+ * about a point on the frame instead of following a wheel. Every number comes
+ * from `valveGearPose`; the render code holds no trigonometry. A group with no
+ * gear (a wagon) is left alone.
+ */
+export function placeValveGear(loco: Object3D, angle: number): void {
+  for (const name of ['right', 'left']) {
+    const returnCrank = loco.children.find((c) => c.name === `${RETURN_CRANK_NAME_PREFIX}${name}`);
+    const eccentricRod = loco.children.find((c) => c.name === `${ECCENTRIC_ROD_NAME_PREFIX}${name}`);
+    const link = loco.children.find((c) => c.name === `${LINK_NAME_PREFIX}${name}`);
+    if (!returnCrank || !eccentricRod || !link) continue;
+    const phase: unknown = link.userData.phase;
+    const pose = valveGearPose(angle, VALVE_GEAR, typeof phase === 'number' ? phase : 0);
+    returnCrank.position.x = MAIN_PIN_X + pose.returnCrank.along;
+    returnCrank.position.y = WHEEL_RADIUS + pose.returnCrank.up;
+    returnCrank.rotation.z = pose.returnCrank.tilt;
+    eccentricRod.position.x = MAIN_PIN_X + pose.eccentricRod.along;
+    eccentricRod.position.y = WHEEL_RADIUS + pose.eccentricRod.up;
+    eccentricRod.rotation.z = pose.eccentricRod.tilt;
+    link.rotation.z = pose.linkAngle;
   }
 }
 
