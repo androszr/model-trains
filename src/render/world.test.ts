@@ -11,7 +11,8 @@ import { createLights } from './lights';
 import { findLocomotive, LOCOMOTIVE_NAME } from './locomotive';
 import { buildRoad } from './road';
 import { RAIL_TOP } from './track';
-import { buildWorld } from './world';
+import { applyTool } from '../edit/edit';
+import { buildWorld, rebuildEditable } from './world';
 
 const size = boardSize(sampleLayout);
 
@@ -290,5 +291,45 @@ describe('buildWorld and the room', () => {
     const names = built().children.map((c) => c.name);
     expect(names).toEqual(['board', 'road', 'track', 'turnouts', 'hill', 'scenery', 'stations', 'crossings', 'locomotive']);
     expect(names).not.toContain('room');
+  });
+});
+
+describe('rebuildEditable', () => {
+  const edited = (): Layout => applyTool(applyTool(sampleLayout, 'tree', { col: 0, row: 0 }).layout, 'straight', { col: 1, row: 0 }).layout;
+
+  it('swaps the track and scenery for fresh builds and keeps every other part', () => {
+    const world = buildWorld(sampleLayout);
+    const before = new Map(world.children.map((c) => [c.name, c]));
+    const next = edited();
+    rebuildEditable(world, next);
+    for (const name of ['board', 'road', 'turnouts', 'hill', 'stations', 'crossings', 'locomotive']) expect(world.getObjectByName(name)).toBe(before.get(name));
+    expect(world.getObjectByName('track')).not.toBe(before.get('track'));
+    expect(world.getObjectByName('scenery')).not.toBe(before.get('scenery'));
+    expect(world.children.filter((c) => c.name === 'track')).toHaveLength(1);
+    expect(world.children.filter((c) => c.name === 'scenery')).toHaveLength(1);
+  });
+
+  it('draws the new piece: one more piece of sleepers, and the scenery named by the new ids', () => {
+    const world = buildWorld(sampleLayout);
+    const sleepers = (): number => (world.getObjectByName('track')?.getObjectByName('sleepers') as InstancedMesh).count;
+    const was = sleepers();
+    const next = edited();
+    const added = next.pieces.find((p) => !sampleLayout.pieces.includes(p));
+    if (!added) throw new Error('a piece was added');
+    rebuildEditable(world, next);
+    expect(sleepers()).toBe(was + sleeperPlacements(added).length);
+    expect(world.getObjectByName('scenery')?.children.map((c) => c.name).sort()).toEqual(next.scenery.map((s) => s.id).sort());
+  });
+
+  it('disposes every geometry it drops', () => {
+    const world = buildWorld(sampleLayout);
+    const dropped = new Set<Mesh>();
+    for (const name of ['track', 'scenery']) world.getObjectByName(name)?.traverse((n) => (n as Mesh).isMesh && dropped.add(n as Mesh));
+    let disposed = 0;
+    for (const mesh of dropped) mesh.geometry.addEventListener('dispose', () => (disposed += 1));
+    const geometries = new Set([...dropped].map((m) => m.geometry));
+    rebuildEditable(world, edited());
+    expect(disposed).toBe(geometries.size);
+    expect(geometries.size).toBeGreaterThan(0);
   });
 });

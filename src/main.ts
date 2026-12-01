@@ -4,6 +4,7 @@ import type { PanelId } from './drive/panels';
 import { browserStore } from './drive/storage';
 import { goodsRun, sampleLayout } from './layouts/sample';
 import { formatIssues } from './track/issues';
+import type { Layout } from './track/types';
 import { validateLayout } from './track/validate';
 
 const NO_3D = 'This browser cannot show the 3D map, because WebGL is turned off or not supported.';
@@ -32,7 +33,11 @@ function main(): void {
   const throttlePanel = document.querySelector<HTMLElement>('#throttle');
   const viewPanel = document.querySelector<HTMLElement>('#view');
   const timetablePanel = document.querySelector<HTMLElement>('#timetable');
+  const editPanel = document.querySelector<HTMLElement>('#edit');
+  const editToggle = document.querySelector<HTMLElement>('#edit-toggle');
   if (!canvas) {
+    editPanel?.remove();
+    editToggle?.remove();
     throttlePanel?.remove();
     timetablePanel?.remove();
     viewPanel?.remove();
@@ -42,6 +47,8 @@ function main(): void {
 
   const issues = validateLayout(sampleLayout);
   if (issues.length > 0) {
+    editPanel?.remove();
+    editToggle?.remove();
     throttlePanel?.remove();
     timetablePanel?.remove();
     viewPanel?.remove();
@@ -55,44 +62,62 @@ function main(): void {
   const deliveryReadout = document.querySelector<HTMLElement>('#delivery-readout');
 
   let dispose: (() => void) | undefined;
-  try {
-    const resetView = document.querySelector<HTMLElement>('#reset-view');
-    const timeOfDay = document.querySelector<HTMLElement>('#time-of-day');
-    const followTrain = document.querySelector<HTMLElement>('#follow-train');
-    const lookDesk = document.querySelector<HTMLElement>('#look-desk');
-    const mute = document.querySelector<HTMLElement>('#mute');
-    const train = document.querySelector<HTMLElement>('#train');
-    const wagons = document.querySelector<HTMLElement>('#wagons');
-    const wagonsReadout = document.querySelector<HTMLElement>('#wagons-readout');
-    const runDay = document.querySelector<HTMLElement>('#run-day');
-    dispose = startApp(canvas, sampleLayout, { throttle: throttlePanel, readout, gauge, stopReadout, deliveryReadout, goods: goodsRun, resetView, timeOfDay, runDay, followTrain, lookDesk, mute, train, wagons, wagonsReadout,
-      store: browserStore(),
-      canHover: window.matchMedia('(hover: hover)').matches,
-      panels: {
-        driving: panelElements('driving', '#driving'),
-        train: panelElements('train', '#train-panel'),
-        timetable: panelElements('timetable', '#timetable'),
-        view: panelElements('view', '#view'),
-      } satisfies Record<PanelId, PanelElements>,
-      timetable: {
-        panel: timetablePanel,
-        stationRow: document.querySelector<HTMLElement>('#timetable-stop'),
-        stationName: document.querySelector<HTMLElement>('#timetable-stop-name'),
-        station: document.querySelector<HTMLElement>('#timetable-station'),
-        next: document.querySelector<HTMLElement>('#timetable-next'),
-        waiting: document.querySelector<HTMLElement>('#timetable-waiting'),
-        carried: document.querySelector<HTMLElement>('#timetable-carried'),
-        punctuality: document.querySelector<HTMLElement>('#timetable-punctuality'),
-      },
-    });
-  } catch (error) {
-    console.error(error);
-    throttlePanel?.remove();
-    timetablePanel?.remove();
-    viewPanel?.remove();
-    showMessage(message, NO_3D);
-    return;
-  }
+  // Done editing hands back a clean edited layout; the page starts a fresh app on it, so
+  // everything derived from the track (route, platforms, crossings, people) is built again.
+  // The layout lives in memory for the visit only: reloading brings back the shipped one.
+  const start = (layout: Layout): void => {
+    try {
+      const resetView = document.querySelector<HTMLElement>('#reset-view');
+      const timeOfDay = document.querySelector<HTMLElement>('#time-of-day');
+      const followTrain = document.querySelector<HTMLElement>('#follow-train');
+      const lookDesk = document.querySelector<HTMLElement>('#look-desk');
+      const mute = document.querySelector<HTMLElement>('#mute');
+      const train = document.querySelector<HTMLElement>('#train');
+      const wagons = document.querySelector<HTMLElement>('#wagons');
+      const wagonsReadout = document.querySelector<HTMLElement>('#wagons-readout');
+      const runDay = document.querySelector<HTMLElement>('#run-day');
+      dispose = startApp(canvas, layout, { throttle: throttlePanel, readout, gauge, stopReadout, deliveryReadout, goods: goodsRun, resetView, timeOfDay, runDay, followTrain, lookDesk, mute, train, wagons, wagonsReadout,
+        store: browserStore(),
+        edit: {
+          panel: editPanel,
+          toggle: editToggle,
+          tools: document.querySelector<HTMLElement>('.edit-tools'),
+          problems: document.querySelector<HTMLElement>('#edit-problems'),
+          onLayout: (next) => {
+            dispose?.();
+            start(next);
+          },
+        },
+        canHover: window.matchMedia('(hover: hover)').matches,
+        panels: {
+          driving: panelElements('driving', '#driving'),
+          train: panelElements('train', '#train-panel'),
+          timetable: panelElements('timetable', '#timetable'),
+          view: panelElements('view', '#view'),
+        } satisfies Record<PanelId, PanelElements>,
+        timetable: {
+          panel: timetablePanel,
+          stationRow: document.querySelector<HTMLElement>('#timetable-stop'),
+          stationName: document.querySelector<HTMLElement>('#timetable-stop-name'),
+          station: document.querySelector<HTMLElement>('#timetable-station'),
+          next: document.querySelector<HTMLElement>('#timetable-next'),
+          waiting: document.querySelector<HTMLElement>('#timetable-waiting'),
+          carried: document.querySelector<HTMLElement>('#timetable-carried'),
+          punctuality: document.querySelector<HTMLElement>('#timetable-punctuality'),
+        },
+      });
+    } catch (error) {
+      console.error(error);
+      editPanel?.remove();
+      editToggle?.remove();
+      throttlePanel?.remove();
+      timetablePanel?.remove();
+      viewPanel?.remove();
+      showMessage(message, NO_3D);
+      return;
+    }
+  };
+  start(sampleLayout);
   import.meta.hot?.dispose(() => dispose?.());
 }
 

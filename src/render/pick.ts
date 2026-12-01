@@ -1,4 +1,6 @@
-import { type Camera, type Object3D, Raycaster, Vector2 } from 'three';
+import { type Camera, type Object3D, Plane, Raycaster, Vector2, Vector3 } from 'three';
+import { type Cell, cellAt } from '../track/geometry';
+import type { Layout } from '../track/types';
 import { TURNOUT_NAME_PREFIX } from './turnout';
 
 const raycaster = new Raycaster();
@@ -21,4 +23,21 @@ export function pickTurnout(camera: Camera, ndc: { x: number; y: number }, world
     }
   }
   return null;
+}
+
+const GRASS = new Plane(new Vector3(0, 1, 0), 0);
+
+/**
+ * The board square under `ndc`, or `null` off the board or above the horizon.
+ * The ray meets the flat grass plane (`y = 0`) on purpose: a tap over the hill
+ * lands on the ground under the ray, and a tree's crown never hides its square.
+ * `worldOffset` is the world group's position; subtracting it moves the hit
+ * back into board space.
+ */
+export function pickCell(camera: Camera, ndc: { x: number; y: number }, layout: Pick<Layout, 'board'>, worldOffset: { x: number; z: number }): Cell | null {
+  camera.updateMatrixWorld();
+  raycaster.setFromCamera(new Vector2(ndc.x, ndc.y), camera);
+  const hit = raycaster.ray.intersectPlane(GRASS, new Vector3());
+  if (!hit) return null;
+  return cellAt({ x: hit.x - worldOffset.x, z: hit.z - worldOffset.z }, layout.board);
 }

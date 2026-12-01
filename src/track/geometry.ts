@@ -18,6 +18,21 @@ export function cellCenter(col: number, row: number): Point2 {
   return { x: (col + 0.5) * CELL_SIZE, z: (row + 0.5) * CELL_SIZE };
 }
 
+/** One square of the board, by column and row. */
+export interface Cell {
+  col: number;
+  row: number;
+}
+
+/** The cell a board-space point lies in, or `null` off the board (the east and south edges are off it). */
+export function cellAt(point: Point2, board: Layout['board']): Cell | null {
+  const col = Math.floor(point.x / CELL_SIZE);
+  const row = Math.floor(point.z / CELL_SIZE);
+  if (!Number.isFinite(col) || !Number.isFinite(row)) return null;
+  if (col < 0 || row < 0 || col >= board.cols || row >= board.rows) return null;
+  return { col, row };
+}
+
 /** The midpoint of the cell edge on the `heading` side. */
 export function portPoint(col: number, row: number, heading: Heading): Point2 {
   const centre = cellCenter(col, row);

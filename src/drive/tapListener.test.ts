@@ -1,6 +1,6 @@
 /** The tap adapter against a hand-built event target; the suite runs in plain Node with no DOM. */
 import { describe, expect, it, vi } from 'vitest';
-import { attachTap, type TapTarget } from './tapListener';
+import { attachTap, isPrimaryPress, type TapTarget } from './tapListener';
 
 type Handler = (event: PointerEvent) => void;
 
@@ -20,8 +20,8 @@ function fakeTarget() {
   };
   const preventDefault = vi.fn();
   const stopPropagation = vi.fn();
-  const fire = (type: string, x: number, y: number) =>
-    handlers.get(type)?.({ type, clientX: x, clientY: y, preventDefault, stopPropagation } as unknown as PointerEvent);
+  const fire = (type: string, x: number, y: number, extra: Record<string, unknown> = {}) =>
+    handlers.get(type)?.({ type, clientX: x, clientY: y, preventDefault, stopPropagation, ...extra } as unknown as PointerEvent);
   return { target, added, removed, handlers, fire, preventDefault, stopPropagation };
 }
 
@@ -88,5 +88,27 @@ describe('attachTap', () => {
     fire('pointercancel', 0, 0);
     expect(preventDefault).not.toHaveBeenCalled();
     expect(stopPropagation).not.toHaveBeenCalled();
+  });
+});
+
+describe('attachTap with isPrimaryPress', () => {
+  const press = (extra: Record<string, unknown>): number => {
+    const { target, fire } = fakeTarget();
+    const onTap = vi.fn();
+    attachTap(target, onTap, () => 0, isPrimaryPress);
+    fire('pointerdown', 5, 5, extra);
+    fire('pointerup', 5, 5, extra);
+    return onTap.mock.calls.length;
+  };
+
+  it('counts a left-button press and a touch press as taps', () => {
+    expect(press({ button: 0, pointerType: 'mouse', ctrlKey: false })).toBe(1);
+    expect(press({ button: 0, pointerType: 'touch', ctrlKey: false })).toBe(1);
+  });
+
+  it('does not count a right or middle press, or a Control-click with a mouse', () => {
+    expect(press({ button: 2, pointerType: 'mouse', ctrlKey: false })).toBe(0);
+    expect(press({ button: 1, pointerType: 'mouse', ctrlKey: false })).toBe(0);
+    expect(press({ button: 0, pointerType: 'mouse', ctrlKey: true })).toBe(0);
   });
 });

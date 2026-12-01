@@ -1,8 +1,8 @@
-import { PerspectiveCamera } from 'three';
+import { PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { junction, makeLayout, oval, passingLoop } from '../track/testLayouts';
-import { boardSize } from '../track/geometry';
-import { pickTurnout } from './pick';
+import { boardSize, cellCenter } from '../track/geometry';
+import { pickCell, pickTurnout } from './pick';
 import { buildWorld } from './world';
 
 /** A camera straight above board cell (col, row) of `layout`, looking down. */
@@ -39,5 +39,48 @@ describe('pickTurnout', () => {
     const world = buildWorld(two);
     expect(pickTurnout(above(two, 3, 1), { x: 0, y: 0 }, world)).toBe('pl-t-n');
     expect(pickTurnout(above(two, 3, 4), { x: 0, y: 0 }, world)).toBe('pl-t-s');
+  });
+});
+
+describe('pickCell', () => {
+  const offsetOf = (layout: ReturnType<typeof makeLayout>) => {
+    const { width, depth } = boardSize(layout);
+    return { x: -width / 2, z: -depth / 2 };
+  };
+
+  it('finds the centre cell from straight above the board', () => {
+    const layout = makeLayout([], 5, 5);
+    expect(pickCell(above(layout, 2, 2), { x: 0, y: 0 }, layout, offsetOf(layout))).toEqual({ col: 2, row: 2 });
+  });
+
+  it('gives every cell back from an oblique camera, by projecting its centre', () => {
+    const layout = makeLayout([], 3, 3);
+    const offset = offsetOf(layout);
+    const camera = new PerspectiveCamera(40, 1, 0.1, 100);
+    camera.position.set(4, 6, 7);
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld();
+    for (let row = 0; row < 3; row++) {
+      for (let col = 0; col < 3; col++) {
+        const centre = cellCenter(col, row);
+        const ndc = new Vector3(centre.x + offset.x, 0, centre.z + offset.z).project(camera);
+        expect(pickCell(camera, { x: ndc.x, y: ndc.y }, layout, offset)).toEqual({ col, row });
+      }
+    }
+  });
+
+  it('is null when the ray goes above the horizon', () => {
+    const layout = makeLayout([], 3, 3);
+    const camera = new PerspectiveCamera(40, 1, 0.1, 100);
+    camera.position.set(0, 1, 6);
+    camera.lookAt(0, 1, 0);
+    camera.updateMatrixWorld();
+    expect(pickCell(camera, { x: 0, y: 0.99 }, layout, offsetOf(layout))).toBeNull();
+  });
+
+  it('is null past the board edge', () => {
+    const layout = makeLayout([], 3, 3);
+    const camera = above(layout, 1, 1);
+    expect(pickCell(camera, { x: 0.95, y: 0.95 }, layout, offsetOf(layout))).toBeNull();
   });
 });

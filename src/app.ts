@@ -2,9 +2,11 @@ import { Color, Group, PCFShadowMap, PerspectiveCamera, Scene, Timer, Vector3, W
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { canChangeWagons, changeWagons } from './drive/consist';
 import { attachThrottleControls, attachTrainControls, attachWagonControls } from './drive/controls';
+import { attachEditControls, type EditElements } from './edit/controls';
+import { applyTool, canLeaveEditing, checkLayout, describeProblems, type LayoutCheck, type Tool } from './edit/edit';
 import { attachPanelControls, type PanelElements } from './drive/panelControls';
 import type { PanelId } from './drive/panels';
-import { attachTap } from './drive/tapListener';
+import { attachTap, isPrimaryPress } from './drive/tapListener';
 import {
   anyCameraKeyHeld,
   applyCameraKeyStep,
@@ -33,7 +35,7 @@ import {
   touchpadStep,
   twoFingerStep,
 } from './render/trackpad';
-import { createSoundCues, stepSoundCues } from './sound/cues';
+import { createSoundCues, SILENT_CUES, stepSoundCues } from './sound/cues';
 import { attachSoundControls } from './sound/controls';
 import { createSoundPlayer } from './sound/player';
 import { soundPlacement } from './sound/spatial';
@@ -87,16 +89,19 @@ import { animatePerson, PERSON_NAME } from './render/person';
 import { buildRoom } from './render/room';
 import { CAMERA_MARGIN, clampInsideRoom, clampViewTarget, deskView, refitOffset, roomBox, roomReach } from './render/roomCamera';
 import { ROAD_TOP } from './render/road';
-import { pickTurnout } from './render/pick';
+import { pickCell, pickTurnout } from './render/pick';
+import { buildHighlights, hillLift } from './render/highlight';
 import { RAIL_TOP } from './render/track';
 import { findTurnout, setTurnoutIndicator } from './render/turnout';
 import { clampCameraPose, closeLimits, closestZoom, computeViewport, farPlane, fitDistance, liftOffset, MAX_POLAR_ANGLE, panLimit, pointerToNdc, polarLimit } from './render/viewport';
 import { buildCoaches } from './render/coaches';
 import { buildWagons, placeWagons, setConsistLength, WAGON_WHEEL_RADIUS } from './render/wagons';
 import { spinWheels } from './render/wheels';
-import { buildWorld } from './render/world';
+import { buildWorld, disposeTree, rebuildEditable } from './render/world';
 import { barriersWanted, createCrossingState, crossingSpan, levelCrossings, stepCrossing, trainExtent } from './track/crossings';
-import { boardSize } from './track/geometry';
+import { boardSize, type Cell } from './track/geometry';
+import { issueCells } from './track/issues';
+import { cellKey } from './track/pieces';
 import { stationSpan, stationsOf, trainAtPlatform } from './track/stations';
 import { advanceTarget, arrivalHeading, firstTarget, routeOrder } from './drive/nextStop';
 import { hillClearance } from './track/hill';
@@ -189,6 +194,13 @@ export function startApp(
     canHover?: boolean;
     /** Where the view is remembered between visits; none means nothing is saved. */
     store?: KeyValueStore;
+    /**
+     * The editor's page elements and its way out: `onLayout` is called once, on Done editing,
+     * with a clean edited layout. The page disposes this app and starts a fresh one on it, so
+     * every derived thing (route, platforms, crossings, people) is rebuilt from the new track.
+     * None means there is no editor, and the B key does nothing.
+     */
+    edit?: EditElements & { onLayout: (layout: Layout) => void };
   } = { throttle: null, readout: null },
 ): () => void {
   const renderer = new WebGLRenderer({ canvas, antialias: true });
@@ -206,6 +218,8 @@ export function startApp(
   // same page, so the line goes back to hidden with the best it was showing.
   let bestStop = 0;
   let lastStopText = '';
+  // A fresh app started on an edited layout finds the driving panels put away by the last one.
+  if (ui.throttle) ui.throttle.hidden = false;
   if (ui.stopReadout) {
     ui.stopReadout.hidden = true;
     ui.stopReadout.textContent = '';
@@ -270,7 +284,7 @@ export function startApp(
   scene.add(world, room, ...createLights(size));
   // Every glow part (the room's laptop screen and lamp included) and sky pane, found once:
   // the running day relights them every frame without searching the scene.
-  const glow = collectGlow(scene);
+  let glow = collectGlow(scene);
   const skyPanes = collectSkyPanes(room);
   const roomSurfaces = collectRoomSurfaces(room);
   const person = room.getObjectByName(PERSON_NAME);
@@ -445,7 +459,11 @@ export function startApp(
   };
   controls.addEventListener('start', noteGestureStart);
   controls.addEventListener('end', noteGestureEnd);
-  canvas.addEventListener('dblclick', resetView);
+  // Two quick taps while editing are two edits, not a reset.
+  const onDoubleClick = (): void => {
+    if (!editing) resetView();
+  };
+  canvas.addEventListener('dblclick', onDoubleClick);
   // A mouse click must not leave the button focused: Space stops the engine,
   // and with the button focused it would press the button instead. A
   // keyboard press (detail 0) keeps focus where the person put it.
@@ -460,12 +478,13 @@ export function startApp(
   };
   ui.lookDesk?.addEventListener('click', onLookDeskClick);
   const onFollowClick = (event: MouseEvent): void => {
+    if (editing) return;
     setFollowing(!following);
     if (event.detail > 0 && event.currentTarget instanceof HTMLElement) event.currentTarget.blur();
   };
   ui.followTrain?.addEventListener('click', onFollowClick);
   const onViewKeyDown = (event: KeyboardEvent): void => {
-    if (!followKeyPressed(event)) return;
+    if (!followKeyPressed(event) || editing) return;
     event.preventDefault();
     setFollowing(!following);
   };
@@ -659,7 +678,10 @@ export function startApp(
   // The throttle starts stopped and facing forward on every visit; nothing is
   // saved. Its one output is the signed speed, in cells per second.
   let throttle = createThrottle();
+  // Edit layout: the train is put away and the throttle ignored while true (see the editor block below).
+  let editing = false;
   const throttleUi = attachThrottleControls(ui.throttle, ui.readout, (action) => {
+    if (editing) return;
     throttle = applyAction(throttle, action);
     throttleUi.render(throttle);
   }, ui.gauge ?? null);
@@ -739,6 +761,7 @@ export function startApp(
   // the orbit controls and never stop their events, so a drag or a pinch still moves the view.
   const detachTap = route
     ? attachTap(canvas, (clientX, clientY) => {
+        if (editing) return;
         const id = pickTurnout(camera, pointerToNdc(clientX, clientY, canvas.getBoundingClientRect()), world);
         if (id === null) return;
         const train = trainSpanNow();
@@ -796,6 +819,96 @@ export function startApp(
   let shownWaiting = -1;
   let stopHeading: 'forward' | 'reverse' = 'forward';
   timetableUi.render(timetable, undefined, targetId ? stopById.get(targetId)?.station.name : undefined);
+  // Edit layout: the layout held in memory for this visit, changed one square at a time by a tap.
+  // The track and scenery are redrawn in place and the checker runs after every change. Done editing
+  // with no complaints and one closed loop hands the layout to the page (`ui.edit.onLayout`), which
+  // starts a fresh app on it; nothing is stored.
+  let draft: Layout = layout;
+  let tool: Tool = 'straight';
+  let note: string | null = null;
+  let highlights: Group | null = null;
+  // The hill stands over its squares, so a pad there is lifted to clear the mound.
+  const lifted = hillLift(layout);
+  const dropHighlights = (): void => {
+    if (!highlights) return;
+    world.remove(highlights);
+    disposeTree(highlights);
+    highlights = null;
+  };
+  const setTrainShown = (shown: boolean): void => {
+    if (locomotive) locomotive.visible = shown;
+    smoke.visible = shown;
+    if (shown) showConsist(trainKind);
+    else wagons.visible = coaches.visible = false;
+    if (ui.throttle) ui.throttle.hidden = !shown;
+  };
+  const renderEdit = (problems: string): void => editUi?.render({ editing, tool, problems, note });
+  const refreshProblems = (): LayoutCheck => {
+    const check = checkLayout(draft);
+    const lit = new Map<string, Cell>();
+    for (const issue of check.issues) for (const cell of issueCells(draft, issue)) lit.set(cellKey(cell.col, cell.row), cell);
+    dropHighlights();
+    highlights = buildHighlights([...lit.values()], lifted);
+    world.add(highlights);
+    renderEdit(describeProblems(check));
+    return check;
+  };
+  const enterEditing = (): void => {
+    editing = true;
+    setFollowing(false);
+    throttle = createThrottle();
+    throttleUi.render(throttle);
+    // Silence the engine's sounds: `play` only runs while a train does, so a squeal would hold its last level.
+    cueState = createSoundCues();
+    player.play(SILENT_CUES);
+    setTrainShown(false);
+    note = null;
+    refreshProblems();
+  };
+  const leaveEditing = (): void => {
+    const check = refreshProblems();
+    if (!canLeaveEditing(check)) {
+      note = 'Fix these before the train can come back.';
+      renderEdit(describeProblems(check));
+      return;
+    }
+    if (draft !== layout && ui.edit) {
+      ui.edit.onLayout(draft);
+      return;
+    }
+    editing = false;
+    note = null;
+    dropHighlights();
+    setTrainShown(true);
+    renderEdit('');
+  };
+  const editUi = ui.edit
+    ? attachEditControls(ui.edit, {
+        onToggle: () => (editing ? leaveEditing() : enterEditing()),
+        onTool: (next) => {
+          tool = next;
+          note = null;
+          if (editing) refreshProblems();
+          else renderEdit('');
+        },
+      })
+    : null;
+  renderEdit('');
+  const detachEditTap = attachTap(canvas, (clientX, clientY) => {
+    if (!editing) return;
+    const cell = pickCell(camera, pointerToNdc(clientX, clientY, canvas.getBoundingClientRect()), draft, world.position);
+    if (!cell) return;
+    const result = applyTool(draft, tool, cell, layout);
+    note = result.note;
+    if (result.layout !== draft) {
+      draft = result.layout;
+      rebuildEditable(world, draft);
+      // New windows are new materials: gather the glow parts again and relight once.
+      glow = collectGlow(scene);
+      shownBlend = Number.NaN;
+    }
+    refreshProblems();
+  }, undefined, isPrimaryPress);
   renderer.setAnimationLoop((time) => {
     // three.js hands the frame time in milliseconds; the timer turns it into
     // seconds since the previous frame.
@@ -809,7 +922,7 @@ export function startApp(
     const wasMoving = throttle.speed;
     const headed = throttle.direction;
     throttle = stepThrottle(throttle, dt, config);
-    if (path && route && locomotive) {
+    if (path && route && locomotive && !editing) {
       const reach = trainSpanNow();
       // The route never wraps; it works out the way ahead (and behind) from the turnouts' settings,
       // and the step is what the engine really moved (less than asked at the end of the rails).
@@ -914,6 +1027,13 @@ export function startApp(
       if (timetable.waiting !== shownWaiting || targetId !== shownTarget) {
         shownWaiting = timetable.waiting;
         waitingFigures.setCount(targetId ? shownWaiting : 0, targetId);
+      }
+    }
+    // With the train put away the barriers lift: step them with nothing near.
+    if (editing) {
+      for (const crossing of crossings) {
+        crossing.state = stepCrossing(crossing.state, false, dt);
+        placeCrossing(crossing.group, crossing.state);
       }
     }
     // After this frame's barriers are stepped, so the cars see what the lamps show.
@@ -1081,10 +1201,14 @@ export function startApp(
     canvas.removeEventListener('pointerup', onTouchUp);
     canvas.removeEventListener('pointercancel', onTouchUp);
     detachTap();
+    detachEditTap();
+    editUi?.dispose();
+    // The view is written now, so a fresh app started on an edited layout opens where this one stood.
+    onPageHide();
     controls.removeEventListener('start', cancelGlide);
     controls.removeEventListener('start', noteGestureStart);
     controls.removeEventListener('end', noteGestureEnd);
-    canvas.removeEventListener('dblclick', resetView);
+    canvas.removeEventListener('dblclick', onDoubleClick);
     ui.resetView?.removeEventListener('click', onResetClick);
     ui.lookDesk?.removeEventListener('click', onLookDeskClick);
     ui.timeOfDay?.removeEventListener('click', onTimeOfDayClick);
