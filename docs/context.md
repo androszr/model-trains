@@ -170,7 +170,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   between the two neighbouring keyframes; `applyDaylight` moves the sun (the
   moon at night), recolours the sky light and background and sets
   `emissiveIntensity` on every mesh tagged with `markGlow` (`{ day, dusk,
-  night? }`, night defaulting to dusk) — the station lamp heads and the house
+  night? }`, night defaulting to dusk), and `intensity` on any `SpotLight` or `PointLight` so tagged (the two lamp lights per station, `station.ts` `LAMP_LIGHT`, cast no shadow) — the station lamp heads and the house
   and station windows are tagged, and `collectGlow` lists them once at
   start-up so the per-frame loop never walks the scene. The time-of-day
   button (the `.label` child = the setting shown, `data-time-of-day` picks its icon) and Run the day (`aria-pressed`) sit
@@ -344,7 +344,7 @@ four gates on every push and pull request.
 
 **Decisions** (2026-11-15, plan `2026-11-15-time-of-day-dusk`):
 
-- Lamps and windows glow by emissive materials only, no point lights. The fade
+- Lamps and windows glow by emissive materials; each station lamp also carries one non-shadow `PointLight` (`LAMP_LIGHT`, two per station), present from build and driven by intensity only, so the shader never recompiles on toggle and no extra render pass exists. The fade
   lasts 1.5 s (`DUSK_SECONDS`), eased with `ease`. The sun moves on a sphere of
   constant radius so its shadow camera stays valid. Nothing is persisted.
 

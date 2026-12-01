@@ -7,6 +7,7 @@ import {
   Matrix4,
   Mesh,
   MeshStandardMaterial,
+  PointLight,
   Quaternion,
   Shape,
   Vector3,
@@ -44,6 +45,8 @@ export const BENCH = { length: 0.3, height: 0.08, depth: 0.1, across: 0.4, spaci
 /** The stop board beside each of a station's two marks; `across` is how far past the platform's near edge it stands. */
 export const STOP_BOARD = { width: 0.12, height: 0.08, thickness: 0.012, raise: 0.22, postRadius: 0.008, across: 0.12 };
 const WINDOW = { width: 0.12, height: 0.1, depth: 0.01 };
+/** The small light under each lamp head: lit only at dusk and after, short reach, no shadow (a shadow-casting point light is six extra render passes). */
+export const LAMP_LIGHT = { intensity: 0.6, distance: 1.5, decay: 2 } as const;
 export const LAMP = { radius: 0.012, height: 0.4, head: 0.06, headHeight: 0.04, fromEnd: 0.6, across: 0.4 };
 
 /** The three bench centres in the station's local frame; the benches and the people on them share this. */
@@ -78,7 +81,7 @@ function part(name: string, geometry: BoxGeometry | CylinderGeometry | ExtrudeGe
   return mesh;
 }
 
-function group(name: string, ...children: (Mesh | Group)[]): Group {
+function group(name: string, ...children: (Mesh | Group | PointLight)[]): Group {
   const holder = new Group();
   holder.name = name;
   holder.add(...children);
@@ -204,7 +207,12 @@ function buildLamp(name: string, x: number, z: number, materials: Materials): Gr
   const head = part('head', new BoxGeometry(LAMP.head, LAMP.headHeight, LAMP.head), materials.lampHead);
   markGlow(head, { day: 0, dusk: 1 });
   head.position.set(x, PLATFORM_TOP + LAMP.height + LAMP.headHeight / 2, z);
-  return group(name, stem, head);
+  const light = new PointLight(PALETTE.lampGlow, 0, LAMP_LIGHT.distance, LAMP_LIGHT.decay);
+  light.name = 'light';
+  light.castShadow = false;
+  light.position.set(x, PLATFORM_TOP + LAMP.height, z);
+  markGlow(light, { day: 0, dusk: LAMP_LIGHT.intensity });
+  return group(name, stem, head, light);
 }
 
 /** One group, `'stations'`, with a child per station that stands beside one straight run, named by id. */
