@@ -21,7 +21,8 @@ export interface TimetableElements {
 }
 
 export interface TimetablePanel {
-  render(state: TimetableState, config?: TimetableConfig, stationName?: string): void;
+  /** `paused`: a freight train is chosen, so departures are not being kept; the next stop is the delivery's. */
+  render(state: TimetableState, config?: TimetableConfig, stationName?: string, paused?: boolean): void;
   dispose(): void;
 }
 
@@ -35,7 +36,7 @@ export function attachTimetablePanel(elements: TimetableElements): TimetablePane
     target.textContent = text;
   };
   return {
-    render(state, config = DEFAULT_TIMETABLE_CONFIG, stationName) {
+    render(state, config = DEFAULT_TIMETABLE_CONFIG, stationName, paused = false) {
       const name = stationName ?? '';
       write('station', elements.station ?? null, nextStopText(stationName));
       write('stationName', elements.stationName ?? null, name);
@@ -45,13 +46,15 @@ export function attachTimetablePanel(elements: TimetableElements): TimetablePane
         elements.stationRow.title = nextStopText(stationName);
       }
       const how = punctuality(state, config);
-      write('next', elements.next, describeCountdown(state, config));
+      write('next', elements.next, paused ? 'Departures paused: freight run' : describeCountdown(state, config));
       write('waiting', elements.waiting, String(state.waiting));
       write('carried', elements.carried, String(state.carried));
-      write('punctuality', elements.punctuality, how.state === 'due' ? 'Due' : how.state === 'on-time' ? 'On time' : `Late by ${clockText(how.lateBy)}`);
-      if (elements.panel && shown.get('state') !== how.state) {
-        shown.set('state', how.state);
-        elements.panel.dataset.state = how.state;
+      const word = how.state === 'due' ? 'Due' : how.state === 'on-time' ? 'On time' : `Late by ${clockText(how.lateBy)}`;
+      write('punctuality', elements.punctuality, paused ? 'Passenger timetable paused' : word);
+      const stateWord = paused ? 'paused' : how.state;
+      if (elements.panel && shown.get('state') !== stateWord) {
+        shown.set('state', stateWord);
+        elements.panel.dataset.state = stateWord;
       }
     },
     // No listeners today; kept so every adapter disposes the same way.

@@ -68,27 +68,32 @@ describe('fitDistance', () => {
 });
 
 describe('panLimit', () => {
-  it('is the radius of the circle that fits inside the board', () => {
-    expect(panLimit(8, 6)).toBe(3);
-    expect(panLimit(6, 8)).toBe(3);
-    expect(panLimit(24, 14)).toBe(7);
+  it('is half the board diagonal, the circle through its corners', () => {
+    expect(panLimit(8, 6)).toBe(5);
+    expect(panLimit(6, 8)).toBe(5);
+    expect(panLimit(24, 14)).toBeCloseTo(Math.hypot(24, 14) / 2, 12);
   });
 
-  it('keeps every reachable target point over the board', () => {
+  it('lets the target reach every edge and corner of the board', () => {
     for (const [width, depth] of [
       [8, 6],
       [6, 8],
       [3, 3],
       [10, 1],
+      [24, 14],
     ] as const) {
       const limit = panLimit(width, depth);
-      // The farthest the target can go is `limit` from the centre, in any direction.
-      for (let step = 0; step < 72; step += 1) {
-        const angle = (step / 72) * 2 * Math.PI;
-        const x = limit * Math.cos(angle);
-        const z = limit * Math.sin(angle);
-        expect(Math.abs(x)).toBeLessThanOrEqual(width / 2 + 1e-12);
-        expect(Math.abs(z)).toBeLessThanOrEqual(depth / 2 + 1e-12);
+      // The station sits by the board's short end: the target must reach the
+      // middle of each side and each corner, not stop at the short side's half.
+      for (const [x, z] of [
+        [-width / 2, 0],
+        [width / 2, 0],
+        [0, -depth / 2],
+        [0, depth / 2],
+        [-width / 2, -depth / 2],
+        [width / 2, depth / 2],
+      ] as const) {
+        expect(Math.hypot(x, z)).toBeLessThanOrEqual(limit + 1e-12);
       }
     }
   });

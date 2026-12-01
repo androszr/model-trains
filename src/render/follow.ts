@@ -53,12 +53,11 @@ export function releaseRadius(current: number, limit: number, targetDistance: nu
 }
 
 /**
- * `target` held inside the board's rectangle, centred on the origin. After
- * following lets go, the controls' radius limit can briefly be wider than the
- * board's short side (see `releaseRadius`); without this, a pan sliding the
- * target round that wider circle would carry the centre of the screen off the
- * table. A no-op while the radius limit is the plain pan limit, whose circle
- * lies inside the board.
+ * `target` held inside the board's rectangle, centred on the origin. The
+ * controls' radius limit is a circle through the board's corners (`panLimit`),
+ * and after following lets go it can briefly be wider still (see
+ * `releaseRadius`); without this, a pan sliding the target round that circle
+ * would carry the centre of the screen off the table's long sides.
  */
 export function clampToBoard(target: Point3, halfWidth: number, halfDepth: number): Point3 {
   return {

@@ -112,13 +112,20 @@ export function latePay(fullPay: number, secondsLate: number): number {
 }
 
 /** Advances by `dt` seconds, a long frame counting as `MAX_STEP_SECONDS`. */
+/** The station the job needs the train at next: where the crates load, then where they go. */
+export function deliveryTarget(state: DeliveryState): Stop {
+  const { run, job } = state;
+  const loaded = state.phase === 'carrying' || state.phase === 'unloading';
+  return (loaded ? job.toId === run.yard.id : job.fromId === run.yard.id) ? run.yard : run.depot;
+}
+
 export function stepDelivery(state: DeliveryState, frame: DeliveryFrame): DeliveryState {
   const { dt, loopDistance, speed, onLoop } = frame;
   if (!Number.isFinite(dt) || dt <= 0) return state;
   const step = Math.min(dt, MAX_STEP_SECONDS);
   const { run, job } = state;
   const loaded = state.phase === 'carrying' || state.phase === 'unloading';
-  const target = (loaded ? job.toId === run.yard.id : job.fromId === run.yard.id) ? run.yard : run.depot;
+  const target = deliveryTarget(state);
   const atTarget = onLoop && speed === 0 && spanContains(target, loopDistance, run.loopLength);
   const clock = loaded ? state.clock + step : state.clock;
   const dwell = atTarget ? state.dwell + step : 0;
