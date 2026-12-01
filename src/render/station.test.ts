@@ -11,7 +11,7 @@ import type { Layout } from '../track/types';
 import { validateLayout } from '../track/validate';
 import { applyDaylight } from './daylight';
 import { layoutText } from './glyphs';
-import { buildStations, LETTER, PLATFORM_TOP, SIGN, STOP_BOARD } from './station';
+import { buildStations, CRANE, LETTER, PLATFORM_TOP, SIGN, STOP_BOARD } from './station';
 import { buildWorld } from './world';
 
 const { width, depth } = boardSize(sampleLayout);
@@ -327,5 +327,101 @@ describe('the lettered sign', () => {
       const fixture = makeLayout(oval(0, 1, 3), 6, 6, [], [station]);
       expect(find(buildStations(fixture), 'sign').children.map((c) => c.name)).toEqual(['board', 'leg-1', 'leg-2']);
     }
+  });
+});
+
+describe('the goods yard look', () => {
+  const yard = (id = 'station-4', yardId = 'station-4') => {
+    const w = buildWorld(sampleLayout, { yardIds: [yardId] });
+    w.updateMatrixWorld(true);
+    return find(find(w, 'stations'), id);
+  };
+  const box = (root: Object3D, name: string) => new Box3().setFromObject(find(root, name));
+  const childNames = (o: Object3D) => o.children.map((c) => c.name);
+
+  it('is a platform with a crane and three stacks, and no canopy or benches', () => {
+    const root = yard();
+    expect(childNames(root)).toEqual([
+      'platform', 'platform-edge', 'building', 'sign', 'crane', 'goods-1', 'goods-2', 'goods-3', 'lamp-1', 'lamp-2', 'stop-board-forward', 'stop-board-reverse',
+    ]);
+    expect(childNames(find(root, 'crane'))).toEqual(['mast', 'jib', 'cable', 'hook']);
+  });
+
+  it('touches only the yard station', () => {
+    const w = buildWorld(sampleLayout, { yardIds: ['station-4'] });
+    const north = find(find(w, 'stations'), 'station-1');
+    expect(north.getObjectByName('canopy')).toBeDefined();
+    for (const n of ['bench-1', 'bench-2', 'bench-3']) expect(north.getObjectByName(n)).toBeDefined();
+    expect(north.getObjectByName('crane')).toBeUndefined();
+  });
+
+  it('draws today\'s stations when no yard is named', () => {
+    const w = buildStations(sampleLayout);
+    expect(w.getObjectByName('crane')).toBeUndefined();
+    const four = find(w, 'station-4');
+    expect(four.getObjectByName('canopy')).toBeDefined();
+    expect(four.getObjectByName('bench-1')).toBeDefined();
+  });
+
+  it('keeps everything on the platform, inside its edges and above its top', () => {
+    const root = yard();
+    const platform = box(root, 'platform');
+    for (const name of ['platform-edge', 'sign', 'crane', 'goods-1', 'goods-2', 'goods-3', 'lamp-1', 'lamp-2']) {
+      const b = box(root, name);
+      expect(b.min.x, name).toBeGreaterThanOrEqual(platform.min.x - 1e-6);
+      expect(b.max.x, name).toBeLessThanOrEqual(platform.max.x + 1e-6);
+      expect(b.min.z, name).toBeGreaterThanOrEqual(platform.min.z - 1e-6);
+      expect(b.max.z, name).toBeLessThanOrEqual(platform.max.z + 1e-6);
+      expect(b.min.y, name).toBeGreaterThanOrEqual(PLATFORM_TOP - 1e-6);
+    }
+  });
+
+  it('keeps the pieces of yard furniture apart', () => {
+    const root = yard();
+    const crane = ['mast', 'jib', 'cable', 'hook'];
+    const others = ['goods-1', 'goods-2', 'goods-3', 'sign', 'lamp-1', 'lamp-2', 'building'];
+    const names = [...crane, ...others];
+    for (const [i, a] of names.entries()) {
+      for (const b of names.slice(i + 1)) {
+        if (crane.includes(a) && crane.includes(b)) continue;
+        expect(box(root, a).intersectsBox(box(root, b)), `${a} / ${b}`).toBe(false);
+      }
+    }
+  });
+
+  it('runs the jib along the platform with the hook over the first stack', () => {
+    const root = yard();
+    const mast = box(root, 'mast');
+    const jib = box(root, 'jib');
+    const hook = box(root, 'hook');
+    const stack = box(root, 'goods-1');
+    expect(find(root, 'jib').position.x).toBeGreaterThan(find(root, 'mast').position.x);
+    expect(mast.max.y).toBeGreaterThan(jib.max.y - 1e-6);
+    expect(jib.max.z - jib.min.z).toBeCloseTo(CRANE.jibThickness, 6);
+    expect(hook.min.y).toBeGreaterThan(stack.max.y);
+    // Over the stack's edge in x (the hook hangs at the jib's tip, just over the first stack).
+    expect(hook.min.x).toBeLessThan(stack.max.x);
+    expect(hook.max.x).toBeGreaterThan(stack.min.x);
+  });
+
+  it('casts and receives shadows on every mesh', () => {
+    const all = meshes(yard());
+    expect(all.length).toBeGreaterThan(10);
+    for (const mesh of all) {
+      expect(mesh.castShadow, mesh.name).toBe(true);
+      expect(mesh.receiveShadow, mesh.name).toBe(true);
+    }
+  });
+
+  it('builds the same twice', () => {
+    const a = meshes(yard()).map((m) => m.matrixWorld.elements.join(','));
+    const b = meshes(yard()).map((m) => m.matrixWorld.elements.join(','));
+    expect(a).toEqual(b);
+  });
+
+  it('picks the yard by id, not by name or place', () => {
+    const north = yard('station-1', 'station-1');
+    expect(north.getObjectByName('crane')).toBeDefined();
+    expect(north.getObjectByName('canopy')).toBeUndefined();
   });
 });

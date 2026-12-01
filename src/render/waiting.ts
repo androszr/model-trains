@@ -6,7 +6,7 @@ import { forecourtClear, stationRun, stationsOf } from '../track/stations';
 import type { Layout } from '../track/types';
 import { PALETTE } from './palette';
 import { buildPart, COATS, FIGURE, furnitureFor, partMatrix, TROUSERS } from './people';
-import { PLATFORM_DEPTH, PLATFORM_TOP } from './station';
+import { PLATFORM_DEPTH, PLATFORM_TOP, type StationOptions } from './station';
 
 export interface WaitingRig {
   /** A `'waiting'` group with a child per station, holding legs, torsos and heads. */
@@ -33,12 +33,13 @@ interface StationWaiting {
  * station of which the first `n` show. They stand among the platform's always-
  * present people (`buildPeople`) and never on top of them.
  */
-export function buildWaiting(layout: Layout, capacity: number): WaitingRig {
+export function buildWaiting(layout: Layout, capacity: number, options: StationOptions = {}): WaitingRig {
   const group = new Group();
   group.name = 'waiting';
   const entries: StationWaiting[] = [];
 
   for (const station of stationsOf(layout)) {
+    if (options.yardIds?.includes(station.id)) continue;
     const run = stationRun(layout, station);
     if (!run) continue;
     const footprint = platformFootprint(run, station.side, PLATFORM_EDGE_OFFSET, PLATFORM_EDGE_OFFSET + PLATFORM_DEPTH);

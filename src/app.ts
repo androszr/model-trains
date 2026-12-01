@@ -41,7 +41,7 @@ import { type SoundPlacement, soundPlacement } from './sound/spatial';
 import { cameraPoseSlot, type CameraPose, createSaveTimer, readSetting, trackPose, stepSaveTimer, writeSetting } from './drive/session';
 import { type KeyValueStore, safeStore } from './drive/storage';
 import { cameToRest, describeStop, leadingEdge, scoreStop } from './drive/stopScore';
-import { createDelivery, stepDelivery } from './drive/delivery';
+import { createDelivery, cratesAboard, stepDelivery } from './drive/delivery';
 import { loadedConfig, type TrainLoad, travelGradient } from './drive/load';
 import { DEFAULT_TIMETABLE_CONFIG, createTimetable, stepTimetable } from './drive/timetable';
 import { attachTimetablePanel, NO_TIMETABLE_ELEMENTS, type TimetableElements } from './drive/timetablePanel';
@@ -94,7 +94,7 @@ import { RAIL_TOP } from './render/track';
 import { findTurnout, setTurnoutIndicator } from './render/turnout';
 import { clampCameraPose, closeLimits, closestZoom, computeViewport, farPlane, fitDistance, liftOffset, MAX_POLAR_ANGLE, panLimit, pointerToNdc, polarLimit } from './render/viewport';
 import { buildCoaches } from './render/coaches';
-import { buildWagons, placeWagons, setConsistLength, WAGON_WHEEL_RADIUS } from './render/wagons';
+import { buildWagons, placeWagons, setConsistLength, showCrates, WAGON_WHEEL_RADIUS } from './render/wagons';
 import { spinWheels } from './render/wheels';
 import { buildWorld } from './render/world';
 import { barriersWanted, createCrossingState, crossingSpan, levelCrossings, stepCrossing, trainExtent } from './track/crossings';
@@ -219,7 +219,9 @@ export function startApp(
     ui.deliveryReadout.hidden = true;
     ui.deliveryReadout.textContent = '';
   }
-  const world = buildWorld(layout);
+  // The goods yard is told apart by id: no canopy or benches, a crane and stacked goods, and nobody idling there.
+  const yardIds: readonly string[] = ui.goods ? [ui.goods.yardId] : [];
+  const world = buildWorld(layout, { yardIds });
   // The tunnel's bore is constant for a layout, so the smoke's confiner is built once.
   const bore = tunnelBore(layout);
   const confine = bore ? tunnelConfiner(bore) : undefined;
@@ -265,10 +267,10 @@ export function startApp(
   let carSound = createCarSounds();
   let traffic: Traffic = roadPath ? createTraffic(roadPath.length) : { forward: [], reverse: [] };
   // The people at the stations share the world's board space; they are posed each frame from the page's age.
-  const people = buildPeople(layout);
+  const people = buildPeople(layout, { yardIds });
   world.add(people.group);
   // The people the timetable says are waiting: a pool per station of which the first `waiting` show.
-  const waitingFigures = buildWaiting(layout, DEFAULT_TIMETABLE_CONFIG.platformCapacity);
+  const waitingFigures = buildWaiting(layout, DEFAULT_TIMETABLE_CONFIG.platformCapacity, { yardIds });
   world.add(waitingFigures.group);
   // The room is a sibling of the world, in world space: the board keeps its place on the table.
   const room = buildRoom(size);
@@ -839,6 +841,7 @@ export function startApp(
     s ? { id: s.station.id, name: s.station.name, start: s.span.start, end: s.span.end, length: s.span.length } : undefined;
   let delivery = ui.goods && path ? createDelivery(toStop(stopById.get(ui.goods.depotId)), toStop(stopById.get(ui.goods.yardId)), path.length) : null;
   let lastDeliveryText = '';
+  let shownCrates = 0;
   let timetable = createTimetable(DEFAULT_TIMETABLE_CONFIG);
   const timetableUi = attachTimetablePanel(ui.timetable ?? NO_TIMETABLE_ELEMENTS);
   let shownWaiting = -1;
@@ -890,6 +893,12 @@ export function startApp(
       const reachNow = trainSpanNow();
       const wholeOnLoop = trainOnLoop(route, path, reachNow.rear, reachNow.front);
       if (delivery && trainKind === 'freight') delivery = stepDelivery(delivery, { dt, loopDistance, speed: throttle.speed, onLoop: wholeOnLoop });
+      // The first wagon shows the job's crates while they are aboard; dressed only when the number changes.
+      const aboard = cratesAboard(delivery);
+      if (aboard !== shownCrates) {
+        showCrates(wagons, aboard);
+        shownCrates = aboard;
+      }
       if (wholeOnLoop && cameToRest(wasMoving, throttle.speed)) {
         // Judged on the main loop, where the platforms are, against the way the train was going,
         // even if a reverse flips it this frame.

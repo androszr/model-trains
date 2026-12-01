@@ -4,6 +4,7 @@ import { buildLoopPath } from '../track/path';
 import { stationSpan, stationsOf } from '../track/stations';
 import {
   createDelivery,
+  cratesAboard,
   DWELL_SECONDS,
   describeDelivery,
   type DeliveryFrame,
@@ -202,5 +203,26 @@ describe('more rules', () => {
   it('pays the first three jobs 60, 80 and 40 in full when on time', () => {
     expect([60, 80, 40].map((p) => latePay(p, 0))).toEqual([60, 80, 40]);
     expect([60, 80, 40].map((p) => latePay(p, 100000))).toEqual([15, 20, 10]);
+  });
+});
+
+describe('cratesAboard', () => {
+  const base = sample();
+  const phased = (phase: DeliveryState['phase']): DeliveryState => ({ ...base, phase });
+
+  it('counts the job\'s crates only between the end of loading and the end of unloading', () => {
+    expect(cratesAboard(null)).toBe(0);
+    expect(cratesAboard(phased('awaiting-pickup'))).toBe(0);
+    expect(cratesAboard(phased('loading'))).toBe(0);
+    expect(cratesAboard(phased('carrying'))).toBe(base.job.crates);
+    expect(cratesAboard(phased('unloading'))).toBe(base.job.crates);
+  });
+
+  it('is zero again for the next job after a delivery', () => {
+    let s = run(sample(), 2.1, { loopDistance: sample().run.depot.start + 4 });
+    expect(cratesAboard(s)).toBe(3);
+    s = run(s, 2.1, { loopDistance: s.run.yard.start + 2 });
+    expect(s.phase).toBe('awaiting-pickup');
+    expect(cratesAboard(s)).toBe(0);
   });
 });

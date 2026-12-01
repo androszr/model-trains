@@ -45,6 +45,9 @@ interface Parts extends UnderframeParts {
   roof: BoxGeometry;
   vanRail: BoxGeometry;
   stovepipe: CylinderGeometry;
+  crate: BoxGeometry;
+  crateBed: BoxGeometry;
+  crateMat: MeshStandardMaterial;
 }
 
 /** A named mesh at a position, casting and receiving shadows. */
@@ -145,6 +148,23 @@ function brakeVanBody(parts: Parts): Group {
   return body;
 }
 
+/** The most crates one job carries; matches the largest of the delivery's crate cycle. */
+export const MAX_CRATES = 4;
+/** A crate's edge, the gap between crates in the row, and how far the packed bed stops short of the wall tops. */
+export const CRATE = { size: 0.08, gap: 0.015, bedDrop: 0.02 };
+
+/** An open wagon with a packed bed and `crates` crates standing proud of the walls. */
+function cratesBody(parts: Parts, crates: number): Group {
+  const body = openBody(parts);
+  body.add(mesh('crate-bed', parts.crateBed, parts.body, 0, FLOOR_TOP + (WALL_TOP - CRATE.bedDrop - FLOOR_TOP) / 2, 0));
+  for (let i = 0; i < crates; i += 1) {
+    body.add(
+      mesh(`crate-${i + 1}`, parts.crate, parts.crateMat, (i - (crates - 1) / 2) * (CRATE.size + CRATE.gap), WALL_TOP - CRATE.bedDrop + CRATE.size / 2, 0),
+    );
+  }
+  return body;
+}
+
 function bodyFor(kind: WagonKind, parts: Parts): Group {
   switch (kind) {
     case 'coal': return coalBody(parts);
@@ -158,6 +178,7 @@ function buildWagon(index: number, kind: WagonKind, parts: Parts): Group {
   const wagon = new Group();
   wagon.name = `wagon-${index}`;
   wagon.userData.kind = kind;
+  wagon.userData.dressed = kind;
 
   addUnderframe(wagon, parts);
   wagon.add(bodyFor(kind, parts));
@@ -206,6 +227,9 @@ export function buildWagons(count = WAGON_COUNT, kinds: readonly WagonKind[] = c
     roof: new BoxGeometry(INNER_LENGTH * 0.55 + 0.04, 0.02, INNER_WIDTH + 0.02),
     vanRail: new BoxGeometry(0.01, 0.05, INNER_WIDTH),
     stovepipe: new CylinderGeometry(0.012, 0.012, 0.06, 8),
+    crate: new BoxGeometry(CRATE.size, CRATE.size, CRATE.size),
+    crateBed: new BoxGeometry(INNER_LENGTH - 0.04, WALL_TOP - FLOOR_TOP - CRATE.bedDrop, INNER_WIDTH - 0.04),
+    crateMat: new MeshStandardMaterial({ color: PALETTE.crate, roughness: 0.9 }),
   };
   for (let i = 1; i <= count; i += 1) group.add(buildWagon(i, kinds[i - 1] ?? 'open', parts));
   group.userData.parts = parts;
@@ -218,17 +242,36 @@ export function buildWagons(count = WAGON_COUNT, kinds: readonly WagonKind[] = c
  * their kind. Bodies share the pool's geometry; only the body group swaps.
  */
 export function setConsistLength(group: Group, count: number): void {
+  consistKinds(count).forEach((kind, i) => {
+    const wagon = group.children[i];
+    if (wagon) wagon.userData.kind = kind;
+  });
+  dress(group);
+}
+
+const clampCrates = (n: unknown): number => (typeof n === 'number' && Number.isFinite(n) ? Math.min(MAX_CRATES, Math.max(0, Math.floor(n))) : 0);
+
+/** Gives each wagon the body it should wear: the first shows crates while any are aboard; a body is swapped only when what it wears changes. */
+function dress(group: Group): void {
   const parts = group.userData.parts as Parts | undefined;
   if (!parts) return;
-  const kinds = consistKinds(count);
-  kinds.forEach((kind, i) => {
-    const wagon = group.children[i];
-    if (!wagon || wagon.userData.kind === kind) return;
+  const crates = clampCrates(group.userData.crates);
+  group.children.forEach((wagon, i) => {
+    const kind = wagon.userData.kind as WagonKind;
+    const loaded = i === 0 && crates > 0;
+    const wanted = loaded ? `crates:${crates}` : kind;
+    if (wagon.userData.dressed === wanted) return;
     const old = wagon.getObjectByName('body');
     if (old) wagon.remove(old);
-    wagon.add(bodyFor(kind, parts));
-    wagon.userData.kind = kind;
+    wagon.add(loaded ? cratesBody(parts, crates) : bodyFor(kind, parts));
+    wagon.userData.dressed = wanted;
   });
+}
+
+/** Shows `crates` (0 to `MAX_CRATES`) crates in the first wagon, an open wagon while any are aboard; 0 puts its usual body back. Freight wagons only. */
+export function showCrates(group: Group, crates: number): void {
+  group.userData.crates = clampCrates(crates);
+  dress(group);
 }
 
 /**
