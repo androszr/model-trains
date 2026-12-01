@@ -1,7 +1,7 @@
 /** The DOM adapter, against hand-built stand-ins (the suite runs in plain Node). */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { attachSoundControls, type SoundControls } from './controls';
-import type { SoundAction } from './keys';
+import type { WhistleHoldEvent } from './hold';
 
 type Listener = (event: unknown) => void;
 
@@ -25,6 +25,7 @@ class FakeElement extends Emitter {
   readonly dataset: Record<string, string> = {};
   readonly attributes: Record<string, string> = {};
   textWrites = 0;
+  whistleChild: FakeElement | null = null;
   blurred = 0;
   parent: FakeElement | null = null;
   label: FakeElement | null = null;
@@ -44,6 +45,7 @@ class FakeElement extends Emitter {
     this.attributes[name] = value;
   }
   querySelector(selector: string): FakeElement | null {
+    if (selector === '[data-sound="whistle"]') return this.whistleChild;
     return selector === '.label' ? this.label : null;
   }
   contains(other: unknown): boolean {
@@ -60,12 +62,13 @@ class FakeElement extends Emitter {
 }
 
 const win = new Emitter();
-const doc = Object.assign(new Emitter(), { hidden: false });
+const doc = Object.assign(new Emitter(), { hidden: false, activeElement: null as unknown });
 
 beforeEach(() => {
   win.listeners.clear();
   doc.listeners.clear();
   doc.hidden = false;
+  doc.activeElement = null;
   vi.stubGlobal('Element', FakeElement);
   vi.stubGlobal('HTMLElement', FakeElement);
   vi.stubGlobal('window', win);
@@ -80,7 +83,8 @@ function setup(): {
   panel: FakeElement;
   whistle: FakeElement;
   mute: FakeElement;
-  actions: SoundAction[];
+  actions: string[];
+  holds: WhistleHoldEvent[];
   unlocks: number[];
   visibility: string[];
   controls: SoundControls;
@@ -90,12 +94,18 @@ function setup(): {
   const panel = new FakeElement();
   const whistle = new FakeElement('whistle');
   whistle.parent = panel;
+  panel.whistleChild = whistle;
   const mute = new FakeElement();
-  const actions: SoundAction[] = [];
+  const actions: string[] = [];
+  const holds: WhistleHoldEvent[] = [];
   const unlocks: number[] = [];
   const visibility: string[] = [];
   const controls = attachSoundControls(panel as unknown as HTMLElement, mute as unknown as HTMLElement, {
     onAction: (a) => actions.push(a),
+    onWhistle: (e) => {
+      holds.push(e);
+      actions.push(e.type === 'press' ? 'whistle' : e.type);
+    },
     onUnlock: () => {
       unlocks.push(1);
       state.running = !state.stayCold;
@@ -104,7 +114,7 @@ function setup(): {
     onHidden: () => visibility.push('hidden'),
     onVisible: () => visibility.push('visible'),
   });
-  return { panel, whistle, mute, actions, unlocks, visibility, controls, state };
+  return { panel, whistle, mute, actions, holds, unlocks, visibility, controls, state };
 }
 
 function key(k: string): unknown {
@@ -112,17 +122,101 @@ function key(k: string): unknown {
 }
 
 describe('attachSoundControls', () => {
-  it('fires whistle for a click on the [data-sound] button and blurs after a mouse click', () => {
-    const { panel, whistle, actions } = setup();
-    panel.fire('click', { target: whistle, detail: 1 });
-    expect(actions).toEqual(['whistle']);
-    expect(whistle.blurred).toBe(1);
+  it('presses the whistle on pointerdown', () => {
+    const { whistle, holds } = setup();
+    whistle.fire('pointerdown');
+    expect(holds).toEqual([{ type: 'press', source: 'pointer' }]);
   });
 
-  it('keeps focus after a keyboard-made click', () => {
+  it('unlocks before the press when the first gesture is a press on the button', () => {
+    const order: string[] = [];
+    const panel = new FakeElement();
+    const whistle = new FakeElement('whistle');
+    whistle.parent = panel;
+    panel.whistleChild = whistle;
+    attachSoundControls(panel as unknown as HTMLElement, null, {
+      onAction: () => undefined,
+      onWhistle: (e) => order.push(e.type),
+      onUnlock: () => order.push('unlock'),
+      isRunning: () => true,
+      onHidden: () => undefined,
+      onVisible: () => undefined,
+    });
+    whistle.fire('pointerdown');
+    expect(order).toEqual(['unlock', 'press']);
+  });
+
+  it('stops a mouse press from focusing the button and drops focus from a panel button', () => {
     const { panel, whistle } = setup();
+    const other = new FakeElement('mute');
+    other.parent = panel;
+    doc.activeElement = other;
+    const preventDefault = vi.fn();
+    whistle.fire('mousedown', { preventDefault });
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+    expect(other.blurred).toBe(1);
+  });
+
+  it('releases on pointerup, pointercancel and pointerleave', () => {
+    for (const type of ['pointerup', 'pointercancel', 'pointerleave']) {
+      const { whistle, holds, controls } = setup();
+      whistle.fire(type);
+      expect(holds).toEqual([{ type: 'release', source: 'pointer' }]);
+      controls.dispose();
+    }
+  });
+
+  it('stops the context menu on the whistle button', () => {
+    const { whistle } = setup();
+    const preventDefault = vi.fn();
+    whistle.fire('contextmenu', { preventDefault });
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores the click that follows a mouse press', () => {
+    const { panel, whistle, holds } = setup();
+    panel.fire('click', { target: whistle, detail: 1 });
+    expect(holds).toEqual([]);
+  });
+
+  it('presses then releases for a keyboard-made click', () => {
+    const { panel, whistle, holds, actions } = setup();
     panel.fire('click', { target: whistle, detail: 0 });
+    expect(holds).toEqual([
+      { type: 'press', source: 'key' },
+      { type: 'release', source: 'key' },
+    ]);
+    expect(actions).not.toContain('mute');
     expect(whistle.blurred).toBe(0);
+  });
+
+  it('presses on keydown H, ignores its repeat and releases on keyup', () => {
+    const { holds } = setup();
+    win.fire('keydown', key('h'));
+    win.fire('keydown', { ...(key('h') as object), repeat: true });
+    win.fire('keyup', { ...(key('H') as object), metaKey: true });
+    expect(holds).toEqual([
+      { type: 'press', source: 'key' },
+      { type: 'release', source: 'key' },
+    ]);
+  });
+
+  it('sends release-all on window blur', () => {
+    const { holds } = setup();
+    win.fire('blur');
+    expect(holds).toEqual([{ type: 'release-all' }]);
+  });
+
+  it('sends release-all before onHidden when the tab is hidden, and not when shown', () => {
+    const { holds, visibility } = setup();
+    doc.hidden = true;
+    doc.fire('visibilitychange');
+    expect(holds).toEqual([{ type: 'release-all' }]);
+    expect(visibility).toEqual(['hidden']);
+    doc.hidden = false;
+    doc.fire('visibilitychange');
+    expect(holds).toHaveLength(1);
+    expect(visibility).toEqual(['hidden', 'visible']);
   });
 
   it('fires mute for a click on the mute button and blurs it', () => {
@@ -132,7 +226,7 @@ describe('attachSoundControls', () => {
     expect(mute.blurred).toBe(1);
   });
 
-  it('maps H to whistle and M to mute', () => {
+  it('maps H to a whistle press and M to mute', () => {
     const { actions } = setup();
     win.fire('keydown', key('h'));
     win.fire('keydown', key('m'));
@@ -175,6 +269,7 @@ describe('attachSoundControls', () => {
     const panel = new FakeElement();
     attachSoundControls(panel as unknown as HTMLElement, null, {
       onAction: () => order.push('action'),
+      onWhistle: () => order.push('action'),
       onUnlock: () => order.push('unlock'),
       isRunning: () => true,
       onHidden: () => undefined,
@@ -219,8 +314,8 @@ describe('attachSoundControls', () => {
   });
 
   it('removes every listener on dispose', () => {
-    const { panel, mute, controls } = setup();
+    const { panel, whistle, mute, controls } = setup();
     controls.dispose();
-    expect(win.count() + doc.count() + panel.count() + mute.count()).toBe(0);
+    expect(win.count() + doc.count() + panel.count() + mute.count() + whistle.count()).toBe(0);
   });
 });

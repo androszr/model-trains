@@ -14,6 +14,7 @@ import {
   squealRecipe,
   WHISTLE_PARTIALS,
   WHISTLE_PEAK,
+  WHISTLE_RELEASE_SECONDS,
   whistleRecipe,
 } from './synth';
 
@@ -38,6 +39,11 @@ describe('synth recipes', () => {
   it('gives a soft clank a lower peak', () => {
     expect(clankRecipe(true).peak).toBe(SOFT_CLANK_PEAK);
     expect(clankRecipe(true).peak).toBeLessThan(clankRecipe(false).peak);
+  });
+
+  it('gives the whistle a fade on let-go and no length of its own', () => {
+    expect(whistleRecipe().release).toBe(WHISTLE_RELEASE_SECONDS);
+    expect('seconds' in whistleRecipe()).toBe(false);
   });
 
   it('whistles with its fixed partials', () => {
@@ -79,6 +85,5 @@ describe('synth recipes', () => {
     expect(2 * CAR_COUNT * HUM_PEAK).toBeLessThan(CHUFF_PEAK);
     expect(HORN_PEAK).toBeLessThan(WHISTLE_PEAK);
     expect(hornRecipe().partials).toBe(HORN_PARTIALS);
-    expect(hornRecipe().seconds).toBeLessThan(whistleRecipe().seconds);
   });
 });
