@@ -31,13 +31,16 @@ export function fitDistance(width: number, depth: number, fovDegrees: number, as
 }
 
 /**
- * How far the orbit target may be panned from the board's centre: the radius
- * of the largest circle that fits inside the board, so the point the camera
- * circles — the centre of the screen — always lies over the table and the
- * board can never be panned out of view, however close the camera is.
+ * How far the orbit target may be panned from the board's centre: half the
+ * board's diagonal, the circle through its corners, so a close-up view can
+ * reach every edge and corner of the table. The circle alone would let the
+ * target off the board's long sides; `clampToBoard` / `clampViewTarget`
+ * hold it to the board's rectangle every frame, so the centre of the screen
+ * still always lies over the table. A board with no width or depth gives 0.
  */
 export function panLimit(width: number, depth: number): number {
-  return Math.max(0, Math.min(width, depth) / 2);
+  if (!(width > 0) || !(depth > 0)) return 0;
+  return Math.hypot(width, depth) / 2;
 }
 
 /**

@@ -1,8 +1,10 @@
 import { PerspectiveCamera, Vector3 } from 'three';
+import { sampleLayout } from '../layouts/sample';
+import { stationsOf } from '../track/stations';
 import { describe, expect, it } from 'vitest';
 import { junction, makeLayout, oval, passingLoop } from '../track/testLayouts';
 import { boardSize, cellCenter } from '../track/geometry';
-import { pickCell, pickTurnout } from './pick';
+import { pickCell, pickStation, pickTurnout } from './pick';
 import { buildWorld } from './world';
 
 /** A camera straight above board cell (col, row) of `layout`, looking down. */
@@ -82,5 +84,31 @@ describe('pickCell', () => {
     const layout = makeLayout([], 3, 3);
     const camera = above(layout, 1, 1);
     expect(pickCell(camera, { x: 0.95, y: 0.95 }, layout, offsetOf(layout))).toBeNull();
+  });
+});
+
+describe('pickStation', () => {
+  it('finds every station of the sample layout under a ray at its centre', () => {
+    const world = buildWorld(sampleLayout);
+    const stations = world.getObjectByName('stations');
+    expect(stations).toBeDefined();
+    const named = stationsOf(sampleLayout).filter((station) => stations?.children.some((child) => child.name === station.id));
+    expect(named.length).toBeGreaterThan(0);
+    for (const station of named) {
+      const holder = stations?.children.find((child) => child.name === station.id);
+      if (!holder) throw new Error(station.id);
+      const centre = holder.getWorldPosition(new Vector3());
+      const camera = new PerspectiveCamera(40, 1, 0.1, 100);
+      camera.position.set(centre.x, 12, centre.z);
+      camera.up.set(0, 0, -1);
+      camera.lookAt(centre.x, 0, centre.z);
+      camera.updateMatrixWorld();
+      expect(pickStation(camera, { x: 0, y: 0 }, world)).toBe(station.id);
+    }
+  });
+
+  it('finds nothing in a world without stations', () => {
+    const plain = makeLayout(oval(0, 0, 3), 5, 2);
+    expect(pickStation(above(plain, 1, 1), { x: 0, y: 0 }, buildWorld(plain))).toBeNull();
   });
 });

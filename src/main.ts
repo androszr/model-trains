@@ -89,12 +89,12 @@ function main(): void {
           },
         },
         canHover: window.matchMedia('(hover: hover)').matches,
+        // Only the objective folds (and folded it still names the next stop); the cab and the view
+        // toolbar are always open, small enough not to need it. A fold remembered for them from an
+        // older page is ignored, never applied with no button left to undo it.
         panels: {
-          driving: panelElements('driving', '#driving'),
-          train: panelElements('train', '#train-panel'),
           timetable: panelElements('timetable', '#timetable'),
-          view: panelElements('view', '#view'),
-        } satisfies Record<PanelId, PanelElements>,
+        } satisfies Partial<Record<PanelId, PanelElements>>,
         timetable: {
           panel: timetablePanel,
           stationRow: document.querySelector<HTMLElement>('#timetable-stop'),
