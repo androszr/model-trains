@@ -1,4 +1,4 @@
-import { Color, DirectionalLight, HemisphereLight, type Mesh, MeshStandardMaterial, type Object3D, type Scene, SpotLight, Vector3 } from 'three';
+import { Color, DirectionalLight, HemisphereLight, type Mesh, MeshStandardMaterial, type Object3D, PointLight, type Scene, SpotLight, Vector3 } from 'three';
 import { ease } from './cameraInput';
 import { PALETTE } from './palette';
 
@@ -213,10 +213,10 @@ interface GlowMark {
   night?: number;
 }
 
-/** A thing the fade drives: a mesh's emissive intensity, or a spotlight's intensity. */
-export type GlowPart = Mesh | SpotLight;
+/** A thing the fade drives: a mesh's emissive intensity, or a spot or point light's intensity. */
+export type GlowPart = Mesh | SpotLight | PointLight;
 
-/** Marks a mesh or spotlight to glow: its intensity is `day` by day, `dusk` at dusk and `night` (default `dusk`) at night. */
+/** Marks a mesh, spotlight or point light to glow: its intensity is `day` by day, `dusk` at dusk and `night` (default `dusk`) at night. */
 export function markGlow(mesh: GlowPart, glow: GlowMark): void {
   mesh.userData.glow = glow.night === undefined ? { day: glow.day, dusk: glow.dusk } : { day: glow.day, dusk: glow.dusk, night: glow.night };
 }
@@ -234,7 +234,7 @@ export function collectGlow(world: Object3D): GlowPart[] {
   const found: GlowPart[] = [];
   world.traverse((object) => {
     if (!glowOf(object.userData.glow)) return;
-    if (object instanceof SpotLight || (object as Mesh).material instanceof MeshStandardMaterial) found.push(object as GlowPart);
+    if (object instanceof SpotLight || object instanceof PointLight || (object as Mesh).material instanceof MeshStandardMaterial) found.push(object as GlowPart);
   });
   return found;
 }
@@ -327,7 +327,7 @@ export function applyDaylight(
     if (!mark) continue;
     const [from, to] = light.segment === 0 ? [mark.day, mark.dusk] : [mark.dusk, mark.night];
     const level = from + (to - from) * light.t;
-    if (part instanceof SpotLight) {
+    if (part instanceof SpotLight || part instanceof PointLight) {
       part.intensity = level;
       continue;
     }

@@ -7,6 +7,7 @@ import {
   Matrix4,
   Mesh,
   MeshStandardMaterial,
+  PointLight,
   Quaternion,
   Shape,
   Vector3,
@@ -48,6 +49,8 @@ const WINDOW = { width: 0.12, height: 0.1, depth: 0.01 };
 export const CRANE = { mastRadius: 0.02, mastHeight: 0.5, jibLength: 0.45, jibThickness: 0.025, cableRadius: 0.004, hookDrop: 0.16, hookSize: 0.03, fromEnd: 0.9, across: 0.3 };
 /** The goods yard's stacks: `at` are their x positions, `across` how far past the near edge they stand. */
 export const GOODS = { crate: 0.09, sackLength: 0.1, sackHeight: 0.045, sackWidth: 0.06, across: 0.3, at: [-0.75, 0, 1.1] as const };
+/** The small light under each lamp head: lit only at dusk and after, short reach, no shadow (a shadow-casting point light is six extra render passes). */
+export const LAMP_LIGHT = { intensity: 0.6, distance: 1.5, decay: 2 } as const;
 export const LAMP = { radius: 0.012, height: 0.4, head: 0.06, headHeight: 0.04, fromEnd: 0.6, across: 0.4 };
 
 /** The three bench centres in the station's local frame; the benches and the people on them share this. */
@@ -89,7 +92,7 @@ function part(name: string, geometry: BoxGeometry | CylinderGeometry | ExtrudeGe
   return mesh;
 }
 
-function group(name: string, ...children: (Mesh | Group)[]): Group {
+function group(name: string, ...children: (Mesh | Group | PointLight)[]): Group {
   const holder = new Group();
   holder.name = name;
   holder.add(...children);
@@ -257,7 +260,12 @@ function buildLamp(name: string, x: number, z: number, materials: Materials): Gr
   const head = part('head', new BoxGeometry(LAMP.head, LAMP.headHeight, LAMP.head), materials.lampHead);
   markGlow(head, { day: 0, dusk: 1 });
   head.position.set(x, PLATFORM_TOP + LAMP.height + LAMP.headHeight / 2, z);
-  return group(name, stem, head);
+  const light = new PointLight(PALETTE.lampGlow, 0, LAMP_LIGHT.distance, LAMP_LIGHT.decay);
+  light.name = 'light';
+  light.castShadow = false;
+  light.position.set(x, PLATFORM_TOP + LAMP.height, z);
+  markGlow(light, { day: 0, dusk: LAMP_LIGHT.intensity });
+  return group(name, stem, head, light);
 }
 
 /** One group, `'stations'`, with a child per station that stands beside one straight run, named by id. */

@@ -35,6 +35,7 @@ import {
 } from './render/trackpad';
 import { createSoundCues, stepSoundCues } from './sound/cues';
 import { attachSoundControls } from './sound/controls';
+import { createWhistleHold, stepWhistleHold, type WhistleHoldEvent, whistleNeedsStart } from './sound/hold';
 import { createSoundPlayer } from './sound/player';
 import { type CarSoundCues, createCarSounds, stepCarSounds } from './sound/cars';
 import { type SoundPlacement, soundPlacement } from './sound/spatial';
@@ -720,12 +721,24 @@ export function startApp(
   const player = createSoundPlayer(() => new AudioContext());
   let muted = false;
   let cueState = createSoundCues();
+  // The whistle is held: `hold.ts` decides when it starts and ends from the
+  // presses, releases and the frame tick, on one clock read only here.
+  let hold = createWhistleHold();
+  const clock = (): number => performance.now() / 1000;
+  const applyHold = (event: WhistleHoldEvent): void => {
+    const step = stepWhistleHold(hold, event, clock());
+    hold = step.state;
+    if (step.command === 'start') player.startWhistle();
+    else if (step.command === 'stop') player.stopWhistle();
+    // A press before the sound unlocked left the hold sounding with no voice: start it once it can.
+    else if (event.type === 'tick' && whistleNeedsStart(hold, player.whistling, player.running)) player.startWhistle();
+  };
   const soundUi = attachSoundControls(ui.throttle, ui.mute ?? null, {
-    onAction: (action) => {
-      if (action === 'whistle') {
-        player.whistle();
-        return;
-      }
+    onWhistle: applyHold,
+    onAction: () => {
+      // Mute ends a held whistle now, not on the next frame, and it stays ended on unmute.
+      applyHold({ type: 'release-all' });
+      applyHold({ type: 'tick' });
       muted = !muted;
       player.setMuted(muted);
       soundUi.render(muted);
@@ -866,6 +879,8 @@ export function startApp(
   };
 
   renderer.setAnimationLoop((time) => {
+    // The whistle needs no track, so its clock runs every frame.
+    applyHold({ type: 'tick' });
     let carCues: CarSoundCues = [];
     // three.js hands the frame time in milliseconds; the timer turns it into
     // seconds since the previous frame.
@@ -1182,6 +1197,8 @@ export function startApp(
     timetableUi.dispose();
     panelsUi.dispose();
     soundUi.dispose();
+    applyHold({ type: 'release-all' });
+    applyHold({ type: 'tick' });
     player.dispose();
     trainUi.dispose();
     wagonsUi.dispose();

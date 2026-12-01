@@ -1,4 +1,4 @@
-import { Box3, InstancedMesh, Matrix4, Mesh, type MeshStandardMaterial, type Object3D, Scene, Vector3 } from 'three';
+import { Box3, InstancedMesh, Matrix4, Mesh, type MeshStandardMaterial, type Object3D, PointLight, Scene, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { STOP_MARK_INSET, stopMark } from '../drive/stopScore';
 import { LAYOUT_OFFSET as O, sampleLayout } from '../layouts/sample';
@@ -11,7 +11,9 @@ import type { Layout } from '../track/types';
 import { validateLayout } from '../track/validate';
 import { applyDaylight } from './daylight';
 import { layoutText } from './glyphs';
-import { buildStations, CRANE, LETTER, PLATFORM_TOP, SIGN, STOP_BOARD } from './station';
+import { createLights } from './lights';
+import { PALETTE } from './palette';
+import { buildStations, CRANE, LAMP_LIGHT, LETTER, PLATFORM_TOP, SIGN, STOP_BOARD } from './station';
 import { buildWorld } from './world';
 
 const { width, depth } = boardSize(sampleLayout);
@@ -88,6 +90,88 @@ describe('buildStations', () => {
     }
     applyDaylight(scene, stations, 0);
     expect(((find(stations, 'head') as Mesh).material as MeshStandardMaterial).emissiveIntensity).toBe(0);
+  });
+
+  it('gives every lamp one pool light, two per station (pool: count)', () => {
+    const stations = buildStations(sampleLayout);
+    const lights: PointLight[] = [];
+    stations.traverse((node) => {
+      if (node instanceof PointLight) lights.push(node);
+    });
+    expect(lights).toHaveLength(2 * stationsOf(sampleLayout).length);
+    for (const station of stations.children) {
+      for (const lamp of ['lamp-1', 'lamp-2']) {
+        expect(find(station, lamp).children.map((c) => c.name)).toEqual(['post', 'head', 'light']);
+      }
+    }
+  });
+
+  it('puts each pool light under its lamp head (pool: placement)', () => {
+    const root = station();
+    for (const lamp of ['lamp-1', 'lamp-2']) {
+      const head = find(find(root, lamp), 'head');
+      const light = find(find(root, lamp), 'light');
+      const headBox = new Box3().setFromObject(head);
+      const at = light.getWorldPosition(new Vector3());
+      const headAt = head.getWorldPosition(new Vector3());
+      expect(at.x).toBeCloseTo(headAt.x, 9);
+      expect(at.z).toBeCloseTo(headAt.z, 9);
+      expect(at.y).toBeCloseTo(headBox.min.y, 9);
+    }
+  });
+
+  it('is off by day, full at dusk and never adds or removes a light (pool: intensity)', () => {
+    const scene = new Scene();
+    const stations = buildStations(sampleLayout);
+    scene.add(stations);
+    const lights: PointLight[] = [];
+    stations.traverse((node) => {
+      if (node instanceof PointLight) lights.push(node);
+    });
+    const count = (): number => {
+      let n = 0;
+      scene.traverse((node) => {
+        if (node instanceof PointLight) n += 1;
+      });
+      return n;
+    };
+    const all = (value: number, digits = 12): void => {
+      for (const light of lights) expect(light.intensity).toBeCloseTo(value, digits);
+    };
+    expect(lights.length).toBeGreaterThan(0);
+    all(0);
+    applyDaylight(scene, stations, 1);
+    all(LAMP_LIGHT.intensity);
+    applyDaylight(scene, stations, 0);
+    all(0);
+    applyDaylight(scene, stations, 1);
+    applyDaylight(scene, stations, 0);
+    all(0);
+    expect(count()).toBe(lights.length);
+    applyDaylight(scene, stations, 0.5);
+    all(LAMP_LIGHT.intensity / 2);
+  });
+
+  it('casts no shadow from the pool lights and leaves the sun casting (pool: no shadow)', () => {
+    station().traverse((child) => {
+      if (!(child instanceof PointLight)) return;
+      expect(child.castShadow).toBe(false);
+      expect(child.shadow.map).toBeNull();
+    });
+    const sun = createLights(boardSize(sampleLayout)).find((light) => light.castShadow);
+    expect(sun?.castShadow).toBe(true);
+  });
+
+  it('keeps each pool light short and warm (pool: range)', () => {
+    const root = station();
+    for (const lamp of ['lamp-1', 'lamp-2']) {
+      const light = find(find(root, lamp), 'light') as PointLight;
+      expect(light.distance).toBe(LAMP_LIGHT.distance);
+      expect(light.distance).toBeGreaterThan(0);
+      expect(light.distance).toBeLessThanOrEqual(2);
+      expect(light.decay).toBe(LAMP_LIGHT.decay);
+      expect(light.color.getHex()).toBe(PALETTE.lampGlow);
+    }
   });
 
   it('puts both building windows beyond the walls on the street face', () => {
