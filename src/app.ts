@@ -40,7 +40,7 @@ import { soundPlacement } from './sound/spatial';
 import { cameraPoseSlot, type CameraPose, createSaveTimer, readSetting, trackPose, stepSaveTimer, writeSetting } from './drive/session';
 import { type KeyValueStore, safeStore } from './drive/storage';
 import { cameToRest, describeStop, leadingEdge, scoreStop } from './drive/stopScore';
-import { createDelivery, describeDelivery, stepDelivery } from './drive/delivery';
+import { createDelivery, stepDelivery } from './drive/delivery';
 import { loadedConfig, type TrainLoad, travelGradient } from './drive/load';
 import { DEFAULT_TIMETABLE_CONFIG, createTimetable, stepTimetable } from './drive/timetable';
 import { attachTimetablePanel, NO_TIMETABLE_ELEMENTS, type TimetableElements } from './drive/timetablePanel';
@@ -87,7 +87,8 @@ import { animatePerson, PERSON_NAME } from './render/person';
 import { buildRoom } from './render/room';
 import { CAMERA_MARGIN, clampInsideRoom, clampViewTarget, deskView, refitOffset, roomBox, roomReach } from './render/roomCamera';
 import { ROAD_TOP } from './render/road';
-import { pickTurnout } from './render/pick';
+import { pickStation, pickTurnout } from './render/pick';
+import { placeTag } from './render/stationTag';
 import { RAIL_TOP } from './render/track';
 import { findTurnout, setTurnoutIndicator } from './render/turnout';
 import { clampCameraPose, closeLimits, closestZoom, computeViewport, farPlane, fitDistance, liftOffset, MAX_POLAR_ANGLE, panLimit, pointerToNdc, polarLimit } from './render/viewport';
@@ -99,6 +100,7 @@ import { barriersWanted, createCrossingState, crossingSpan, levelCrossings, step
 import { boardSize } from './track/geometry';
 import { stationSpan, stationsOf, trainAtPlatform } from './track/stations';
 import { advanceTarget, arrivalHeading, firstTarget, routeOrder } from './drive/nextStop';
+import { currentObjective } from './drive/objective';
 import { hillClearance } from './track/hill';
 import { advanceAlong } from './track/motion';
 import { buildLoopPath } from './track/path';
@@ -284,10 +286,12 @@ export function startApp(
   // Tightened every frame near a hill (see the animation loop).
   controls.maxPolarAngle = MAX_POLAR_ANGLE;
   // Pans slide the target across the table plane (never up or down), and the
-  // target stays inside the circle that fits within the board, measured from
-  // `controls.cursor` — the origin, the board's centre. The centre of the
-  // screen is therefore always over the table: right-drag or a two-finger pan
-  // can neither lose the board nor drop the view under the table.
+  // target stays inside the circle through the board's corners, measured from
+  // `controls.cursor` — the origin, the board's centre — so a close-up can
+  // reach every edge and corner. The per-frame `clampViewTarget` then holds it
+  // to the board's rectangle: the centre of the screen is always over the
+  // table, and right-drag or a two-finger pan can neither lose the board nor
+  // drop the view under the table.
   controls.cursor.set(0, 0, 0);
   controls.maxTargetRadius = panLimit(size.width, size.depth);
 
@@ -623,6 +627,47 @@ export function startApp(
   const onTouchUp = (event: PointerEvent): void => {
     touchFingers.delete(event.pointerId);
   };
+  // Hovering a station with a mouse or pen names it in a tag beside the pointer: the sign's raised
+  // letters are hard to read from afar. Touch has no hover, so a finger never raises the tag; a drag
+  // (any button held) or the pointer leaving the canvas hides it. The pick runs at most once a frame.
+  const stationNames = new Map(stationsOf(layout).map((s) => [s.id, s.name]));
+  const stationTag = document.createElement('p');
+  stationTag.id = 'station-tag';
+  stationTag.hidden = true;
+  stationTag.setAttribute('aria-hidden', 'true');
+  document.body.append(stationTag);
+  let hoverAt: { x: number; y: number } | null = null;
+  let hoverFrame = 0;
+  const hideStationTag = (): void => {
+    hoverAt = null;
+    stationTag.hidden = true;
+  };
+  const showStationTag = (): void => {
+    hoverFrame = 0;
+    if (!hoverAt) return;
+    const id = pickStation(camera, pointerToNdc(hoverAt.x, hoverAt.y, canvas.getBoundingClientRect()), world);
+    const name = id === null ? undefined : stationNames.get(id);
+    if (!name) {
+      stationTag.hidden = true;
+      return;
+    }
+    if (stationTag.textContent !== name) stationTag.textContent = name;
+    stationTag.hidden = false;
+    const at = placeTag(hoverAt.x, hoverAt.y, stationTag.offsetWidth, stationTag.offsetHeight, window.innerWidth, window.innerHeight);
+    stationTag.style.transform = `translate(${at.left}px, ${at.top}px)`;
+  };
+  const onHoverMove = (event: PointerEvent): void => {
+    if (event.pointerType === 'touch' || event.buttons !== 0) {
+      hideStationTag();
+      return;
+    }
+    hoverAt = { x: event.clientX, y: event.clientY };
+    if (hoverFrame === 0) hoverFrame = requestAnimationFrame(showStationTag);
+  };
+  canvas.addEventListener('pointermove', onHoverMove);
+  canvas.addEventListener('pointerleave', hideStationTag);
+  canvas.addEventListener('pointerdown', hideStationTag);
+  canvas.addEventListener('wheel', hideStationTag, { passive: true });
   canvas.addEventListener('pointerdown', onTouchDown);
   canvas.addEventListener('pointermove', onTouchMove);
   canvas.addEventListener('pointerup', onTouchUp);
@@ -795,7 +840,12 @@ export function startApp(
   const timetableUi = attachTimetablePanel(ui.timetable ?? NO_TIMETABLE_ELEMENTS);
   let shownWaiting = -1;
   let stopHeading: 'forward' | 'reverse' = 'forward';
-  timetableUi.render(timetable, undefined, targetId ? stopById.get(targetId)?.station.name : undefined);
+  // One objective at a time, by the chosen train: freight works the delivery job, passenger keeps the
+  // timetable. The Timetable's "Next stop" and the Driving panel's line both read it, so they always agree;
+  // the other game waits (its clock does not run) until that train is chosen.
+  const objectiveNow = () => currentObjective(trainKind, delivery, targetId ? stopById.get(targetId)?.station.name : undefined);
+  const firstObjective = objectiveNow();
+  timetableUi.render(timetable, undefined, firstObjective.stationName, firstObjective.timetablePaused);
   renderer.setAnimationLoop((time) => {
     // three.js hands the frame time in milliseconds; the timer turns it into
     // seconds since the previous frame.
@@ -822,7 +872,7 @@ export function startApp(
       // the platforms are; on a branch `loopDistance` is an estimate and would grade a platform it is not beside.
       const reachNow = trainSpanNow();
       const wholeOnLoop = trainOnLoop(route, path, reachNow.rear, reachNow.front);
-      if (delivery) delivery = stepDelivery(delivery, { dt, loopDistance, speed: throttle.speed, onLoop: wholeOnLoop });
+      if (delivery && trainKind === 'freight') delivery = stepDelivery(delivery, { dt, loopDistance, speed: throttle.speed, onLoop: wholeOnLoop });
       if (wholeOnLoop && cameToRest(wasMoving, throttle.speed)) {
         // Judged on the main loop, where the platforms are, against the way the train was going,
         // even if a reverse flips it this frame.
@@ -894,7 +944,7 @@ export function startApp(
       const target = targetId ? stopById.get(targetId) : undefined;
       const span = target?.span;
       const before = timetable;
-      timetable = stepTimetable(
+      if (trainKind === 'passenger') timetable = stepTimetable(
         timetable,
         dt,
         {
@@ -909,8 +959,8 @@ export function startApp(
       const shownTarget = targetId;
       stopHeading = arrivalHeading(stopHeading, before.stop, timetable.stop, headed);
       targetId = advanceTarget(stopOrder, targetId, before.stop, timetable.stop, stopHeading);
-      const nextTarget = targetId ? stopById.get(targetId) : undefined;
-      timetableUi.render(timetable, undefined, nextTarget?.station.name);
+      const objective = objectiveNow();
+      timetableUi.render(timetable, undefined, objective.stationName, objective.timetablePaused);
       if (timetable.waiting !== shownWaiting || targetId !== shownTarget) {
         shownWaiting = timetable.waiting;
         waitingFigures.setCount(targetId ? shownWaiting : 0, targetId);
@@ -925,7 +975,7 @@ export function startApp(
     people.place(timer.getElapsed());
     waitingFigures.place(timer.getElapsed());
     throttleUi.render(throttle);
-    const deliveryText = delivery ? describeDelivery(delivery) : '';
+    const deliveryText = objectiveNow().instruction;
     if (ui.deliveryReadout && deliveryText !== lastDeliveryText) {
       ui.deliveryReadout.textContent = deliveryText;
       ui.deliveryReadout.hidden = deliveryText === '';
@@ -1077,6 +1127,12 @@ export function startApp(
     canvas.removeEventListener('gesturechange', onGestureChange);
     canvas.removeEventListener('gestureend', onGestureEnd);
     canvas.removeEventListener('pointerdown', onTouchDown);
+    canvas.removeEventListener('pointermove', onHoverMove);
+    canvas.removeEventListener('pointerleave', hideStationTag);
+    canvas.removeEventListener('pointerdown', hideStationTag);
+    canvas.removeEventListener('wheel', hideStationTag);
+    if (hoverFrame !== 0) cancelAnimationFrame(hoverFrame);
+    stationTag.remove();
     canvas.removeEventListener('pointermove', onTouchMove);
     canvas.removeEventListener('pointerup', onTouchUp);
     canvas.removeEventListener('pointercancel', onTouchUp);
