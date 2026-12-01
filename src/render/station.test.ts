@@ -153,13 +153,11 @@ describe('buildStations', () => {
   });
 
   it('casts no shadow from the pool lights and leaves the sun casting (pool: no shadow)', () => {
-    for (const node of [station()]) {
-      node.traverse((child) => {
-        if (!(child instanceof PointLight)) return;
-        expect(child.castShadow).toBe(false);
-        expect(child.shadow.map).toBeNull();
-      });
-    }
+    station().traverse((child) => {
+      if (!(child instanceof PointLight)) return;
+      expect(child.castShadow).toBe(false);
+      expect(child.shadow.map).toBeNull();
+    });
     const sun = createLights(boardSize(sampleLayout)).find((light) => light.castShadow);
     expect(sun?.castShadow).toBe(true);
   });

@@ -216,7 +216,7 @@ interface GlowMark {
 /** A thing the fade drives: a mesh's emissive intensity, or a spot or point light's intensity. */
 export type GlowPart = Mesh | SpotLight | PointLight;
 
-/** Marks a mesh or spotlight to glow: its intensity is `day` by day, `dusk` at dusk and `night` (default `dusk`) at night. */
+/** Marks a mesh, spotlight or point light to glow: its intensity is `day` by day, `dusk` at dusk and `night` (default `dusk`) at night. */
 export function markGlow(mesh: GlowPart, glow: GlowMark): void {
   mesh.userData.glow = glow.night === undefined ? { day: glow.day, dusk: glow.dusk } : { day: glow.day, dusk: glow.dusk, night: glow.night };
 }

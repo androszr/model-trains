@@ -47,7 +47,6 @@ export const STOP_BOARD = { width: 0.12, height: 0.08, thickness: 0.012, raise: 
 const WINDOW = { width: 0.12, height: 0.1, depth: 0.01 };
 /** The small light under each lamp head: lit only at dusk and after, short reach, no shadow (a shadow-casting point light is six extra render passes). */
 export const LAMP_LIGHT = { intensity: 0.6, distance: 1.5, decay: 2 } as const;
-
 export const LAMP = { radius: 0.012, height: 0.4, head: 0.06, headHeight: 0.04, fromEnd: 0.6, across: 0.4 };
 
 /** The three bench centres in the station's local frame; the benches and the people on them share this. */
