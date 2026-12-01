@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { CarSound } from './cars';
 import type { SoundCues } from './cues';
 import {
   type AudioContextLike,
@@ -8,7 +9,7 @@ import {
   type OscillatorNodeLike,
 } from './player';
 import { SPATIAL_GLIDE_SECONDS } from './spatial';
-import { MASTER_GAIN, squealRecipe, WHISTLE_PARTIALS } from './synth';
+import { HORN_PARTIALS, HUM_GLIDE_SECONDS, humRecipe, MASTER_GAIN, squealRecipe, WHISTLE_PARTIALS } from './synth';
 
 class FakeParam implements AudioParamLike {
   value = 0;
@@ -49,6 +50,7 @@ class FakeContext implements AudioContextLike {
   oscillators: FakeNode[] = [];
   sources: FakeNode[] = [];
   panners: FakeNode[] = [];
+  filters: FakeNode[] = [];
   resumed = 0;
   suspended = 0;
   closed = 0;
@@ -77,7 +79,9 @@ class FakeContext implements AudioContextLike {
     return node;
   }
   createBiquadFilter(): FakeNode {
-    return new FakeNode();
+    const node = new FakeNode();
+    this.filters.push(node);
+    return node;
   }
   createBuffer(_channels: number, length: number): { getChannelData(): Float32Array } {
     const data = new Float32Array(length);
@@ -335,5 +339,131 @@ describe('createSoundPlayer place', () => {
     player.unlock();
     expect(gainAt(ctx, 2).gain.valueSets.at(-1)).toBe(0.3);
     expect((ctx.panners[0] as FakeNode).pan.valueSets.at(-1)).toBe(-0.8);
+  });
+});
+
+const car = (id: number, extra: Partial<CarSound> = {}): CarSound => ({
+  id,
+  hum: 0.5,
+  pitch: 0.25,
+  honk: false,
+  placement: { pan: 0, gain: 1 },
+  ...extra,
+});
+
+describe('createSoundPlayer playCars', () => {
+  it('creates no node and does not throw before unlock', () => {
+    const { ctx, player } = setup();
+    expect(() => player.playCars([car(0), car(1)])).not.toThrow();
+    expect(ctx.gains.length + ctx.oscillators.length + ctx.filters.length + ctx.panners.length).toBe(0);
+  });
+
+  it('builds one voice per car wired into the master, not the engine spatial gain, once', () => {
+    const { ctx, player } = setup();
+    player.unlock();
+    const base = { gains: ctx.gains.length, oscs: ctx.oscillators.length, panners: ctx.panners.length };
+    player.playCars([car(0), car(1)]);
+    expect(ctx.oscillators.length - base.oscs).toBe(2);
+    expect(ctx.filters).toHaveLength(2);
+    expect(ctx.gains.length - base.gains).toBe(4);
+    expect(ctx.panners.length - base.panners).toBe(2);
+    const master = gainAt(ctx, 0);
+    const engineSpatial = gainAt(ctx, 2);
+    for (let i = 0; i < 2; i += 1) {
+      const osc = ctx.oscillators[base.oscs + i] as FakeNode;
+      const filter = ctx.filters[i] as FakeNode;
+      const hum = gainAt(ctx, base.gains + 2 * i);
+      const spatial = gainAt(ctx, base.gains + 2 * i + 1);
+      const panner = ctx.panners[base.panners + i] as FakeNode;
+      expect(osc.connections).toEqual([filter]);
+      expect(filter.connections).toEqual([hum]);
+      expect(hum.connections).toEqual([spatial]);
+      expect(spatial.connections).toEqual([panner]);
+      expect(panner.connections).toEqual([master]);
+      expect(engineSpatial.connections).not.toContain(spatial);
+    }
+    player.playCars([car(0), car(1)]);
+    expect(ctx.oscillators.length - base.oscs).toBe(2);
+    expect(ctx.gains.length - base.gains).toBe(4);
+  });
+
+  it('glides the hum level and the placement of each car, and gives two cars two pans', () => {
+    const { ctx, player } = setup();
+    player.unlock();
+    const base = ctx.gains.length;
+    ctx.currentTime = 2;
+    player.playCars([
+      car(0, { placement: { pan: -0.7, gain: 0.8 } }),
+      car(1, { placement: { pan: 0.6, gain: 0.4 } }),
+    ]);
+    const hum = gainAt(ctx, base);
+    expect(hum.gain.calls.at(-1)).toEqual({
+      target: humRecipe(0.5, 0.25).gain,
+      time: 2,
+      constant: HUM_GLIDE_SECONDS,
+    });
+    expect(gainAt(ctx, base + 1).gain.calls.at(-1)).toEqual({ target: 0.8, time: 2, constant: SPATIAL_GLIDE_SECONDS });
+    const pans = ctx.panners.slice(1).map((p) => p.pan.calls.at(-1)?.target);
+    expect(pans).toEqual([-0.7, 0.6]);
+    expect(ctx.oscillators[1]?.frequency.calls.at(-1)?.target).toBe(humRecipe(0.5, 0.25).hz);
+  });
+
+  it('fades a car missing from a frame to silence', () => {
+    const { ctx, player } = setup();
+    player.unlock();
+    const base = ctx.gains.length;
+    player.playCars([car(0), car(1)]);
+    player.playCars([car(0)]);
+    expect(gainAt(ctx, base + 2).gain.targets.at(-1)).toBe(0);
+    expect(gainAt(ctx, base).gain.targets.at(-1)).toBe(humRecipe(0.5, 0.25).gain);
+  });
+
+  it('toots with the horn notes only while the sound is running', () => {
+    const { ctx, player } = setup();
+    player.unlock();
+    player.playCars([car(0)]);
+    const before = ctx.oscillators.length;
+    player.playCars([car(0, { honk: true })]);
+    const horns = ctx.oscillators.slice(before);
+    expect(horns).toHaveLength(HORN_PARTIALS.length);
+    expect(horns.every((o) => o.type === 'square')).toBe(true);
+    ctx.state = 'suspended';
+    player.playCars([car(0, { honk: true })]);
+    expect(ctx.oscillators.length).toBe(before + HORN_PARTIALS.length);
+  });
+
+  it('still hums without createStereoPanner, straight into the master', () => {
+    const { ctx, player } = setup();
+    Object.defineProperty(ctx, 'createStereoPanner', { value: undefined });
+    player.unlock();
+    const base = ctx.gains.length;
+    player.playCars([car(0)]);
+    expect(ctx.panners).toHaveLength(0);
+    expect(gainAt(ctx, base + 1).connections).toEqual([gainAt(ctx, 0)]);
+    expect(gainAt(ctx, base).gain.targets.at(-1)).toBe(humRecipe(0.5, 0.25).gain);
+  });
+
+  it('mute still drives the master to 0 and leaves every car gain alone', () => {
+    const { ctx, player } = setup();
+    player.unlock();
+    const base = ctx.gains.length;
+    player.playCars([car(0)]);
+    const hum = gainAt(ctx, base);
+    const spatial = gainAt(ctx, base + 1);
+    const humCalls = hum.gain.calls.length;
+    const spatialCalls = spatial.gain.calls.length;
+    player.setMuted(true);
+    expect(gainAt(ctx, 0).gain.targets.at(-1)).toBe(0);
+    expect(hum.gain.calls).toHaveLength(humCalls);
+    expect(spatial.gain.calls).toHaveLength(spatialCalls);
+  });
+
+  it('creates nothing after dispose', () => {
+    const { ctx, player } = setup();
+    player.unlock();
+    player.dispose();
+    const before = ctx.gains.length + ctx.oscillators.length + ctx.filters.length;
+    player.playCars([car(0)]);
+    expect(ctx.gains.length + ctx.oscillators.length + ctx.filters.length).toBe(before);
   });
 });

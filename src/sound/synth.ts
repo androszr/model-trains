@@ -9,6 +9,12 @@ export const WHISTLE_PEAK = 0.35;
 export const SQUEAL_PEAK = 0.15;
 export const CLANK_PEAK = 0.3;
 export const SOFT_CLANK_PEAK = 0.12;
+/** A car's engine hum at full level (assumption); all six cars at once stay under one chuff. */
+export const HUM_PEAK = 0.08;
+/** A car's horn (assumption); under the whistle. */
+export const HORN_PEAK = 0.2;
+/** How fast a car's hum glides to its new level (assumption). */
+export const HUM_GLIDE_SECONDS = 0.1;
 
 function clamp01(value: number): number {
   return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;
@@ -57,6 +63,33 @@ export interface WhistleRecipe {
 
 export function whistleRecipe(): WhistleRecipe {
   return { seconds: 0.7, attack: 0.04, release: 0.25, partials: WHISTLE_PARTIALS };
+}
+
+export interface HumRecipe {
+  readonly hz: number;
+  readonly filterHz: number;
+  readonly gain: number;
+}
+
+/** A car's engine hum: `level` is 0..1 from its speed, `pitch` 0..1 fixed per car. */
+export function humRecipe(level: number, pitch: number): HumRecipe {
+  const l = clamp01(level);
+  const p = clamp01(pitch);
+  return { hz: (58 + 18 * p) * (1 + 0.6 * l), filterHz: 240 + 400 * l, gain: HUM_PEAK * l };
+}
+
+/** A two-note car horn. */
+export const HORN_PARTIALS: readonly Partial[] = [
+  { hz: 400, gain: 0.6 },
+  { hz: 505, gain: 0.6 },
+];
+
+export interface HornRecipe extends WhistleRecipe {
+  readonly filterHz: number;
+}
+
+export function hornRecipe(): HornRecipe {
+  return { seconds: 0.22, attack: 0.015, release: 0.06, partials: HORN_PARTIALS, filterHz: 1800 };
 }
 
 const CLANK_HZ: readonly number[] = [1870, 2730, 4190];

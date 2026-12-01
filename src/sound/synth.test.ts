@@ -1,5 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { chuffRecipe, clankRecipe, noiseSamples, SOFT_CLANK_PEAK, squealRecipe, WHISTLE_PARTIALS, whistleRecipe } from './synth';
+import { CAR_COUNT } from '../track/cars';
+import {
+  CHUFF_PEAK,
+  chuffRecipe,
+  clankRecipe,
+  HORN_PARTIALS,
+  HORN_PEAK,
+  hornRecipe,
+  HUM_PEAK,
+  humRecipe,
+  noiseSamples,
+  SOFT_CLANK_PEAK,
+  squealRecipe,
+  WHISTLE_PARTIALS,
+  WHISTLE_PEAK,
+  whistleRecipe,
+} from './synth';
 
 describe('synth recipes', () => {
   it('shortens and strengthens the chuff with speed', () => {
@@ -38,5 +54,31 @@ describe('synth recipes', () => {
       expect(sample).toBeGreaterThanOrEqual(-1);
       expect(sample).toBeLessThan(1);
     }
+  });
+
+  it('hums silently at level 0 and at HUM_PEAK at level 1', () => {
+    expect(humRecipe(0, 0.5).gain).toBe(0);
+    expect(humRecipe(1, 0.5).gain).toBe(HUM_PEAK);
+  });
+
+  it('raises the hum pitch and filter with level', () => {
+    expect(humRecipe(1, 0.3).hz).toBeGreaterThan(humRecipe(0, 0.3).hz);
+    expect(humRecipe(1, 0.3).filterHz).toBeGreaterThan(humRecipe(0, 0.3).filterHz);
+  });
+
+  it('gives two cars two different notes', () => {
+    expect(humRecipe(0.5, 0).hz).toBeLessThan(humRecipe(0.5, 1).hz);
+  });
+
+  it('reads a NaN hum level and pitch as 0', () => {
+    expect(humRecipe(Number.NaN, Number.NaN)).toEqual(humRecipe(0, 0));
+  });
+
+  it('keeps the hum and the horn under the chuff and the whistle', () => {
+    expect(HUM_PEAK).toBeLessThan(CHUFF_PEAK);
+    expect(2 * CAR_COUNT * HUM_PEAK).toBeLessThan(CHUFF_PEAK);
+    expect(HORN_PEAK).toBeLessThan(WHISTLE_PEAK);
+    expect(hornRecipe().partials).toBe(HORN_PARTIALS);
+    expect(hornRecipe().seconds).toBeLessThan(whistleRecipe().seconds);
   });
 });
