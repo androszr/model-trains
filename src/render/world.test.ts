@@ -1,4 +1,4 @@
-import { Box3, DirectionalLight, InstancedMesh, Mesh, type Object3D, OrthographicCamera, Quaternion, Vector3 } from 'three';
+import { Box3, BoxGeometry, DataTexture, DirectionalLight, Group, InstancedMesh, Mesh, MeshStandardMaterial, type Object3D, OrthographicCamera, Quaternion, Sprite, SpriteMaterial, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { sampleLayout } from '../layouts/sample';
 import { traceLoops } from '../track/connectivity';
@@ -12,7 +12,7 @@ import { findLocomotive, LOCOMOTIVE_NAME } from './locomotive';
 import { buildRoad } from './road';
 import { RAIL_TOP } from './track';
 import { applyTool } from '../edit/edit';
-import { buildWorld, rebuildEditable } from './world';
+import { buildWorld, disposeTree, rebuildEditable } from './world';
 
 const size = boardSize(sampleLayout);
 
@@ -331,5 +331,35 @@ describe('rebuildEditable', () => {
     rebuildEditable(world, edited());
     expect(disposed).toBe(geometries.size);
     expect(geometries.size).toBeGreaterThan(0);
+  });
+});
+
+describe('disposeTree', () => {
+  it('frees sprites, textures and a light\'s shadow map, not meshes alone, each shared one once', () => {
+    const root = new Group();
+    const map = new DataTexture(new Uint8Array(4), 1, 1);
+    const shared = new MeshStandardMaterial({ map });
+    const geometry = new BoxGeometry();
+    root.add(new Mesh(geometry, shared), new Mesh(geometry, shared));
+    const puffMap = new DataTexture(new Uint8Array(4), 1, 1);
+    const sprite = new Sprite(new SpriteMaterial({ map: puffMap }));
+    root.add(sprite);
+    const sun = new DirectionalLight();
+    root.add(sun);
+    const counts = new Map<object, number>();
+    const watch = (target: { addEventListener(type: 'dispose', listener: () => void): void }): void => {
+      counts.set(target, 0);
+      target.addEventListener('dispose', () => counts.set(target, (counts.get(target) ?? 0) + 1));
+    };
+    for (const target of [map, shared, geometry, puffMap, sprite.material, sprite.geometry]) watch(target);
+    let shadowFreed = 0;
+    const realDispose = sun.shadow.dispose.bind(sun.shadow);
+    sun.shadow.dispose = () => {
+      shadowFreed += 1;
+      realDispose();
+    };
+    disposeTree(root);
+    for (const [, count] of counts) expect(count).toBe(1);
+    expect(shadowFreed).toBe(1);
   });
 });

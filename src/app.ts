@@ -1224,6 +1224,9 @@ export function startApp(
     wagonsUi.dispose();
     timer.dispose();
     controls.dispose();
+    // Done editing starts a fresh app on this same canvas and its one WebGL context, so
+    // everything this scene put on the graphics card is freed here, or each edit would keep it.
+    disposeTree(scene);
     renderer.dispose();
   };
 }

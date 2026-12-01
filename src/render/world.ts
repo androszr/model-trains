@@ -1,4 +1,4 @@
-import { type BufferGeometry, Group, type Material, type Mesh, type Object3D } from 'three';
+import { BufferGeometry, Group, type Light, type Material, type Mesh, type Object3D, Texture } from 'three';
 import { boardSize } from '../track/geometry';
 import { buildLoopPath } from '../track/path';
 import type { Layout } from '../track/types';
@@ -28,18 +28,29 @@ export function buildWorld(layout: Layout): Group {
   return world;
 }
 
-/** Frees every geometry and material under `root`, each shared one once. */
+/**
+ * Frees every geometry, material, texture and light shadow map under `root`, each
+ * shared one once. Anything drawn counts — meshes, sprites, lines — not meshes alone.
+ * A freed object that is drawn again is simply uploaded again, so a shared one is safe.
+ */
 export function disposeTree(root: Object3D): void {
   const geometries = new Set<BufferGeometry>();
   const materials = new Set<Material>();
+  const textures = new Set<Texture>();
   root.traverse((node) => {
-    const mesh = node as Mesh;
-    if (!mesh.isMesh) return;
-    geometries.add(mesh.geometry);
-    for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) materials.add(material);
+    const drawn = node as Partial<Mesh>;
+    if (drawn.geometry instanceof BufferGeometry) geometries.add(drawn.geometry);
+    const own = drawn.material;
+    for (const material of Array.isArray(own) ? own : own ? [own] : []) materials.add(material);
+    const light = node as Partial<Light>;
+    if (light.isLight) light.dispose?.();
   });
+  for (const material of materials) {
+    for (const value of Object.values(material)) if (value instanceof Texture) textures.add(value);
+  }
   for (const geometry of geometries) geometry.dispose();
   for (const material of materials) material.dispose();
+  for (const texture of textures) texture.dispose();
 }
 
 /**
