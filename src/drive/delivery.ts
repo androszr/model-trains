@@ -174,3 +174,8 @@ export function describeDelivery(state: DeliveryState): string {
     }
   }
 }
+
+/** How many crates are aboard: from the end of loading to the end of unloading, the same window the clock runs in. */
+export function cratesAboard(state: DeliveryState | null): number {
+  return state && (state.phase === 'carrying' || state.phase === 'unloading') ? state.job.crates : 0;
+}

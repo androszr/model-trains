@@ -16,7 +16,7 @@ import { forecourtClear, forecourtHasStreet, stationRun, stationsOf } from '../t
 import type { Layout } from '../track/types';
 import { PALETTE } from './palette';
 import { SIDEWALK_TOP } from './road';
-import { BENCH, benchPositions, CANOPY, CANOPY_NEAR, LAMP, PLATFORM_DEPTH, PLATFORM_TOP, SIGN } from './station';
+import { BENCH, benchPositions, CANOPY, CANOPY_NEAR, LAMP, PLATFORM_DEPTH, PLATFORM_TOP, SIGN, type StationOptions } from './station';
 
 /** The height of the bare forecourt ground the walkers stand on; on a pavement they stand at `SIDEWALK_TOP`. */
 export const FORECOURT_GROUND_Y = 0;
@@ -135,13 +135,14 @@ function setPose(entry: StationPeople, i: number, person: PersonPlacement, secon
  * in the station's local frame. Children stay in board space like the rest of
  * the world; add the group beside it.
  */
-export function buildPeople(layout: Layout): PeopleRig {
+export function buildPeople(layout: Layout, options: StationOptions = {}): PeopleRig {
   const group = new Group();
   group.name = 'people';
   const entries: StationPeople[] = [];
   const people: PeopleRig['people'] = [];
 
   for (const station of stationsOf(layout)) {
+    if (options.yardIds?.includes(station.id)) continue;
     const run = stationRun(layout, station);
     if (!run) continue;
     const footprint = platformFootprint(run, station.side, PLATFORM_EDGE_OFFSET, PLATFORM_EDGE_OFFSET + PLATFORM_DEPTH);

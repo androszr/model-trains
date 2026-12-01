@@ -3,7 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { BOGIE_SPAN, MAX_WAGON_COUNT, type PathSampler, WAGON_LENGTH, WAGON_WIDTH, wagonPoses } from '../track/wagons';
 import { PALETTE } from './palette';
 import { buildLocomotive } from './locomotive';
-import { addTailLamp, addUnderframe, buildWagons, placeWagons, setConsistLength } from './wagons';
+import { goodsRun, sampleLayout } from '../layouts/sample';
+import { createDelivery, cratesAboard, type DeliveryState, type Stop, stepDelivery } from '../drive/delivery';
+import { buildLoopPath } from '../track/path';
+import { stationSpan, stationsOf } from '../track/stations';
+import { buildCoaches } from './coaches';
+import { addTailLamp, addUnderframe, buildWagons, MAX_CRATES, placeWagons, setConsistLength, showCrates } from './wagons';
 
 const railTop = 0.075;
 
@@ -294,5 +299,147 @@ describe('setConsistLength', () => {
     const pool = buildWagons(8);
     setConsistLength(pool, 4);
     expect(pool.children.every((w) => w.getObjectByName('floor') && w.getObjectByName('body'))).toBe(true);
+  });
+});
+
+describe('showCrates', () => {
+  const crateNames = (w: Object3D | undefined) => {
+    const out: string[] = [];
+    w?.traverse((o) => {
+      if (/^crate-\d/.test(o.name)) out.push(o.name);
+    });
+    return out;
+  };
+  const first = (g: Group) => at(g.children, 0);
+  const box = (o: Object3D | undefined) => new Box3().setFromObject(o as Object3D);
+
+  it('dresses wagon-1 as an open wagon with a bed and the crates, keeping its consist kind', () => {
+    const g = buildWagons();
+    showCrates(g, 3);
+    const names = meshes(first(g)).map((m) => m.name);
+    expect(names).toEqual(expect.arrayContaining(['crate-bed', 'crate-1', 'crate-2', 'crate-3', 'wall-left']));
+    expect(names).not.toContain('load');
+    expect(names).not.toContain('load-heap');
+    expect(first(g).userData.kind).toBe('coal');
+  });
+
+  it('stands each crate above the wall tops and inside the wagon', () => {
+    const g = buildWagons();
+    showCrates(g, 4);
+    g.updateMatrixWorld(true);
+    const wagon = first(g);
+    const wall = box(wagon.getObjectByName('wall-left'));
+    const inner = box(wagon.getObjectByName('floor'));
+    for (const n of crateNames(wagon)) {
+      const b = box(wagon.getObjectByName(n));
+      expect(b.max.y, n).toBeGreaterThan(wall.max.y);
+      expect(b.min.x, n).toBeGreaterThanOrEqual(inner.min.x - 1e-6);
+      expect(b.max.x, n).toBeLessThanOrEqual(inner.max.x + 1e-6);
+      expect(b.min.z, n).toBeGreaterThanOrEqual(inner.min.z - 1e-6);
+      expect(b.max.z, n).toBeLessThanOrEqual(inner.max.z + 1e-6);
+    }
+  });
+
+  it('lays four crates in a row narrower than the inner length', () => {
+    const g = buildWagons();
+    showCrates(g, 4);
+    g.updateMatrixWorld(true);
+    const joint = new Box3();
+    for (const n of crateNames(first(g))) joint.union(box(first(g).getObjectByName(n)));
+    expect(crateNames(first(g))).toHaveLength(4);
+    expect(joint.max.x - joint.min.x).toBeLessThan(box(first(g).getObjectByName('floor')).max.x - box(first(g).getObjectByName('floor')).min.x);
+  });
+
+  it('puts the coal body back at zero and does not rebuild for the same count', () => {
+    const g = buildWagons();
+    showCrates(g, 2);
+    const body = first(g).getObjectByName('body');
+    showCrates(g, 2);
+    expect(first(g).getObjectByName('body')).toBe(body);
+    showCrates(g, 0);
+    const names = meshes(first(g)).map((m) => m.name);
+    expect(names).toEqual(expect.arrayContaining(['load', 'load-heap']));
+    expect(crateNames(first(g))).toHaveLength(0);
+  });
+
+  it('clamps to MAX_CRATES and treats negative and NaN as none', () => {
+    const g = buildWagons();
+    showCrates(g, 9);
+    expect(crateNames(first(g))).toHaveLength(MAX_CRATES);
+    showCrates(g, -1);
+    expect(crateNames(first(g))).toHaveLength(0);
+    showCrates(g, 3);
+    showCrates(g, Number.NaN);
+    expect(crateNames(first(g))).toHaveLength(0);
+  });
+
+  it('leaves the other wagons with their own bodies', () => {
+    const g = buildWagons(3);
+    showCrates(g, 3);
+    expect(kindsOf(g)).toEqual(['coal', 'tanker', 'brake']);
+    expect(meshes(at(g.children, 1)).map((m) => m.name)).toContain('tank');
+    expect(meshes(at(g.children, 2)).map((m) => m.name)).toContain('cabin');
+    expect(crateNames(at(g.children, 1))).toHaveLength(0);
+  });
+
+  it('dresses the only wagon of a one-wagon train', () => {
+    const g = buildWagons(1);
+    showCrates(g, 2);
+    expect(crateNames(first(g))).toHaveLength(2);
+  });
+
+  it('keeps the crates on wagon-1 when the length changes', () => {
+    const g = buildWagons(MAX_WAGON_COUNT);
+    showCrates(g, 3);
+    setConsistLength(g, 5);
+    expect(crateNames(first(g))).toHaveLength(3);
+    expect(at(g.children, 4).userData.kind).toBe('brake');
+    setConsistLength(g, 3);
+    expect(crateNames(first(g))).toHaveLength(3);
+  });
+
+  it('success criterion: the first wagon shows the job\'s crates while aboard and loses them once unloaded', () => {
+    const path = buildLoopPath(sampleLayout);
+    const span = (id: string): Stop => {
+      const st = stationsOf(sampleLayout).find((s) => s.id === id);
+      const sp = st && stationSpan(sampleLayout, st);
+      return { id, name: st?.name ?? '', start: sp?.start ?? 0, end: sp?.end ?? 0, length: sp?.length ?? 0 };
+    };
+    let state = createDelivery(span(goodsRun.depotId), span(goodsRun.yardId), path?.length ?? 0) as DeliveryState;
+    const g = buildWagons();
+    const count = () => crateNames(first(g)).length;
+    const frame = (seconds: number, loopDistance: number, speed: number, each: () => void = () => {}) => {
+      for (let t = 0; t < seconds * 10 - 1e-9; t += 1) {
+        state = stepDelivery(state, { dt: 0.1, loopDistance, speed, onLoop: true });
+        showCrates(g, cratesAboard(state));
+        each();
+      }
+    };
+    const north = state.run.depot;
+    const yard = state.run.yard;
+    expect(count()).toBe(0);
+    frame(1, north.start + 4, 0, () => expect(count()).toBe(0));
+    frame(1.2, north.start + 4, 0);
+    expect(state.phase).toBe('carrying');
+    expect(count()).toBe(3);
+    frame(10, north.start + 24, 2, () => expect(count()).toBe(3));
+    const delivered = state.delivered;
+    frame(2.2, yard.start + 2, 0, () => {
+      if (state.delivered === delivered) expect(count()).toBe(3);
+    });
+    expect(state.delivered).toBe(delivered + 1);
+    expect(count()).toBe(0);
+    expect(meshes(first(g)).map((m) => m.name)).toContain('load');
+    frame(2.2, yard.start + 2, 0);
+    // The second job runs yard to depot: load at the yard.
+    expect(state.phase).toBe('carrying');
+    expect(count()).toBe(4);
+  });
+
+  it('never puts a crate on a coach', () => {
+    const coaches = buildCoaches(3);
+    placeWagons(coaches, wagonPoses(lineSampler(10), 3), railTop);
+    coaches.updateMatrixWorld(true);
+    expect(crateNames(coaches)).toHaveLength(0);
   });
 });
