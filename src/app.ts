@@ -79,7 +79,7 @@ import {
 } from './render/follow';
 import { createLights } from './render/lights';
 import { setTrainLamps } from './render/lamps';
-import { chimneyTop, findLocomotive, LOCOMOTIVE_LENGTH, LOCOMOTIVE_WHEEL_RADIUS, placeLocomotive, placeMainRods, placeRods } from './render/locomotive';
+import { chimneyTop, findLocomotive, LOCOMOTIVE_LENGTH, LOCOMOTIVE_WHEEL_RADIUS, placeLocomotive, placeMainRods, placeRods, placeValveGear } from './render/locomotive';
 import { PALETTE } from './render/palette';
 import { buildSmoke, placeSmoke } from './render/smoke';
 import { buildPeople } from './render/people';
@@ -758,7 +758,7 @@ export function startApp(
   }, ui.throttle);
 
   // Each frame steps the throttle, moves the engine by its speed, turns every
-  // wheel by the distance it rolled (and moves the engine's side rods and main rods on its
+  // wheel by the distance it rolled (and moves the engine's side rods, main rods and valve gear on its
   // wheel angle) and steps the coupling slack, puffs smoke from the chimney
   // on the wheel's beats (`stepSmoke`, shaped by the tunnel when there is one, then `placeSmoke`), then places
   // the wagons on the stretched gaps. The browser suspends the animation loop
@@ -940,6 +940,7 @@ export function startApp(
       spinWheels(locomotive, locoWheelAngle);
       placeRods(locomotive, locoWheelAngle);
       placeMainRods(locomotive, locoWheelAngle);
+      placeValveGear(locomotive, locoWheelAngle);
       // Beats count from the wheel's angle before it wrapped, plus how far it turned.
       smokeState = stepSmoke(smokeState, {
         source: chimneyTop(pose),
