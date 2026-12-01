@@ -4,9 +4,22 @@
  * Before `unlock()` every method is a no-op and no context exists, because a
  * browser refuses sound until the person has touched the page.
  */
+import type { CarSound } from './cars';
 import type { SoundCues } from './cues';
 import { type SoundPlacement, SPATIAL_GLIDE_SECONDS } from './spatial';
-import { chuffRecipe, clankRecipe, MASTER_GAIN, noiseSamples, squealRecipe, WHISTLE_PEAK, whistleRecipe } from './synth';
+import {
+  chuffRecipe,
+  clankRecipe,
+  HORN_PEAK,
+  hornRecipe,
+  HUM_GLIDE_SECONDS,
+  humRecipe,
+  MASTER_GAIN,
+  noiseSamples,
+  squealRecipe,
+  WHISTLE_PEAK,
+  whistleRecipe,
+} from './synth';
 
 export interface AudioParamLike {
   value: number;
@@ -79,10 +92,20 @@ export interface SoundPlayer {
   play(cues: SoundCues): void;
   /** Where the engine sits relative to the camera: glides the stereo pan and the gain. */
   place(placement: SoundPlacement): void;
+  /** Every car's hum level, toot and placement for this frame; call it every frame the road exists. */
+  playCars(sounds: readonly CarSound[]): void;
   whistle(): void;
   suspend(): void;
   resume(): void;
   dispose(): void;
+}
+
+interface CarVoice {
+  osc: OscillatorNodeLike;
+  filter: BiquadFilterNodeLike;
+  hum: GainNodeLike;
+  spatial: GainNodeLike;
+  panner: StereoPannerLike | null;
 }
 
 const NOISE_SECONDS = 0.25;
@@ -104,6 +127,7 @@ export function createSoundPlayer(makeContext: () => AudioContextLike): SoundPla
   let squealGain: GainNodeLike | null = null;
   let muted = false;
   let unavailable = false;
+  const voices = new Map<number, CarVoice>();
 
   const clank = (soft: boolean): void => {
     if (!ctx || !spatialGain) return;
@@ -140,6 +164,67 @@ export function createSoundPlayer(makeContext: () => AudioContextLike): SoundPla
     gain.connect(spatialGain);
     source.start(now);
     source.stop(now + recipe.seconds);
+  };
+
+  // One voice per car, wired into the master on its own: the engine's shared
+  // spatial stage carries the engine's placement, never a car's.
+  const voiceFor = (id: number, pitch: number): CarVoice | null => {
+    const existing = voices.get(id);
+    if (existing) return existing;
+    if (!ctx || !master) return null;
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.value = humRecipe(0, pitch).hz;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = humRecipe(0, pitch).filterHz;
+    const hum = ctx.createGain();
+    hum.gain.value = 0;
+    const spatial = ctx.createGain();
+    spatial.gain.value = 1;
+    osc.connect(filter);
+    filter.connect(hum);
+    hum.connect(spatial);
+    let carPanner: StereoPannerLike | null = null;
+    if (ctx.createStereoPanner) {
+      carPanner = ctx.createStereoPanner();
+      carPanner.pan.value = 0;
+      spatial.connect(carPanner);
+      carPanner.connect(master);
+    } else {
+      spatial.connect(master);
+    }
+    osc.start();
+    const voice: CarVoice = { osc, filter, hum, spatial, panner: carPanner };
+    voices.set(id, voice);
+    return voice;
+  };
+
+  const horn = (voice: CarVoice): void => {
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const recipe = hornRecipe();
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(HORN_PEAK, now + recipe.attack);
+    gain.gain.setValueAtTime(HORN_PEAK, now + recipe.seconds - recipe.release);
+    gain.gain.linearRampToValueAtTime(0, now + recipe.seconds);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = recipe.filterHz;
+    filter.connect(gain);
+    gain.connect(voice.spatial);
+    for (const partial of recipe.partials) {
+      const osc = ctx.createOscillator();
+      osc.type = 'square';
+      osc.frequency.value = partial.hz;
+      const partialGain = ctx.createGain();
+      partialGain.gain.value = partial.gain / recipe.partials.length;
+      osc.connect(partialGain);
+      partialGain.connect(filter);
+      osc.start(now);
+      osc.stop(now + recipe.seconds);
+    }
   };
 
   return {
@@ -199,6 +284,7 @@ export function createSoundPlayer(makeContext: () => AudioContextLike): SoundPla
         noise = null;
         squealOsc = null;
         squealGain = null;
+        voices.clear();
       }
     },
     get unlocked() {
@@ -230,6 +316,27 @@ export function createSoundPlayer(makeContext: () => AudioContextLike): SoundPla
       for (let i = 0; i < cues.chuffs; i += 1) chuff(cues.chuffStrength);
       for (let i = 0; i < cues.clanks; i += 1) clank(false);
       for (let i = 0; i < cues.softClanks; i += 1) clank(true);
+    },
+    playCars(sounds) {
+      if (!ctx || !master) return;
+      const now = ctx.currentTime;
+      const present = new Set<number>();
+      for (const sound of sounds) {
+        const voice = voiceFor(sound.id, sound.pitch);
+        if (!voice) continue;
+        present.add(sound.id);
+        const recipe = humRecipe(sound.hum, sound.pitch);
+        voice.hum.gain.setTargetAtTime(recipe.gain, now, HUM_GLIDE_SECONDS);
+        voice.osc.frequency.setTargetAtTime(recipe.hz, now, HUM_GLIDE_SECONDS);
+        voice.filter.frequency.setTargetAtTime(recipe.filterHz, now, HUM_GLIDE_SECONDS);
+        voice.spatial.gain.setTargetAtTime(sound.placement.gain, now, SPATIAL_GLIDE_SECONDS);
+        voice.panner?.pan.setTargetAtTime(sound.placement.pan, now, SPATIAL_GLIDE_SECONDS);
+        // A one-shot queued on a stopped clock would burst on resume; the hum targets are harmless.
+        if (sound.honk && ctx.state === 'running') horn(voice);
+      }
+      for (const [id, voice] of voices) {
+        if (!present.has(id)) voice.hum.gain.setTargetAtTime(0, now, HUM_GLIDE_SECONDS);
+      }
     },
     whistle() {
       if (!ctx || !spatialGain || ctx.state !== 'running') return;
@@ -268,6 +375,7 @@ export function createSoundPlayer(makeContext: () => AudioContextLike): SoundPla
       noise = null;
       squealOsc = null;
       squealGain = null;
+      voices.clear();
     },
     place(next) {
       placement = next;

@@ -1,4 +1,4 @@
-import { Color, Group, PCFShadowMap, PerspectiveCamera, Scene, Timer, Vector3, WebGLRenderer } from 'three';
+import { Color, Group, PCFShadowMap, type Object3D, PerspectiveCamera, Scene, Timer, Vector3, WebGLRenderer } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { canChangeWagons, changeWagons } from './drive/consist';
 import { attachThrottleControls, attachTrainControls, attachWagonControls } from './drive/controls';
@@ -36,7 +36,8 @@ import {
 import { createSoundCues, stepSoundCues } from './sound/cues';
 import { attachSoundControls } from './sound/controls';
 import { createSoundPlayer } from './sound/player';
-import { soundPlacement } from './sound/spatial';
+import { type CarSoundCues, createCarSounds, stepCarSounds } from './sound/cars';
+import { type SoundPlacement, soundPlacement } from './sound/spatial';
 import { cameraPoseSlot, type CameraPose, createSaveTimer, readSetting, trackPose, stepSaveTimer, writeSetting } from './drive/session';
 import { type KeyValueStore, safeStore } from './drive/storage';
 import { cameToRest, describeStop, leadingEdge, scoreStop } from './drive/stopScore';
@@ -156,7 +157,8 @@ const FRAME_PADDING = 1.1;
  * The Whistle button (in the throttle panel) and the Mute button (in the view
  * row) are the same elements for tap and click; sound stays silent until the
  * first click, tap or key press anywhere on the page. The engine's sounds are
- * panned and quietened by where it sits relative to the camera.
+ * panned and quietened by where it sits relative to the camera, and each car
+ * hums, and now and then toots at a closed crossing, from where it sits.
  * Throws when the browser cannot create a WebGL context. Returns `dispose`.
  */
 export function startApp(
@@ -258,6 +260,7 @@ export function startApp(
     return stop ? [{ crossing: entry, stop }] : [];
   });
   const decks = crossingsOnRoad.map((c) => ({ centre: (c.stop.forward + c.stop.reverse) / 2, top: DECK_TOP }));
+  let carSound = createCarSounds();
   let traffic: Traffic = roadPath ? createTraffic(roadPath.length) : { forward: [], reverse: [] };
   // The people at the stations share the world's board space; they are posed each frame from the page's age.
   const people = buildPeople(layout);
@@ -796,7 +799,21 @@ export function startApp(
   let shownWaiting = -1;
   let stopHeading: 'forward' | 'reverse' = 'forward';
   timetableUi.render(timetable, undefined, targetId ? stopById.get(targetId)?.station.name : undefined);
+  const placementOf = (object: Object3D): SoundPlacement => {
+    object.getWorldPosition(enginePosition).applyMatrix4(camera.matrixWorldInverse);
+    return soundPlacement({
+      x: enginePosition.x,
+      y: enginePosition.y,
+      z: enginePosition.z,
+      tanHalfFov: Math.tan((FOV_DEGREES * Math.PI) / 360),
+      aspect: camera.aspect,
+      closest: controls.minDistance,
+      farthest: controls.maxDistance,
+    });
+  };
+
   renderer.setAnimationLoop((time) => {
+    let carCues: CarSoundCues = [];
     // three.js hands the frame time in milliseconds; the timer turns it into
     // seconds since the previous frame.
     const dt = timer.update(time).getDelta();
@@ -920,6 +937,11 @@ export function startApp(
     if (roadPath) {
       const stops = trafficStops(crossingsOnRoad, roadPath.length);
       traffic = stepTraffic(traffic, dt, stops, roadPath.length);
+      // Each stream has its own stop lines; car ids never overlap, so one state serves both.
+      const forwardSound = stepCarSounds(carSound, { dt, cars: traffic.forward, stops: stops.forward });
+      const reverseSound = stepCarSounds(forwardSound.state, { dt, cars: traffic.reverse, stops: stops.reverse });
+      carSound = reverseSound.state;
+      carCues = [...forwardSound.cues, ...reverseSound.cues];
       placeCars(carsGroup, trafficPoses(roadPath, traffic), ROAD_TOP, decks);
     }
     people.place(timer.getElapsed());
@@ -1041,20 +1063,19 @@ export function startApp(
     lastPose = tracked.anchor;
     latestPose = viewNow;
     if (stepped.save) writeSetting(store, cameraPoseSlot, viewNow);
-    if (locomotive) {
-      // The camera's final place for the frame is known; where the engine sits
-      // relative to it decides the stereo pan and loudness of every sound.
-      camera.updateMatrixWorld();
-      locomotive.getWorldPosition(enginePosition).applyMatrix4(camera.matrixWorldInverse);
-      player.place(
-        soundPlacement({
-          x: enginePosition.x,
-          y: enginePosition.y,
-          z: enginePosition.z,
-          tanHalfFov: Math.tan((FOV_DEGREES * Math.PI) / 360),
-          aspect: camera.aspect,
-          closest: controls.minDistance,
-          farthest: controls.maxDistance,
+    // The camera's final place for the frame is known; where a sound's source sits
+    // relative to it decides the stereo pan and loudness.
+    camera.updateMatrixWorld();
+    if (locomotive) player.place(placementOf(locomotive));
+    if (roadPath) {
+      player.playCars(
+        carCues.map((cue) => {
+          const child = carsGroup.children[cue.id];
+          return {
+            ...cue,
+            hum: child && child.visible ? cue.hum : 0,
+            placement: child ? placementOf(child) : { pan: 0, gain: 1 },
+          };
         }),
       );
     }

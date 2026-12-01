@@ -62,7 +62,7 @@ keyboard and on-screen buttons (plan `plans/2026-11-15-locomotive-throttle.md`).
 **Entry chain.** `index.html` (a `<canvas id="scene">`, a hidden
 `<p id="message">` and the four labelled control panels — `#throttle` holding
 `#driving` and `#train-panel`, `#view` and `#timetable` — with an inline SVG
-icon sprite; each panel is a `.panel-head` (title plus a fold button) over a `.panel-body`; its only stylesheet is `styles/controls.css`, outside `src/` so
+icon sprite; each panel is a `.panel-head` over a `.panel-body`. Three zones: the cab (`#throttle`, one slim bar along the bottom, always open), the view toolbar (`#view`, icon buttons named by tooltip, the how-to behind a `<details class="view-help">`) and the objective card (`#timetable`, titled Objective: the next stop in its head, the instruction `#delivery-readout` in its body, and the only fold button, so folded it still names the next stop). The objective follows the chosen train (`src/drive/objective.ts`): freight works the delivery job and pauses the timetable, passenger keeps the timetable and pauses the delivery. Its only stylesheet is `styles/controls.css`, outside `src/` so
 convention 4's grep stays empty; the older wording "a canvas and a hidden
 message" was stale) → `src/main.ts` → `validateLayout(sampleLayout)` from
 `src/track/validate.ts` → on issues, `formatIssues` text into `#message` and
@@ -214,7 +214,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `follow.ts` (follow-the-train target maths and the F key; imports `isTypingTarget` from `src/drive/keys.ts`, pure, as `cameraKeys.ts` does; with `station.ts`'s `stopMark` import these are the only render → drive imports).
 - `src/drive/` — pure driving logic (`tap.ts`: `classifyTap` tells a tap from a drag or a pinch, pointer type never read, and `tapListener.ts`
   is its DOM adapter on the canvas, which never calls `preventDefault`; `throttle.ts` state + `stepThrottle(dt)`,
-  `keys.ts` key → action (and `THROTTLE_SHORTCUTS`, the one table the key caps and `aria-keyshortcuts` in `index.html` come from; `src/drive/shortcuts.test.ts` keeps them in step), `controls.ts` the throttle's DOM adapter, whose `data-phase` / `data-direction` on `#throttle` drive the readout tint (the panel's `--throttle-tint` sets the readout border) and the pressed look of the active button in `styles/controls.css` (pinned by `throttleStyles.test.ts`), `gauge.ts` (`gaugeReading`: the notch pips and speed-bar fractions the panel paints), `timetablePanel.ts` the timetable's; `panels.ts` the pure fold/peek state of the four panels and `panelsSlot`, `panelControls.ts` its DOM adapter); imports nothing
+  `keys.ts` key → action (and `THROTTLE_SHORTCUTS`, the one table the key caps and `aria-keyshortcuts` in `index.html` come from; `src/drive/shortcuts.test.ts` keeps them in step), `controls.ts` the throttle's DOM adapter, whose `data-phase` / `data-direction` on `#throttle` drive the readout tint (the panel's `--throttle-tint` sets the readout border) and the pressed look of the active button in `styles/controls.css` (pinned by `throttleStyles.test.ts`), `gauge.ts` (`gaugeReading`: the notch pips and speed-bar fractions the panel paints), `timetablePanel.ts` the timetable's; `panels.ts` the pure fold/peek state of the panels and `panelsSlot` (the page wires only the objective's; a fold remembered for another panel is ignored), `panelControls.ts` its DOM adapter); imports nothing
   from `src/render/` or `three`; `src/app.ts` joins `throttle.speed` to the
   locomotive once per frame (plan `plans/2026-11-15-locomotive-throttle.md`).
   `timetable.ts` (plan `plans/2026-11-15-timetable-and-passengers.md`): the pure timetable — `stepTimetable(state, dt, input, config)` with a `MAX_STEP_SECONDS` cap, `punctuality`, `describeCountdown`; `timetablePanel.ts` paints it (`attachTimetablePanel`, on change only). `src/track/stations.ts` gains `spanContains`/`trainAtPlatform` (the whole train beside the platform, either direction); `src/render/waiting.ts` (`buildWaiting`) is a pool of platform figures of which the first `n` show (`setCount`).
@@ -233,7 +233,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   `route.advance(distance, advanceAlong(…) − distance, settings, …)` (the route, not the loop path, places the engine and the wagons; the
   step is what really moved; a loop distance is kept for the crossings and the station) → wheel
   angles and `stepSlack(slack, step, dt)` → `stepSoundCues` → `player.play` → step and place the crossings, place engine, `stepSmoke` → `placeSmoke`, place wagons, spin
-  their wheels (only the chosen consist, wagons or coaches, is placed and spun) → step and place both streams of cars (they read this frame's crossing state) → paint the readout and gauge → `controls.update()` → `player.place(soundPlacement(…))` after the camera lift → render. The orbit controls'
+  their wheels (only the chosen consist, wagons or coaches, is placed and spun) → step and place both streams of cars (they read this frame's crossing state), then `stepCarSounds` for each stream → paint the readout and gauge → `controls.update()` → `player.place(soundPlacement(…))` then `player.playCars(…)` after the camera lift → render. The orbit controls'
   own keyboard handling is never enabled; the camera keys are `cameraKeys.ts`,
   applied by `src/app.ts` by writing target and position, the throttle keys
   `src/drive/keys.ts`, and the two key sets are disjoint by test.
@@ -254,7 +254,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   from the slack, pure), `synth.ts` (recipes as plain numbers, seeded noise),
   `player.ts` (the one Web Audio adapter over `AudioContextLike`; silent and
   context-free until `unlock()`), `keys.ts` (H, M), `controls.ts` (the DOM
-  adapter: Whistle and Mute buttons; the mute word goes into the button's `.label` child and `data-muted` picks its icon; first-gesture unlock, hidden-tab pause), `spatial.ts` (`soundPlacement`: camera-space engine position → stereo pan and distance gain, pure; every sound runs through one spatial gain and stereo panner before the mute master).
+  adapter: Whistle and Mute buttons; the mute word goes into the button's `.label` child and `data-muted` picks its icon; first-gesture unlock, hidden-tab pause), `cars.ts` (`stepCarSounds`: per-car hum level from speed and the one-per-wait honk, deterministic from `hashUnit`; `player.playCars` gives each car its own hum voice and spatial stage before the mute master), `spatial.ts` (`soundPlacement`: camera-space engine position → stereo pan and distance gain, pure; the engine's sounds run through one spatial gain and stereo panner and each car has its own, all before the mute master).
   Imports `src/track/` and `src/drive/` only; never `three` or `src/render/`
   (lint gate). `src/app.ts` is the one place that names `new AudioContext()`.
 - `src/render/` and `src/app.ts` may import `src/track/` and `src/layouts/`,
@@ -382,6 +382,10 @@ four gates on every push and pull request.
 **Decisions** (2026-11-21, plan `2026-11-21-train-sounds-follow-camera`):
 
 - Stereo pan plus gain, not `PannerNode`/HRTF; one shared position for the whole train. The projection uses `|z|` so an engine behind the camera keeps its side instead of flipping. Pan and gain glide with `setTargetAtTime` (`SPATIAL_GLIDE_SECONDS`); without `createStereoPanner` only the distance gain applies.
+
+**Decisions** (2026-11-29, plan `2026-11-29-car-engine-and-horn-sounds`):
+
+- One voice per car with its own pan and gain, wired into the master (the engine keeps its one shared stage). The honk is a hash of the car id and the wait index, at most one per wait; a stopped car is "waiting" only with a closed stop line within `QUEUE_REACH` ahead. Hum and horn loudness are pinned under the chuff and whistle by test. Both streams share one `CarSoundState` (ids never overlap); each is stepped with its own stop lines.
 
 **Decisions** (2026-11-15, plan `2026-11-15-choose-train-length`):
 
