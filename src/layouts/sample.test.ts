@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { LAYOUT_VERSION } from '../track/constants';
 import { roadConnected, roadRoute, traceLoops, traceSiding } from '../track/connectivity';
 import { levelCrossings } from '../track/crossings';
-import { pieceCenterline, pieceLength } from '../track/geometry';
+import { pieceCenterline, pieceLength, sidewalkStrips } from '../track/geometry';
 import { forecourtCells, forecourtClear, stationCells, stationsOf } from '../track/stations';
-import { roadPortsOf } from '../track/pieces';
+import { roadPortsOf, teeStem } from '../track/pieces';
 import type { Point2, RoadPiece, TrackPiece } from '../track/types';
 import { validateLayout } from '../track/validate';
 import { goodsRun, LAYOUT_OFFSET as O, passingLoop, reservedZones, sampleLayout } from './sample';
@@ -207,12 +207,33 @@ describe('sampleLayout', () => {
     expect(buildings.find((b) => b.col === 18 + O.col && b.row === 3 + O.row)).toBeUndefined();
   });
 
-  it('the north street leaves the board through its north port, with a pavement only at the corner', () => {
+  it('the north street leaves the board through its north port, with a pavement from the corner up to the crossing', () => {
     expect(road.find((p) => p.id === 'r-north-0')).toMatchObject({ col: 15, row: 0, kind: 'straight', rotation: 1 });
     expect(road.find((p) => p.id === 'r-north-corner')?.sidewalks).toBe(true);
-    for (let row = 0; row <= 7; row += 1) {
+    expect(road.find((p) => p.id === 'r-north-7')?.sidewalks).toBe(true);
+    for (let row = 0; row <= 6; row += 1) {
       expect(road.find((p) => p.id === `r-north-${row}`)?.sidewalks, `r-north-${row}`).toBeUndefined();
     }
+    for (const id of ['r-lane-14', 'r-lane-corner', 'r-lane-13', 'r-car-park']) {
+      expect(road.find((p) => p.id === id)?.sidewalks, id).toBeUndefined();
+    }
+  });
+
+  it("the north-leg pavement stops at the crossing square's edge, clear of the track", () => {
+    const tee = road.find((p) => p.id === 'r-north-7') as RoadPiece;
+    const strips = sidewalkStrips(tee);
+    expect(strips).toHaveLength(5);
+    expect(teeStem(tee)).toBe('W');
+    const points = strips.flat(2);
+    for (const p of points) {
+      expect(p.x).toBeGreaterThanOrEqual(15 - 1e-9);
+      expect(p.x).toBeLessThanOrEqual(16 + 1e-9);
+      expect(p.z).toBeGreaterThanOrEqual(7 - 1e-9);
+      expect(p.z).toBeLessThanOrEqual(8 + 1e-9);
+    }
+    expect(Math.min(...points.map((p) => p.z))).toBeCloseTo(7, 9);
+    expect(Math.max(...points.map((p) => p.z))).toBeCloseTo(8, 9);
+    expect(road.find((p) => p.id === 'r-north-6')?.sidewalks).toBeUndefined();
   });
 
   it('puts sidewalks on the station street and the village street, and none on the country road', () => {
