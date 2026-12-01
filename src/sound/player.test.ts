@@ -9,7 +9,17 @@ import {
   type OscillatorNodeLike,
 } from './player';
 import { SPATIAL_GLIDE_SECONDS } from './spatial';
-import { HORN_PARTIALS, HUM_GLIDE_SECONDS, humRecipe, MASTER_GAIN, squealRecipe, WHISTLE_PARTIALS } from './synth';
+import {
+  HORN_PARTIALS,
+  HUM_GLIDE_SECONDS,
+  humRecipe,
+  MASTER_GAIN,
+  squealRecipe,
+  WHISTLE_PARTIALS,
+  WHISTLE_PEAK,
+  WHISTLE_RELEASE_SECONDS,
+  whistleRecipe,
+} from './synth';
 
 class FakeParam implements AudioParamLike {
   value = 0;
@@ -23,7 +33,14 @@ class FakeParam implements AudioParamLike {
   setValueAtTime(value = 0): void {
     this.valueSets.push(value);
   }
-  linearRampToValueAtTime(): void {}
+  ramps: { value: number; time: number }[] = [];
+  cancels: number[] = [];
+  linearRampToValueAtTime(value = 0, time = 0): void {
+    this.ramps.push({ value, time });
+  }
+  cancelScheduledValues(time = 0): void {
+    this.cancels.push(time);
+  }
   exponentialRampToValueAtTime(): void {}
 }
 
@@ -37,8 +54,14 @@ class FakeNode {
   connect(destination?: unknown): void {
     this.connections.push(destination);
   }
-  start(): void {}
-  stop(): void {}
+  started: number[] = [];
+  stopped: number[] = [];
+  start(when = 0): void {
+    this.started.push(when);
+  }
+  stop(when = 0): void {
+    this.stopped.push(when);
+  }
 }
 
 class FakeContext implements AudioContextLike {
@@ -113,7 +136,7 @@ describe('createSoundPlayer', () => {
     const { ctx, make, player } = setup();
     expect(() => {
       player.play({ ...CUES, chuffs: 2, clanks: 1 });
-      player.whistle();
+      player.startWhistle();
       player.setMuted(true);
     }).not.toThrow();
     expect(make).not.toHaveBeenCalled();
@@ -161,7 +184,7 @@ describe('createSoundPlayer', () => {
     player.unlock();
     player.play({ ...CUES, chuffs: 2, clanks: 1, softClanks: 1 });
     const oscillatorsBefore = ctx.oscillators.length;
-    player.whistle();
+    player.startWhistle();
     expect(ctx.sources).toHaveLength(0);
     expect(ctx.oscillators).toHaveLength(oscillatorsBefore);
     ctx.state = 'running';
@@ -169,12 +192,73 @@ describe('createSoundPlayer', () => {
     expect(ctx.sources).toHaveLength(2);
   });
 
-  it('creates one oscillator per whistle partial', () => {
+  it('creates one oscillator per whistle partial and ramps the voice to its peak', () => {
     const { ctx, player } = setup();
     player.unlock();
     const before = ctx.oscillators.length;
-    player.whistle();
+    const gainsBefore = ctx.gains.length;
+    ctx.currentTime = 2;
+    player.startWhistle();
     expect(ctx.oscillators.length - before).toBe(WHISTLE_PARTIALS.length);
+    const voice = gainAt(ctx, gainsBefore);
+    expect(voice.gain.ramps).toEqual([{ value: WHISTLE_PEAK, time: 2 + whistleRecipe().attack }]);
+  });
+
+  it('reports whether a whistle voice sounds', () => {
+    const { player } = setup();
+    player.unlock();
+    expect(player.whistling).toBe(false);
+    player.startWhistle();
+    expect(player.whistling).toBe(true);
+    player.stopWhistle();
+    expect(player.whistling).toBe(false);
+  });
+
+  it('a second startWhistle while it sounds creates nothing more', () => {
+    const { ctx, player } = setup();
+    player.unlock();
+    player.startWhistle();
+    const oscillators = ctx.oscillators.length;
+    const gains = ctx.gains.length;
+    player.startWhistle();
+    expect(ctx.oscillators).toHaveLength(oscillators);
+    expect(ctx.gains).toHaveLength(gains);
+  });
+
+  it('stopWhistle fades the voice to 0 and stops every oscillator after the release', () => {
+    const { ctx, player } = setup();
+    player.unlock();
+    const first = ctx.oscillators.length;
+    const gainsBefore = ctx.gains.length;
+    player.startWhistle();
+    ctx.currentTime = 3;
+    player.stopWhistle();
+    const voice = gainAt(ctx, gainsBefore);
+    expect(voice.gain.cancels).toEqual([3]);
+    expect(voice.gain.ramps.at(-1)).toEqual({ value: 0, time: 3 + WHISTLE_RELEASE_SECONDS });
+    for (const osc of ctx.oscillators.slice(first)) expect(osc.stopped).toEqual([3 + WHISTLE_RELEASE_SECONDS]);
+  });
+
+  it('stopWhistle with nothing sounding does nothing, and the whistle can start again after a stop', () => {
+    const { ctx, player } = setup();
+    player.unlock();
+    expect(() => player.stopWhistle()).not.toThrow();
+    const before = ctx.oscillators.length;
+    player.startWhistle();
+    player.stopWhistle();
+    player.stopWhistle();
+    player.startWhistle();
+    expect(ctx.oscillators.length - before).toBe(2 * WHISTLE_PARTIALS.length);
+  });
+
+  it('dispose stops a sounding whistle before closing', () => {
+    const { ctx, player } = setup();
+    player.unlock();
+    const first = ctx.oscillators.length;
+    player.startWhistle();
+    player.dispose();
+    for (const osc of ctx.oscillators.slice(first)) expect(osc.stopped).toHaveLength(1);
+    expect(ctx.closed).toBe(1);
   });
 
   it('creates oscillators for clanks and soft clanks', () => {
@@ -239,7 +323,7 @@ describe('createSoundPlayer', () => {
     expect(player.running).toBe(false);
     expect(() => {
       player.unlock();
-      player.whistle();
+      player.startWhistle();
       player.play({ ...CUES, chuffs: 2, clanks: 1 });
     }).not.toThrow();
     expect(make).toHaveBeenCalledTimes(1);
@@ -303,7 +387,7 @@ describe('createSoundPlayer place', () => {
     expect(gainAt(ctx, 1).connections).toEqual([spatial]);
     const before = ctx.gains.length;
     player.play({ ...CUES, chuffs: 1, clanks: 1 });
-    player.whistle();
+    player.startWhistle();
     const oneShots = ctx.gains.slice(before);
     const targets = oneShots.flatMap((node) => node.connections);
     expect(targets).toContain(spatial);

@@ -253,8 +253,8 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   fetched): `cues.ts` (`stepSoundCues`: chuffs per wheel turn, squeal, clanks
   from the slack, pure), `synth.ts` (recipes as plain numbers, seeded noise),
   `player.ts` (the one Web Audio adapter over `AudioContextLike`; silent and
-  context-free until `unlock()`), `keys.ts` (H, M), `controls.ts` (the DOM
-  adapter: Whistle and Mute buttons; the mute word goes into the button's `.label` child and `data-muted` picks its icon; first-gesture unlock, hidden-tab pause), `cars.ts` (`stepCarSounds`: per-car hum level from speed and the one-per-wait honk, deterministic from `hashUnit`; `player.playCars` gives each car its own hum voice and spatial stage before the mute master), `spatial.ts` (`soundPlacement`: camera-space engine position → stereo pan and distance gain, pure; the engine's sounds run through one spatial gain and stereo panner and each car has its own, all before the mute master).
+  context-free until `unlock()`), `keys.ts` (H, M; `isWhistleKey` for the release), `hold.ts` (`stepWhistleHold`: who is holding the whistle, the 0.35 s minimum, the 8 s cap; pure, clock passed in), `controls.ts` (the DOM
+  adapter: Whistle and Mute buttons, the whistle held by `pointer*` and H `keydown`/`keyup`, released by blur and a hidden tab; the mute word goes into the button's `.label` child and `data-muted` picks its icon; first-gesture unlock, hidden-tab pause), `cars.ts` (`stepCarSounds`: per-car hum level from speed and the one-per-wait honk, deterministic from `hashUnit`; `player.playCars` gives each car its own hum voice and spatial stage before the mute master), `spatial.ts` (`soundPlacement`: camera-space engine position → stereo pan and distance gain, pure; the engine's sounds run through one spatial gain and stereo panner and each car has its own, all before the mute master).
   Imports `src/track/` and `src/drive/` only; never `three` or `src/render/`
   (lint gate). `src/app.ts` is the one place that names `new AudioContext()`.
 - `src/render/` and `src/app.ts` may import `src/track/` and `src/layouts/`,
@@ -386,6 +386,10 @@ four gates on every push and pull request.
 **Decisions** (2026-11-29, plan `2026-11-29-car-engine-and-horn-sounds`):
 
 - One voice per car with its own pan and gain, wired into the master (the engine keeps its one shared stage). The honk is a hash of the car id and the wait index, at most one per wait; a stopped car is "waiting" only with a closed stop line within `QUEUE_REACH` ahead. Hum and horn loudness are pinned under the chuff and whistle by test. Both streams share one `CarSoundState` (ids never overlap); each is stepped with its own stop lines.
+
+**Decisions** (2026-11-21, plan `2026-11-21-hold-h-long-whistle`):
+
+- The whistle is held, not one-shot; the hold logic is a pure state machine driven by a caller-supplied clock, stopped on the frame tick.
 
 **Decisions** (2026-11-15, plan `2026-11-15-choose-train-length`):
 

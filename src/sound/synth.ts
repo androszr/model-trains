@@ -55,14 +55,17 @@ export const WHISTLE_PARTIALS: readonly Partial[] = [
 ];
 
 export interface WhistleRecipe {
-  readonly seconds: number;
   readonly attack: number;
   readonly release: number;
   readonly partials: readonly Partial[];
 }
 
+/** The fade on let-go: short enough to feel like a stop, long enough to have no click. */
+export const WHISTLE_RELEASE_SECONDS = 0.08;
+
+/** The hold decides how long the whistle sounds, so the recipe has no length. */
 export function whistleRecipe(): WhistleRecipe {
-  return { seconds: 0.7, attack: 0.04, release: 0.25, partials: WHISTLE_PARTIALS };
+  return { attack: 0.04, release: WHISTLE_RELEASE_SECONDS, partials: WHISTLE_PARTIALS };
 }
 
 export interface HumRecipe {
@@ -85,6 +88,7 @@ export const HORN_PARTIALS: readonly Partial[] = [
 ];
 
 export interface HornRecipe extends WhistleRecipe {
+  readonly seconds: number;
   readonly filterHz: number;
 }
 

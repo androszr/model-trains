@@ -25,6 +25,7 @@ export interface AudioParamLike {
   value: number;
   setTargetAtTime(target: number, startTime: number, timeConstant: number): unknown;
   setValueAtTime(value: number, startTime: number): unknown;
+  cancelScheduledValues(startTime: number): unknown;
   linearRampToValueAtTime(value: number, endTime: number): unknown;
   exponentialRampToValueAtTime(value: number, endTime: number): unknown;
 }
@@ -94,7 +95,12 @@ export interface SoundPlayer {
   place(placement: SoundPlacement): void;
   /** Every car's hum level, toot and placement for this frame; call it every frame the road exists. */
   playCars(sounds: readonly CarSound[]): void;
-  whistle(): void;
+  /** Starts the held whistle; a no-op while it already sounds or before unlock. */
+  startWhistle(): void;
+  /** True while a held whistle voice is sounding. */
+  readonly whistling: boolean;
+  /** Fades the held whistle out; a no-op when none sounds. */
+  stopWhistle(): void;
   suspend(): void;
   resume(): void;
   dispose(): void;
@@ -125,6 +131,7 @@ export function createSoundPlayer(makeContext: () => AudioContextLike): SoundPla
   let noise: AudioBufferLike | null = null;
   let squealOsc: OscillatorNodeLike | null = null;
   let squealGain: GainNodeLike | null = null;
+  let whistleVoice: { oscillators: OscillatorNodeLike[]; gain: GainNodeLike } | null = null;
   let muted = false;
   let unavailable = false;
   const voices = new Map<number, CarVoice>();
@@ -294,6 +301,9 @@ export function createSoundPlayer(makeContext: () => AudioContextLike): SoundPla
       muted = flag;
       if (ctx && master) master.gain.setTargetAtTime(flag ? 0 : MASTER_GAIN, ctx.currentTime, 0.02);
     },
+    get whistling() {
+      return whistleVoice !== null;
+    },
     get running() {
       return ctx !== null && ctx.state === 'running';
     },
@@ -338,16 +348,15 @@ export function createSoundPlayer(makeContext: () => AudioContextLike): SoundPla
         if (!present.has(id)) voice.hum.gain.setTargetAtTime(0, now, HUM_GLIDE_SECONDS);
       }
     },
-    whistle() {
-      if (!ctx || !spatialGain || ctx.state !== 'running') return;
+    startWhistle() {
+      if (!ctx || !spatialGain || ctx.state !== 'running' || whistleVoice) return;
       const now = ctx.currentTime;
       const recipe = whistleRecipe();
       const gain = ctx.createGain();
       gain.gain.setValueAtTime(0, now);
       gain.gain.linearRampToValueAtTime(WHISTLE_PEAK, now + recipe.attack);
-      gain.gain.setValueAtTime(WHISTLE_PEAK, now + recipe.seconds - recipe.release);
-      gain.gain.linearRampToValueAtTime(0, now + recipe.seconds);
       gain.connect(spatialGain);
+      const oscillators: OscillatorNodeLike[] = [];
       for (const partial of recipe.partials) {
         const osc = ctx.createOscillator();
         osc.type = 'sine';
@@ -357,8 +366,21 @@ export function createSoundPlayer(makeContext: () => AudioContextLike): SoundPla
         osc.connect(partialGain);
         partialGain.connect(gain);
         osc.start(now);
-        osc.stop(now + recipe.seconds);
+        oscillators.push(osc);
       }
+      whistleVoice = { oscillators, gain };
+    },
+    stopWhistle() {
+      if (!ctx || !whistleVoice) return;
+      const voice = whistleVoice;
+      whistleVoice = null;
+      const now = ctx.currentTime;
+      const end = now + whistleRecipe().release;
+      // Anchor at the current level so the fade starts where the note is, not with a jump.
+      voice.gain.gain.cancelScheduledValues(now);
+      voice.gain.gain.setValueAtTime(voice.gain.gain.value, now);
+      voice.gain.gain.linearRampToValueAtTime(0, end);
+      for (const osc of voice.oscillators) osc.stop(end);
     },
     suspend() {
       if (ctx) swallow(ctx.suspend());
@@ -367,6 +389,7 @@ export function createSoundPlayer(makeContext: () => AudioContextLike): SoundPla
       if (ctx) swallow(ctx.resume());
     },
     dispose() {
+      this.stopWhistle();
       if (ctx) swallow(ctx.close());
       ctx = null;
       master = null;
@@ -375,6 +398,7 @@ export function createSoundPlayer(makeContext: () => AudioContextLike): SoundPla
       noise = null;
       squealOsc = null;
       squealGain = null;
+      whistleVoice = null;
       voices.clear();
     },
     place(next) {
