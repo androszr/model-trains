@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { canChangeWagons, changeWagons } from './drive/consist';
 import { attachThrottleControls, attachTrainControls, attachWagonControls } from './drive/controls';
 import { attachEditControls, type EditElements } from './edit/controls';
-import { applyTool, canLeaveEditing, checkLayout, describeProblems, type LayoutCheck, type Tool } from './edit/edit';
+import { applyTool, canLeaveEditing, checkLayout, describeProblems, type Layer, type LayoutCheck, type Tool } from './edit/edit';
 import { attachPanelControls, type PanelElements } from './drive/panelControls';
 import type { PanelId } from './drive/panels';
 import { attachTap, isPrimaryPress } from './drive/tapListener';
@@ -894,6 +894,7 @@ export function startApp(
   // starts a fresh app on it; nothing is stored.
   let draft: Layout = layout;
   let tool: Tool = 'straight';
+  let layer: Layer = 'track';
   let note: string | null = null;
   let highlights: Group | null = null;
   // The hill stands over its squares, so a pad there is lifted to clear the mound.
@@ -911,7 +912,7 @@ export function startApp(
     else wagons.visible = coaches.visible = false;
     if (ui.throttle) ui.throttle.hidden = !shown;
   };
-  const renderEdit = (problems: string): void => editUi?.render({ editing, tool, problems, note });
+  const renderEdit = (problems: string): void => editUi?.render({ editing, tool, layer, problems, note });
   const refreshProblems = (): LayoutCheck => {
     const check = checkLayout(draft);
     const lit = new Map<string, Cell>();
@@ -931,6 +932,7 @@ export function startApp(
     cueState = createSoundCues();
     player.play(SILENT_CUES);
     setTrainShown(false);
+    carsGroup.visible = false;
     note = null;
     refreshProblems();
   };
@@ -949,6 +951,7 @@ export function startApp(
     note = null;
     dropHighlights();
     setTrainShown(true);
+    carsGroup.visible = true;
     renderEdit('');
   };
   const editUi = ui.edit
@@ -960,6 +963,12 @@ export function startApp(
           if (editing) refreshProblems();
           else renderEdit('');
         },
+        onLayer: (next) => {
+          layer = next;
+          note = null;
+          if (editing) refreshProblems();
+          else renderEdit('');
+        },
       })
     : null;
   renderEdit('');
@@ -967,7 +976,7 @@ export function startApp(
     if (!editing) return;
     const cell = pickCell(camera, pointerToNdc(clientX, clientY, canvas.getBoundingClientRect()), draft, world.position);
     if (!cell) return;
-    const result = applyTool(draft, tool, cell, layout);
+    const result = applyTool(draft, tool, cell, layout, layer);
     note = result.note;
     if (result.layout !== draft) {
       draft = result.layout;
@@ -1129,7 +1138,8 @@ export function startApp(
       }
     }
     // After this frame's barriers are stepped, so the cars see what the lamps show.
-    if (roadPath) {
+    // While editing the cars are put away and not stepped; leaving on a changed layout restarts the app, which builds them again.
+    if (roadPath && !editing) {
       const stops = trafficStops(crossingsOnRoad, roadPath.length);
       traffic = stepTraffic(traffic, dt, stops, roadPath.length);
       // Each stream has its own stop lines; car ids never overlap, so one state serves both.
@@ -1268,7 +1278,7 @@ export function startApp(
           const child = carsGroup.children[cue.id];
           return {
             ...cue,
-            hum: child && child.visible ? cue.hum : 0,
+            hum: child && child.visible && !editing ? cue.hum : 0,
             placement: child ? placementOf(child) : { pan: 0, gain: 1 },
           };
         }),

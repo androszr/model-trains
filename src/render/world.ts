@@ -54,18 +54,27 @@ export function disposeTree(root: Object3D): void {
 }
 
 /**
- * Swaps the `track` and `scenery` children for fresh builds of `layout`,
- * freeing the old ones. The board, road, hill, stations, turnouts, crossings and
- * the train are left alone: the editor never changes what they are drawn from.
+ * Swaps the `road`, `track` and `scenery` children for fresh builds of `layout`,
+ * freeing the old ones; each new group takes its predecessor's place among the
+ * children, so the order the world is built in is kept. The board, hill,
+ * stations, turnouts, crossings and the train are left alone: the editor never
+ * changes what they are drawn from.
  */
 export function rebuildEditable(world: Group, layout: Layout): void {
-  const fresh: Record<'track' | 'scenery', () => Group> = { track: () => buildTrack(layout), scenery: () => buildScenery(layout) };
-  for (const name of ['track', 'scenery'] as const) {
+  const fresh: Record<'road' | 'track' | 'scenery', () => Group> = { road: () => buildRoad(layout), track: () => buildTrack(layout), scenery: () => buildScenery(layout) };
+  for (const name of ['road', 'track', 'scenery'] as const) {
     const old = world.getObjectByName(name);
+    const index = old ? world.children.indexOf(old) : -1;
     if (old) {
       disposeTree(old);
       world.remove(old);
     }
-    world.add(fresh[name]());
+    const next = fresh[name]();
+    world.add(next);
+    if (index >= 0) {
+      // `add` appended it; move it back to where the old one stood.
+      world.children.splice(world.children.indexOf(next), 1);
+      world.children.splice(index, 0, next);
+    }
   }
 }

@@ -147,8 +147,8 @@ describe('the page contract', () => {
     expect(count(/<kbd class="cap"/g)).toBe(count(/<kbd class="cap" aria-hidden="true">/g));
     const capped = buttons.filter((b) => b.inner.includes('<kbd class="cap"'));
     const keyed = buttons.filter((b) => b.attrs['aria-keyshortcuts'] !== undefined);
-    // Nine driving, sound and view buttons, the Edit layout toggle and the six tools.
-    expect(keyed.length).toBe(16);
+    // Nine driving, sound and view buttons, the Edit layout toggle, the six tools and the Track button (T flips the layer).
+    expect(keyed.length).toBe(17);
     expect(capped).toEqual(keyed);
   });
 
@@ -164,6 +164,7 @@ describe('the page contract', () => {
         else if (b.open.includes('id="reset-view"')) expect(cameraActionForKey(press), token).toBe('reset');
         else if (b.open.includes('id="look-desk"')) expect(cameraActionForKey(press), token).toBe('look-desk');
         else if (b.open.includes('id="edit-toggle"')) expect(editActionForKey(press), token).toEqual({ type: 'toggle' });
+        else if (b.attrs['data-layer']) expect(editActionForKey(press), token).toEqual({ type: 'layer' });
         else if (b.attrs['data-tool']) expect(editActionForKey(press), token).toEqual({ type: 'tool', tool: b.attrs['data-tool'] });
         else throw new Error(`unchecked shortcut on ${b.open}`);
       }
@@ -308,6 +309,7 @@ describe('overlay scrolling', () => {
 describe('the editor panel', () => {
   it('has one button per tool, in key order, and one toggle and problems output', () => {
     expect(buttons.filter((b) => b.attrs['data-tool']).map((b) => b.attrs['data-tool'])).toEqual([...TOOLS]);
+    expect(buttons.filter((b) => b.attrs['data-layer']).map((b) => b.attrs['data-layer'])).toEqual(['track', 'road']);
     expect(count(/id="edit-toggle"/g)).toBe(1);
     expect(count(/id="edit-problems"/g)).toBe(1);
   });

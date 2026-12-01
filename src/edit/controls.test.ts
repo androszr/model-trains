@@ -4,7 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { attachEditControls } from './controls';
-import type { Tool } from './edit';
+import type { Layer, Tool } from './edit';
 
 type Listener = (event: unknown) => void;
 
@@ -17,8 +17,9 @@ class FakeElement {
   hidden = false;
   parent: FakeElement | null = null;
   blurred = 0;
-  constructor(readonly tagName: string, tool?: string) {
+  constructor(readonly tagName: string, tool?: string, layer?: string) {
     if (tool) this.dataset.tool = tool;
+    if (layer) this.dataset.layer = layer;
   }
   setAttribute(name: string, value: string): void {
     this.attributes[name] = value;
@@ -26,8 +27,8 @@ class FakeElement {
   querySelector(): FakeElement | null {
     return null;
   }
-  querySelectorAll(): FakeElement[] {
-    return this.children.filter((child) => 'tool' in child.dataset);
+  querySelectorAll(selector: string): FakeElement[] {
+    return this.children.filter((child) => (selector === '[data-layer]' ? 'layer' in child.dataset : 'tool' in child.dataset));
   }
   addEventListener(type: string, listener: Listener): void {
     this.listeners.set(type, listener);
@@ -40,7 +41,7 @@ class FakeElement {
     return false;
   }
   closest(selector: string): FakeElement | null {
-    const matches = selector === 'button' ? this.tagName === 'BUTTON' : 'tool' in this.dataset;
+    const matches = selector === 'button' ? this.tagName === 'BUTTON' : selector === '[data-layer]' ? 'layer' in this.dataset : 'tool' in this.dataset;
     if (matches) return this;
     return this.parent ? this.parent.closest(selector) : null;
   }
@@ -77,13 +78,20 @@ function setup() {
     tools.children.push(button);
     return button;
   });
+  const layerButtons = (['track', 'road'] as const).map((layer) => {
+    const button = new FakeElement('BUTTON', undefined, layer);
+    button.parent = tools;
+    tools.children.push(button);
+    return button;
+  });
   const toggles: number[] = [];
   const picked: Tool[] = [];
+  const layers: Layer[] = [];
   const ui = attachEditControls(
     { panel, toggle, tools, problems } as unknown as Parameters<typeof attachEditControls>[0],
-    { onToggle: () => toggles.push(1), onTool: (t) => picked.push(t) },
+    { onToggle: () => toggles.push(1), onTool: (t) => picked.push(t), onLayer: (l) => layers.push(l) },
   );
-  return { panel, toggle, tools, problems, buttons, toggles, picked, ui };
+  return { panel, toggle, tools, problems, buttons, layerButtons, toggles, picked, layers, ui };
 }
 
 const key = (k: string, extra: Record<string, unknown> = {}) => ({
@@ -127,6 +135,37 @@ describe('attachEditControls', () => {
     expect(picked).toEqual(['straight']);
   });
 
+  it('a click on a layer button picks that layer, and an unknown layer picks nothing', () => {
+    const { tools, layerButtons, layers, picked } = setup();
+    tools.listeners.get('click')?.({ target: layerButtons[1] });
+    expect(layers).toEqual(['road']);
+    if (layerButtons[0]) layerButtons[0].dataset.layer = 'sky';
+    tools.listeners.get('click')?.({ target: layerButtons[0] });
+    expect(layers).toEqual(['road']);
+    expect(picked).toEqual([]);
+  });
+
+  it('window key T flips the layer from the last rendered view, and only while editing', () => {
+    const { layers, ui } = setup();
+    windowListeners.get('keydown')?.(key('T'));
+    ui.render({ editing: false, tool: 'straight', layer: 'track', problems: '', note: null });
+    windowListeners.get('keydown')?.(key('T'));
+    expect(layers).toEqual([]);
+    ui.render({ editing: true, tool: 'straight', layer: 'track', problems: '', note: null });
+    windowListeners.get('keydown')?.(key('t'));
+    ui.render({ editing: true, tool: 'straight', layer: 'road', problems: '', note: null });
+    windowListeners.get('keydown')?.(key('t'));
+    expect(layers).toEqual(['road', 'track']);
+  });
+
+  it('render marks the chosen layer button pressed', () => {
+    const { layerButtons, ui } = setup();
+    ui.render({ editing: true, tool: 'straight', layer: 'road', problems: '', note: null });
+    expect(layerButtons.map((b) => b.attributes['aria-pressed'])).toEqual(['false', 'true']);
+    ui.render({ editing: true, tool: 'straight', layer: 'track', problems: '', note: null });
+    expect(layerButtons.map((b) => b.attributes['aria-pressed'])).toEqual(['true', 'false']);
+  });
+
   it('a mouse press on a tool button keeps focus off it', () => {
     const { tools, buttons } = setup();
     let prevented = 0;
@@ -136,11 +175,11 @@ describe('attachEditControls', () => {
 
   it('render writes the toggle, hides the panel when not editing, and marks the chosen tool', () => {
     const { panel, toggle, buttons, ui } = setup();
-    ui.render({ editing: false, tool: 'curve', problems: '', note: null });
+    ui.render({ editing: false, tool: 'curve', layer: 'track', problems: '', note: null });
     expect(toggle.textContent).toBe('Edit layout');
     expect(toggle.attributes['aria-pressed']).toBe('false');
     expect(panel.hidden).toBe(true);
-    ui.render({ editing: true, tool: 'curve', problems: '', note: null });
+    ui.render({ editing: true, tool: 'curve', layer: 'track', problems: '', note: null });
     expect(toggle.textContent).toBe('Done editing');
     expect(toggle.attributes['aria-pressed']).toBe('true');
     expect(panel.hidden).toBe(false);
@@ -149,12 +188,12 @@ describe('attachEditControls', () => {
 
   it('render puts the note before the problems and hides the output when there is no text', () => {
     const { problems, ui } = setup();
-    ui.render({ editing: true, tool: 'straight', problems: '', note: null });
+    ui.render({ editing: true, tool: 'straight', layer: 'track', problems: '', note: null });
     expect(problems.hidden).toBe(true);
-    ui.render({ editing: true, tool: 'straight', problems: '1 problem:\n- Bad.', note: 'Careful.' });
+    ui.render({ editing: true, tool: 'straight', layer: 'track', problems: '1 problem:\n- Bad.', note: 'Careful.' });
     expect(problems.textContent).toBe('Careful.\n1 problem:\n- Bad.');
     expect(problems.hidden).toBe(false);
-    ui.render({ editing: true, tool: 'straight', problems: '', note: 'Only a note.' });
+    ui.render({ editing: true, tool: 'straight', layer: 'track', problems: '', note: 'Only a note.' });
     expect(problems.textContent).toBe('Only a note.');
   });
 
@@ -168,10 +207,10 @@ describe('attachEditControls', () => {
 
   it('with no elements at all the keys still dispatch and nothing throws', () => {
     const toggles: number[] = [];
-    const ui = attachEditControls(undefined, { onToggle: () => toggles.push(1), onTool: () => undefined });
+    const ui = attachEditControls(undefined, { onToggle: () => toggles.push(1), onTool: () => undefined, onLayer: () => undefined });
     windowListeners.get('keydown')?.(key('b'));
     expect(toggles).toHaveLength(1);
-    expect(() => ui.render({ editing: true, tool: 'tree', problems: 'x', note: 'y' })).not.toThrow();
+    expect(() => ui.render({ editing: true, tool: 'tree', layer: 'track', problems: 'x', note: 'y' })).not.toThrow();
     ui.dispose();
   });
 });

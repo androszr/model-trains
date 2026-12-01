@@ -771,6 +771,10 @@ button[aria-pressed="true"] .cap,
   gap: 0.5rem;
 }
 
+#edit .edit-gap {
+  flex: 0 0 0.75rem;
+}
+
 #edit-problems {
   display: block;
   box-sizing: border-box;
@@ -852,6 +856,11 @@ button[aria-pressed="true"] .cap,
 /* Compact: a phone or a short window. The drive and sound buttons keep their picture and lose the
    visible word (readers still hear it); the train choice keeps both. */
 @media (max-width: 40rem), (max-height: 30rem) {
+  /* The Track / Road switch takes its own row above the tools. */
+  #edit .edit-gap {
+    flex: 0 0 100%;
+    height: 0;
+  }
   .cap {
     display: none;
   }
