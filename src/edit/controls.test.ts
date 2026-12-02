@@ -15,10 +15,13 @@ class FakeElement {
   readonly children: FakeElement[] = [];
   textContent = '';
   hidden = false;
+  disabled = false;
+  writes = 0;
   parent: FakeElement | null = null;
   blurred = 0;
-  constructor(readonly tagName: string, tool?: string) {
+  constructor(readonly tagName: string, tool?: string, history?: string) {
     if (tool) this.dataset.tool = tool;
+    if (history) this.dataset.history = history;
   }
   setAttribute(name: string, value: string): void {
     this.attributes[name] = value;
@@ -26,8 +29,9 @@ class FakeElement {
   querySelector(): FakeElement | null {
     return null;
   }
-  querySelectorAll(): FakeElement[] {
-    return this.children.filter((child) => 'tool' in child.dataset);
+  querySelectorAll(selector: string): FakeElement[] {
+    const key = selector.includes('history') ? 'history' : 'tool';
+    return this.children.filter((child) => key in child.dataset);
   }
   addEventListener(type: string, listener: Listener): void {
     this.listeners.set(type, listener);
@@ -40,7 +44,8 @@ class FakeElement {
     return false;
   }
   closest(selector: string): FakeElement | null {
-    const matches = selector === 'button' ? this.tagName === 'BUTTON' : 'tool' in this.dataset;
+    const key = selector.includes('history') ? 'history' : 'tool';
+    const matches = selector === 'button' ? this.tagName === 'BUTTON' : key in this.dataset;
     if (matches) return this;
     return this.parent ? this.parent.closest(selector) : null;
   }
@@ -77,13 +82,20 @@ function setup() {
     tools.children.push(button);
     return button;
   });
+  const [undoButton, redoButton] = (['undo', 'redo'] as const).map((action) => {
+    const button = new FakeElement('BUTTON', undefined, action);
+    button.parent = tools;
+    tools.children.push(button);
+    return button;
+  }) as [FakeElement, FakeElement];
   const toggles: number[] = [];
   const picked: Tool[] = [];
+  const stepped: string[] = [];
   const ui = attachEditControls(
     { panel, toggle, tools, problems } as unknown as Parameters<typeof attachEditControls>[0],
-    { onToggle: () => toggles.push(1), onTool: (t) => picked.push(t) },
+    { onToggle: () => toggles.push(1), onTool: (t) => picked.push(t), onHistory: (a) => stepped.push(a) },
   );
-  return { panel, toggle, tools, problems, buttons, toggles, picked, ui };
+  return { panel, toggle, tools, problems, buttons, toggles, picked, stepped, undoButton, redoButton, ui };
 }
 
 const key = (k: string, extra: Record<string, unknown> = {}) => ({
@@ -93,6 +105,7 @@ const key = (k: string, extra: Record<string, unknown> = {}) => ({
   altKey: false,
   ctrlKey: false,
   metaKey: false,
+  shiftKey: false,
   target: null,
   preventDefault: () => undefined,
   ...extra,
@@ -136,11 +149,11 @@ describe('attachEditControls', () => {
 
   it('render writes the toggle, hides the panel when not editing, and marks the chosen tool', () => {
     const { panel, toggle, buttons, ui } = setup();
-    ui.render({ editing: false, tool: 'curve', problems: '', note: null });
+    ui.render({ editing: false, tool: 'curve', problems: '', note: null, canUndo: false, canRedo: false });
     expect(toggle.textContent).toBe('Edit layout');
     expect(toggle.attributes['aria-pressed']).toBe('false');
     expect(panel.hidden).toBe(true);
-    ui.render({ editing: true, tool: 'curve', problems: '', note: null });
+    ui.render({ editing: true, tool: 'curve', problems: '', note: null, canUndo: false, canRedo: false });
     expect(toggle.textContent).toBe('Done editing');
     expect(toggle.attributes['aria-pressed']).toBe('true');
     expect(panel.hidden).toBe(false);
@@ -149,12 +162,12 @@ describe('attachEditControls', () => {
 
   it('render puts the note before the problems and hides the output when there is no text', () => {
     const { problems, ui } = setup();
-    ui.render({ editing: true, tool: 'straight', problems: '', note: null });
+    ui.render({ editing: true, tool: 'straight', problems: '', note: null, canUndo: false, canRedo: false });
     expect(problems.hidden).toBe(true);
-    ui.render({ editing: true, tool: 'straight', problems: '1 problem:\n- Bad.', note: 'Careful.' });
+    ui.render({ editing: true, tool: 'straight', problems: '1 problem:\n- Bad.', note: 'Careful.', canUndo: false, canRedo: false });
     expect(problems.textContent).toBe('Careful.\n1 problem:\n- Bad.');
     expect(problems.hidden).toBe(false);
-    ui.render({ editing: true, tool: 'straight', problems: '', note: 'Only a note.' });
+    ui.render({ editing: true, tool: 'straight', problems: '', note: 'Only a note.', canUndo: false, canRedo: false });
     expect(problems.textContent).toBe('Only a note.');
   });
 
@@ -168,10 +181,77 @@ describe('attachEditControls', () => {
 
   it('with no elements at all the keys still dispatch and nothing throws', () => {
     const toggles: number[] = [];
-    const ui = attachEditControls(undefined, { onToggle: () => toggles.push(1), onTool: () => undefined });
+    const ui = attachEditControls(undefined, { onToggle: () => toggles.push(1), onTool: () => undefined, onHistory: () => undefined });
     windowListeners.get('keydown')?.(key('b'));
     expect(toggles).toHaveLength(1);
-    expect(() => ui.render({ editing: true, tool: 'tree', problems: 'x', note: 'y' })).not.toThrow();
+    expect(() => ui.render({ editing: true, tool: 'tree', problems: 'x', note: 'y', canUndo: false, canRedo: false })).not.toThrow();
     ui.dispose();
+  });
+
+  it('a click on an undo or redo button asks to step, and an unknown one does nothing', () => {
+    const { tools, undoButton, redoButton, stepped } = setup();
+    tools.listeners.get('click')?.({ target: undoButton });
+    tools.listeners.get('click')?.({ target: redoButton });
+    undoButton.dataset.history = 'other';
+    tools.listeners.get('click')?.({ target: undoButton });
+    expect(stepped).toEqual(['undo', 'redo']);
+  });
+
+  it('Cmd+Z while editing undoes and is kept from the browser', () => {
+    const { ui, stepped } = setup();
+    ui.render({ editing: true, tool: 'straight', problems: '', note: null, canUndo: true, canRedo: false });
+    let prevented = 0;
+    windowListeners.get('keydown')?.(key('z', { metaKey: true, preventDefault: () => (prevented += 1) }));
+    windowListeners.get('keydown')?.(key('Z', { metaKey: true, shiftKey: true, preventDefault: () => (prevented += 1) }));
+    expect(stepped).toEqual(['undo', 'redo']);
+    expect(prevented).toBe(2);
+  });
+
+  it('the same chord outside editing, or before any render, is left alone', () => {
+    const { ui, stepped } = setup();
+    let prevented = 0;
+    const press = () => windowListeners.get('keydown')?.(key('z', { metaKey: true, preventDefault: () => (prevented += 1) }));
+    press();
+    ui.render({ editing: false, tool: 'straight', problems: '', note: null, canUndo: true, canRedo: false });
+    press();
+    expect(stepped).toEqual([]);
+    expect(prevented).toBe(0);
+  });
+
+  it('render sets the undo and redo buttons disabled from canUndo and canRedo, writing only on change', () => {
+    const { ui, undoButton, redoButton } = setup();
+    ui.render({ editing: true, tool: 'straight', problems: '', note: null, canUndo: false, canRedo: true });
+    expect(undoButton.disabled).toBe(true);
+    expect(redoButton.disabled).toBe(false);
+    let writes = 0;
+    for (const button of [undoButton, redoButton]) {
+      let value = button.disabled;
+      Object.defineProperty(button, 'disabled', {
+        get: () => value,
+        set: (v: boolean) => {
+          writes += 1;
+          value = v;
+        },
+      });
+    }
+    ui.render({ editing: true, tool: 'straight', problems: '', note: null, canUndo: false, canRedo: true });
+    expect(writes).toBe(0);
+    ui.render({ editing: true, tool: 'straight', problems: '', note: null, canUndo: true, canRedo: true });
+    expect(undoButton.disabled).toBe(false);
+  });
+
+  it('with no elements the chords still dispatch while editing and nothing throws', () => {
+    const stepped: string[] = [];
+    const ui = attachEditControls(undefined, { onToggle: () => undefined, onTool: () => undefined, onHistory: (a) => stepped.push(a) });
+    ui.render({ editing: true, tool: 'tree', problems: '', note: null, canUndo: false, canRedo: false });
+    windowListeners.get('keydown')?.(key('y', { ctrlKey: true }));
+    expect(stepped).toEqual(['redo']);
+  });
+
+  it('a mouse press on an undo button keeps focus off it', () => {
+    const { tools, undoButton } = setup();
+    let prevented = 0;
+    tools.listeners.get('mousedown')?.({ target: undoButton, preventDefault: () => (prevented += 1) });
+    expect(prevented).toBe(1);
   });
 });
