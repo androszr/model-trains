@@ -6,6 +6,7 @@
  */
 import { type Tool, TOOLS } from './edit';
 import { editActionForKey } from './keys';
+import { type HistoryAction, historyActionForKey } from './historyKeys';
 
 export interface EditElements {
   panel: HTMLElement | null;
@@ -17,6 +18,7 @@ export interface EditElements {
 export interface EditHandlers {
   onToggle(): void;
   onTool(tool: Tool): void;
+  onHistory(action: HistoryAction): void;
 }
 
 export interface EditView {
@@ -24,11 +26,17 @@ export interface EditView {
   tool: Tool;
   problems: string;
   note: string | null;
+  canUndo: boolean;
+  canRedo: boolean;
 }
 
 export interface EditControls {
   render(view: EditView): void;
   dispose(): void;
+}
+
+function asHistory(value: string | undefined): HistoryAction | null {
+  return value === 'undo' || value === 'redo' ? value : null;
 }
 
 function asTool(value: string | undefined): Tool | null {
@@ -53,6 +61,12 @@ export function attachEditControls(elements: EditElements | undefined, handlers:
   const onToggleClick = (): void => handlers.onToggle();
   const onToolClick = (event: MouseEvent): void => {
     if (!(event.target instanceof Element)) return;
+    const stepButton = event.target.closest<HTMLElement>('[data-history]');
+    if (stepButton && tools?.contains(stepButton)) {
+      const action = asHistory(stepButton.dataset.history);
+      if (action) handlers.onHistory(action);
+      return;
+    }
     const button = event.target.closest<HTMLElement>('[data-tool]');
     if (!button || !tools?.contains(button)) return;
     const tool = asTool(button.dataset.tool);
@@ -60,7 +74,17 @@ export function attachEditControls(elements: EditElements | undefined, handlers:
   };
   const onToolsMouseDown = keepFocusOff(tools);
   const onToggleMouseDown = keepFocusOff(toggle);
+  let lastView: EditView | undefined;
   const onKeyDown = (event: KeyboardEvent): void => {
+    const step = historyActionForKey(event);
+    if (step) {
+      // Left to the browser unless the editor is open, so its own undo keeps working elsewhere.
+      if (lastView?.editing) {
+        event.preventDefault();
+        handlers.onHistory(step);
+      }
+      return;
+    }
     const action = editActionForKey(event);
     if (!action) return;
     event.preventDefault();
@@ -77,8 +101,11 @@ export function attachEditControls(elements: EditElements | undefined, handlers:
   let lastEditing: boolean | undefined;
   let lastTool: Tool | undefined;
   let lastText: string | undefined;
+  let lastCanUndo: boolean | undefined;
+  let lastCanRedo: boolean | undefined;
   return {
     render(view) {
+      lastView = view;
       // Written only on change: nothing here is worth a layout pass it does not need.
       if (view.editing !== lastEditing) {
         if (toggle) {
@@ -96,6 +123,13 @@ export function attachEditControls(elements: EditElements | undefined, handlers:
         }
       }
       lastTool = view.tool;
+      if (view.canUndo !== lastCanUndo || view.canRedo !== lastCanRedo) {
+        for (const button of tools?.querySelectorAll<HTMLButtonElement>('[data-history]') ?? []) {
+          button.disabled = button.dataset.history === 'undo' ? !view.canUndo : !view.canRedo;
+        }
+      }
+      lastCanUndo = view.canUndo;
+      lastCanRedo = view.canRedo;
       const text = view.note ? (view.problems ? `${view.note}\n${view.problems}` : view.note) : view.problems;
       if (text !== lastText && problems) {
         problems.textContent = text;
