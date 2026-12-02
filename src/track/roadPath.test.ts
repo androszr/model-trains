@@ -160,4 +160,16 @@ describe('buildRoadPath, a drive ending in a car park', () => {
     expect(pose.point.x).toBeLessThan(2);
     expect(pose.point.z).toBeCloseTo(1.5, 9);
   });
+
+  it('never drives into an annex standing beside the car park', () => {
+    const road: RoadPiece[] = [
+      { id: 'a', kind: 'straight', col: 0, row: 1, rotation: 0 },
+      { id: 'p', kind: 'car-park', col: 1, row: 1, rotation: 0 },
+      { id: 'x', kind: 'car-park-annex', col: 1, row: 0, rotation: 0 },
+    ];
+    const path = buildRoadPath(makeLayout([], 4, 4, [], undefined, road));
+    if (!path) throw new Error('expected a drive');
+    expect(path.pieceIds).toEqual(['a', 'p']);
+    expect(path.length).toBeCloseTo(2, 9);
+  });
 });
