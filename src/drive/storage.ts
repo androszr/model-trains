@@ -37,3 +37,16 @@ export function browserStore(host: { localStorage?: unknown } = globalThis as ne
     return safeStore(null);
   }
 }
+
+/**
+ * The page's raw storage, or null when the browser refuses it (reading the property can throw).
+ * For callers that must learn whether a write or a delete worked, which `safeStore` hides.
+ */
+export function rawBrowserStorage(host: { localStorage?: unknown } = globalThis as never): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null {
+  try {
+    const candidate = host.localStorage;
+    return typeof candidate === 'object' && candidate !== null ? (candidate as Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>) : null;
+  } catch {
+    return null;
+  }
+}

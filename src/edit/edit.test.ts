@@ -3,6 +3,7 @@ import { sampleLayout } from '../layouts/sample';
 import { forecourtHasStreet } from '../track/stations';
 import { traceLoops } from '../track/connectivity';
 import { makeLayout, oval } from '../track/testLayouts';
+import { decodeSavedLayout, encodeSavedLayout } from '../track/savedLayout';
 import type { Layout, RoadPiece, TrackPiece } from '../track/types';
 import { applyTool, canLeaveEditing, checkLayout, describeProblems, LAYERS, nextId, TOOLS } from './edit';
 
@@ -251,6 +252,20 @@ describe('applyTool on the road layer', () => {
   const withRoad = (): Layout => makeLayout([], 6, 6, [], undefined, [road('r-1', 'straight', 2, 2, 0)]);
   /** A track loop whose top straight at (1,0) has a road straight over it at right angles: one level crossing. */
   const crossing = (): Layout => makeLayout(oval(0, 0, 2), 4, 3, [], undefined, [road('r', 'straight', 1, 0, 1)]);
+
+  it('a road edited on the road layer survives the saved-layout round trip, sidewalks and all', () => {
+    const walked = sampleLayout.road?.find((piece) => piece.sidewalks === true && piece.kind === 'straight');
+    const other = sampleLayout.road?.find((piece) => piece !== walked && piece.kind === 'straight');
+    if (!walked || !other) throw new Error('the sample needs two road straights, one with sidewalks');
+    const lifted = applyTool(sampleLayout, 'remove', walked, sampleLayout, 'road').layout;
+    const relaid = applyTool(lifted, 'straight', walked, sampleLayout, 'road').layout;
+    const edited = applyTool(relaid, 'rotate', other, sampleLayout, 'road').layout;
+    expect(edited.road).not.toEqual(sampleLayout.road);
+    const decoded = decodeSavedLayout(encodeSavedLayout(edited));
+    if (decoded.kind !== 'layout') throw new Error(`expected a layout, got ${decoded.kind}`);
+    expect(decoded.layout.road).toEqual(edited.road);
+    expect(decoded.layout.road?.find((piece) => piece.id === walked.id)?.sidewalks).toBe(true);
+  });
 
   it('names the two layers, track first', () => {
     expect(LAYERS).toEqual(['track', 'road']);
