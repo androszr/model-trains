@@ -4,7 +4,7 @@
  * rules are `edit.ts`, the key mapping `keys.ts`. A finger tap and a mouse
  * click both arrive as `click`. Every text write is `textContent`.
  */
-import { type Tool, TOOLS } from './edit';
+import { type Layer, LAYERS, type Tool, TOOLS } from './edit';
 import { editActionForKey } from './keys';
 import { type HistoryAction, historyActionForKey } from './historyKeys';
 
@@ -18,12 +18,14 @@ export interface EditElements {
 export interface EditHandlers {
   onToggle(): void;
   onTool(tool: Tool): void;
+  onLayer(layer: Layer): void;
   onHistory(action: HistoryAction): void;
 }
 
 export interface EditView {
   editing: boolean;
   tool: Tool;
+  layer: Layer;
   problems: string;
   note: string | null;
   canUndo: boolean;
@@ -41,6 +43,10 @@ function asHistory(value: string | undefined): HistoryAction | null {
 
 function asTool(value: string | undefined): Tool | null {
   return TOOLS.find((tool) => tool === value) ?? null;
+}
+
+function asLayer(value: string | undefined): Layer | null {
+  return LAYERS.find((layer) => layer === value) ?? null;
 }
 
 /** A mouse press on a button inside `target` is kept from focusing it, so a later Space cannot press it again. */
@@ -61,6 +67,12 @@ export function attachEditControls(elements: EditElements | undefined, handlers:
   const onToggleClick = (): void => handlers.onToggle();
   const onToolClick = (event: MouseEvent): void => {
     if (!(event.target instanceof Element)) return;
+    const layerButton = event.target.closest<HTMLElement>('[data-layer]');
+    if (layerButton && tools?.contains(layerButton)) {
+      const layer = asLayer(layerButton.dataset.layer);
+      if (layer) handlers.onLayer(layer);
+      return;
+    }
     const stepButton = event.target.closest<HTMLElement>('[data-history]');
     if (stepButton && tools?.contains(stepButton)) {
       const action = asHistory(stepButton.dataset.history);
@@ -89,7 +101,9 @@ export function attachEditControls(elements: EditElements | undefined, handlers:
     if (!action) return;
     event.preventDefault();
     if (action.type === 'toggle') handlers.onToggle();
-    else handlers.onTool(action.tool);
+    else if (action.type === 'layer') {
+      if (lastView?.editing) handlers.onLayer(lastView.layer === 'track' ? 'road' : 'track');
+    } else handlers.onTool(action.tool);
   };
 
   toggle?.addEventListener('click', onToggleClick);
@@ -100,6 +114,7 @@ export function attachEditControls(elements: EditElements | undefined, handlers:
 
   let lastEditing: boolean | undefined;
   let lastTool: Tool | undefined;
+  let lastLayer: Layer | undefined;
   let lastText: string | undefined;
   let lastCanUndo: boolean | undefined;
   let lastCanRedo: boolean | undefined;
@@ -123,6 +138,12 @@ export function attachEditControls(elements: EditElements | undefined, handlers:
         }
       }
       lastTool = view.tool;
+      if (view.layer !== lastLayer) {
+        for (const button of tools?.querySelectorAll<HTMLElement>('[data-layer]') ?? []) {
+          button.setAttribute('aria-pressed', button.dataset.layer === view.layer ? 'true' : 'false');
+        }
+      }
+      lastLayer = view.layer;
       if (view.canUndo !== lastCanUndo || view.canRedo !== lastCanRedo) {
         for (const button of tools?.querySelectorAll<HTMLButtonElement>('[data-history]') ?? []) {
           button.disabled = button.dataset.history === 'undo' ? !view.canUndo : !view.canRedo;

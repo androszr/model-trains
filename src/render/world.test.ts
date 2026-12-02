@@ -297,12 +297,13 @@ describe('buildWorld and the room', () => {
 describe('rebuildEditable', () => {
   const edited = (): Layout => applyTool(applyTool(sampleLayout, 'tree', { col: 0, row: 0 }).layout, 'straight', { col: 1, row: 0 }).layout;
 
-  it('swaps the track and scenery for fresh builds and keeps every other part', () => {
+  it('swaps the road, track and scenery for fresh builds and keeps every other part', () => {
     const world = buildWorld(sampleLayout);
     const before = new Map(world.children.map((c) => [c.name, c]));
     const next = edited();
     rebuildEditable(world, next);
-    for (const name of ['board', 'road', 'turnouts', 'hill', 'stations', 'crossings', 'locomotive']) expect(world.getObjectByName(name)).toBe(before.get(name));
+    for (const name of ['board', 'turnouts', 'hill', 'stations', 'crossings', 'locomotive']) expect(world.getObjectByName(name)).toBe(before.get(name));
+    expect(world.getObjectByName('road')).not.toBe(before.get('road'));
     expect(world.getObjectByName('track')).not.toBe(before.get('track'));
     expect(world.getObjectByName('scenery')).not.toBe(before.get('scenery'));
     expect(world.children.filter((c) => c.name === 'track')).toHaveLength(1);
@@ -319,6 +320,29 @@ describe('rebuildEditable', () => {
     rebuildEditable(world, next);
     expect(sleepers()).toBe(was + sleeperPlacements(added).length);
     expect(world.getObjectByName('scenery')?.children.map((c) => c.name).sort()).toEqual(next.scenery.map((s) => s.id).sort());
+  });
+
+  it('redraws the road in its own place among the children, freeing the old one', () => {
+    const world = buildWorld(sampleLayout);
+    const names = world.children.map((c) => c.name);
+    const old = find(world, 'road');
+    const dropped = new Set<Mesh>();
+    old.traverse((n) => (n as Mesh).isMesh && dropped.add(n as Mesh));
+    let disposed = 0;
+    for (const mesh of dropped) mesh.geometry.addEventListener('dispose', () => (disposed += 1));
+    const next = applyTool(sampleLayout, 'straight', { col: 0, row: 0 }, undefined, 'road').layout;
+    rebuildEditable(world, next);
+    expect(find(world, 'road')).not.toBe(old);
+    expect(world.children.map((c) => c.name)).toEqual(names);
+    expect(disposed).toBe(new Set([...dropped].map((m) => m.geometry)).size);
+    const box = (group: Object3D): Box3 => new Box3().setFromObject(group);
+    expect(box(find(world, 'road')).min.x).toBeLessThan(box(old).min.x + 1e-9);
+  });
+
+  it('draws an emptied road as a road group with no children', () => {
+    const world = buildWorld(sampleLayout);
+    rebuildEditable(world, { ...sampleLayout, road: [] });
+    expect(find(world, 'road').children).toHaveLength(0);
   });
 
   it('disposes every geometry it drops', () => {

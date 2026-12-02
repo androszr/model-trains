@@ -3,6 +3,7 @@ import { sampleLayout } from '../layouts/sample';
 import { formatIssues, issueCells } from './issues';
 import { makeLayout, oval } from './testLayouts';
 import type { LayoutIssue } from './types';
+import { validateLayout } from './validate';
 
 describe('formatIssues', () => {
   it('is empty when there is nothing wrong', () => {
@@ -42,6 +43,18 @@ describe('issueCells', () => {
     expect(issueCells(layout, issue(piece?.id))).toEqual([{ col: piece?.col, row: piece?.row }]);
     expect(issueCells(layout, issue('road-1'))).toEqual([{ col: 0, row: 5 }]);
     expect(issueCells(layout, issue('tree-1'))).toEqual([{ col: 4, row: 4 }]);
+  });
+
+  it('maps a road-disconnected issue to the cut-off road piece\'s square', () => {
+    const gap = makeLayout([], 6, 6, [], undefined, [
+      { id: 'a', kind: 'straight', col: 0, row: 3, rotation: 0 },
+      { id: 'b', kind: 'straight', col: 3, row: 3, rotation: 0 },
+    ]);
+    const issues = validateLayout(gap).filter((i) => i.code === 'road-disconnected');
+    expect(issues).toHaveLength(1);
+    const [only] = issues;
+    const cut = gap.road?.find((r) => r.id === only?.id);
+    expect(issueCells(gap, only as LayoutIssue)).toEqual([{ col: cut?.col, row: cut?.row }]);
   });
 
   it('maps a station to its pieces and its platform, each square once', () => {

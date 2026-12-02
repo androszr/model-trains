@@ -7,10 +7,15 @@
 import { isSingleClosedLoop, traceLoops } from '../track/connectivity';
 import type { Cell } from '../track/geometry';
 import { isTurnout } from '../track/pieces';
-import type { Layout, LayoutIssue, Rotation, SceneryItem, TrackPiece } from '../track/types';
+import type { Layout, LayoutIssue, RoadPiece, Rotation, SceneryItem, TrackPiece } from '../track/types';
 import { validateLayout } from '../track/validate';
 
 export type Tool = 'straight' | 'curve' | 'tree' | 'building' | 'rotate' | 'remove';
+
+/** Which list the straight, curve, turn and remove tools act on. Trees and buildings are the same on both. */
+export type Layer = 'track' | 'road';
+
+export const LAYERS: readonly Layer[] = ['track', 'road'];
 
 /** The tools in the order of the strip; keys 1 to 6 follow it. */
 export const TOOLS: readonly Tool[] = ['straight', 'curve', 'tree', 'building', 'rotate', 'remove'];
@@ -51,16 +56,77 @@ function trackIdAt(layout: Layout, kind: string, cell: Cell, origin: Layout | un
 }
 
 const unchanged = (layout: Layout, note: string): EditResult => ({ layout, note });
-const changed = (layout: Layout, patch: Partial<Pick<Layout, 'pieces' | 'scenery'>>): EditResult => ({ layout: { ...layout, ...patch }, note: null });
+const changed = (layout: Layout, patch: Partial<Pick<Layout, 'pieces' | 'scenery' | 'road'>>): EditResult => ({ layout: { ...layout, ...patch }, note: null });
 const turned = (rotation: Rotation): Rotation => ((rotation + 1) % 4) as Rotation;
 
 const TURNOUT_NOTE = "Turnouts can't be edited yet.";
 
-/** Applies `tool` to `cell`. Rules: see the editor plan; the road, stations and hill are never touched. */
-export function applyTool(layout: Layout, tool: Tool, cell: Cell, origin?: Layout): EditResult {
+/**
+ * The road layer: the same rules as the track's on `layout.road`. Track on the square is never refused
+ * (a straight road over a straight track is a level crossing; anything else is the checker's
+ * `road-on-track` line, shown live) and never touched, so a crossing loses only the layer chosen.
+ */
+function applyRoad(layout: Layout, tool: Tool, cell: Cell, track: TrackPiece | undefined, item: SceneryItem | undefined, origin?: Layout): EditResult {
+  const here = (piece: { col: number; row: number }): boolean => piece.col === cell.col && piece.row === cell.row;
+  const roadList = Array.isArray(layout.road) ? layout.road : [];
+  const roadHere = roadList.find(here);
+  const withRoad = (road: RoadPiece[]): EditResult => changed(layout, { road });
+  /** The piece the starting layout had here, when it is the same kind and its id is free now: lifting and laying it back restores it whole (its sidewalks included). */
+  const former = (kind: RoadPiece['kind']): RoadPiece | undefined => {
+    const old = (origin?.road ?? []).find((r) => here(r) && r.kind === kind);
+    if (!old) return undefined;
+    const held = layout.pieces.some((p) => p.id === old.id) || layout.scenery.some((s) => s.id === old.id) || roadList.some((r) => r.id === old.id)
+      || (layout.structures ?? []).some((s) => s.id === old.id) || layout.hill?.id === old.id;
+    return held ? undefined : old;
+  };
+  const turnedRoad = (road: RoadPiece): RoadPiece => ({ ...road, rotation: turned(road.rotation) });
+
+  if (tool === 'straight' || tool === 'curve') {
+    if (item) return unchanged(layout, 'That square has a tree or building on it — remove it first.');
+    if (!roadHere) {
+      const old = former(tool);
+      return withRoad([...roadList, old ? { ...old, rotation: 0 } : { id: nextId(layout, `road-${tool}`), kind: tool, col: cell.col, row: cell.row, rotation: 0 }]);
+    }
+    if (roadHere.kind === tool) return withRoad(roadList.map((r) => (r === roadHere ? turnedRoad(r) : r)));
+    const swapped: RoadPiece = { ...roadHere, id: nextId(layout, `road-${tool}`), kind: tool };
+    return withRoad(roadList.map((r) => (r === roadHere ? swapped : r)));
+  }
+
+  if (tool === 'tree' || tool === 'building') return applyScenery(layout, tool, cell, track, item);
+
+  if (tool === 'rotate') {
+    if (roadHere) return withRoad(roadList.map((r) => (r === roadHere ? turnedRoad(r) : r)));
+    return unchanged(layout, track ? 'Nothing to turn on that square — switch to Track to turn the rails.' : 'Nothing to turn on that square.');
+  }
+
+  // remove
+  if (roadHere || item) {
+    return changed(layout, {
+      ...(roadHere ? { road: roadList.filter((r) => r !== roadHere) } : {}),
+      ...(item ? { scenery: layout.scenery.filter((s) => s !== item) } : {}),
+    });
+  }
+  return unchanged(layout, track ? 'That square has track on it — switch to Track to lift it.' : 'Nothing on that square.');
+}
+
+/** Trees and buildings: the same on either layer, since scenery has none. */
+function applyScenery(layout: Layout, tool: 'tree' | 'building', cell: Cell, track: TrackPiece | undefined, item: SceneryItem | undefined): EditResult {
+  if (track) return unchanged(layout, 'That square has track on it — remove it first.');
+  if (!item) {
+    const added: SceneryItem = { id: nextId(layout, tool), kind: tool, col: cell.col, row: cell.row };
+    return changed(layout, { scenery: [...layout.scenery, added] });
+  }
+  if (item.kind === tool) return unchanged(layout, `There is already a ${tool} here.`);
+  const swapped: SceneryItem = { id: nextId(layout, tool), kind: tool, col: cell.col, row: cell.row };
+  return changed(layout, { scenery: layout.scenery.map((s) => (s === item ? swapped : s)) });
+}
+
+/** Applies `tool` to `cell` on `layer`. Rules: see the editor plans; stations and the hill are never touched, and a layer leaves the other's list alone. */
+export function applyTool(layout: Layout, tool: Tool, cell: Cell, origin?: Layout, layer: Layer = 'track'): EditResult {
   const here = (item: { col: number; row: number }): boolean => item.col === cell.col && item.row === cell.row;
   const track = layout.pieces.find(here);
   const item = layout.scenery.find(here);
+  if (layer === 'road') return applyRoad(layout, tool, cell, track, item, origin);
   const roadHere = (layout.road ?? []).some(here);
   if (track && isTurnout(track.kind)) return unchanged(layout, TURNOUT_NOTE);
 
@@ -75,16 +141,7 @@ export function applyTool(layout: Layout, tool: Tool, cell: Cell, origin?: Layou
     return changed(layout, { pieces: layout.pieces.map((p) => (p === track ? swapped : p)) });
   }
 
-  if (tool === 'tree' || tool === 'building') {
-    if (track) return unchanged(layout, 'That square has track on it — remove it first.');
-    if (!item) {
-      const added: SceneryItem = { id: nextId(layout, tool), kind: tool, col: cell.col, row: cell.row };
-      return changed(layout, { scenery: [...layout.scenery, added] });
-    }
-    if (item.kind === tool) return unchanged(layout, `There is already a ${tool} here.`);
-    const swapped: SceneryItem = { id: nextId(layout, tool), kind: tool, col: cell.col, row: cell.row };
-    return changed(layout, { scenery: layout.scenery.map((s) => (s === item ? swapped : s)) });
-  }
+  if (tool === 'tree' || tool === 'building') return applyScenery(layout, tool, cell, track, item);
 
   if (tool === 'rotate') {
     if (!track) return unchanged(layout, 'Nothing to turn on that square — trees and buildings do not turn.');
@@ -98,7 +155,7 @@ export function applyTool(layout: Layout, tool: Tool, cell: Cell, origin?: Layou
       ...(item ? { scenery: layout.scenery.filter((s) => s !== item) } : {}),
     });
   }
-  return unchanged(layout, roadHere ? "The road can't be edited yet." : 'Nothing on that square.');
+  return unchanged(layout, roadHere ? 'That square has road on it — switch to Road to lift it.' : 'Nothing on that square.');
 }
 
 export interface LayoutCheck {

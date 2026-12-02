@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { sampleLayout } from '../layouts/sample';
+import { forecourtHasStreet } from '../track/stations';
 import { traceLoops } from '../track/connectivity';
 import { makeLayout, oval } from '../track/testLayouts';
-import type { Layout, TrackPiece } from '../track/types';
-import { applyTool, canLeaveEditing, checkLayout, describeProblems, nextId, TOOLS } from './edit';
+import { decodeSavedLayout, encodeSavedLayout } from '../track/savedLayout';
+import type { Layout, RoadPiece, TrackPiece } from '../track/types';
+import { applyTool, canLeaveEditing, checkLayout, describeProblems, LAYERS, nextId, TOOLS } from './edit';
 
 const empty = makeLayout([], 6, 6);
 const loop = (): Layout => makeLayout(oval(1, 1, 2), 6, 6);
@@ -126,7 +128,7 @@ describe('applyTool', () => {
     const roaded = makeLayout([], 4, 4, [], undefined, [{ id: 'r-1', kind: 'straight', col: 1, row: 1, rotation: 0 }]);
     const result = applyTool(roaded, 'remove', { col: 1, row: 1 });
     expect(result.layout).toBe(roaded);
-    expect(result.note).toBe("The road can't be edited yet.");
+    expect(result.note).toBe('That square has road on it — switch to Road to lift it.');
   });
 
   it('leaves a turnout alone', () => {
@@ -240,5 +242,165 @@ describe('putting a piece back', () => {
     const cut = applyTool(sampleLayout, 'remove', cell).layout;
     expect(applyTool(cut, 'straight', cell).layout.pieces.at(-1)?.id).toBe('straight-1');
     expect(applyTool(cut, 'straight', cell, sampleLayout).layout.pieces.at(-1)?.id).toBe(piece.id);
+  });
+});
+
+describe('applyTool on the road layer', () => {
+  const road = (id: string, kind: RoadPiece['kind'], col: number, row: number, rotation: RoadPiece['rotation']): RoadPiece => ({ id, kind, col, row, rotation });
+  const cell = { col: 2, row: 2 };
+  const noRoad = makeLayout([], 6, 6);
+  const withRoad = (): Layout => makeLayout([], 6, 6, [], undefined, [road('r-1', 'straight', 2, 2, 0)]);
+  /** A track loop whose top straight at (1,0) has a road straight over it at right angles: one level crossing. */
+  const crossing = (): Layout => makeLayout(oval(0, 0, 2), 4, 3, [], undefined, [road('r', 'straight', 1, 0, 1)]);
+
+  it('a road edited on the road layer survives the saved-layout round trip, sidewalks and all', () => {
+    const walked = sampleLayout.road?.find((piece) => piece.sidewalks === true && piece.kind === 'straight');
+    const other = sampleLayout.road?.find((piece) => piece !== walked && piece.kind === 'straight');
+    if (!walked || !other) throw new Error('the sample needs two road straights, one with sidewalks');
+    const lifted = applyTool(sampleLayout, 'remove', walked, sampleLayout, 'road').layout;
+    const relaid = applyTool(lifted, 'straight', walked, sampleLayout, 'road').layout;
+    const edited = applyTool(relaid, 'rotate', other, sampleLayout, 'road').layout;
+    expect(edited.road).not.toEqual(sampleLayout.road);
+    const decoded = decodeSavedLayout(encodeSavedLayout(edited));
+    if (decoded.kind !== 'layout') throw new Error(`expected a layout, got ${decoded.kind}`);
+    expect(decoded.layout.road).toEqual(edited.road);
+    expect(decoded.layout.road?.find((piece) => piece.id === walked.id)?.sidewalks).toBe(true);
+  });
+
+  it('names the two layers, track first', () => {
+    expect(LAYERS).toEqual(['track', 'road']);
+  });
+
+  it('lays a road straight on a layout with no road key, the pieces shared and the input untouched', () => {
+    const before = snapshot(noRoad);
+    const result = applyTool(noRoad, 'straight', cell, undefined, 'road');
+    expect(result.note).toBeNull();
+    expect(result.layout.road).toEqual([{ id: 'road-straight-1', kind: 'straight', col: 2, row: 2, rotation: 0 }]);
+    expect(result.layout.pieces).toBe(noRoad.pieces);
+    expect(result.layout.scenery).toBe(noRoad.scenery);
+    expect(snapshot(noRoad)).toBe(before);
+    expect('road' in noRoad).toBe(false);
+  });
+
+  it('turns the same tool a quarter-turn, and swaps the kind in place keeping the turn', () => {
+    const turnedOnce = applyTool(withRoad(), 'straight', cell, undefined, 'road').layout;
+    expect(turnedOnce.road?.[0]?.rotation).toBe(1);
+    const curved = applyTool(turnedOnce, 'curve', cell, undefined, 'road').layout;
+    expect(curved.road).toEqual([{ id: 'road-curve-1', kind: 'curve', col: 2, row: 2, rotation: 1 }]);
+  });
+
+  it('keeps the sidewalks mark when a piece is swapped or turned', () => {
+    const walked = makeLayout([], 6, 6, [], undefined, [{ ...road('r-1', 'straight', 2, 2, 0), sidewalks: true }]);
+    expect(applyTool(walked, 'curve', cell, undefined, 'road').layout.road?.[0]?.sidewalks).toBe(true);
+    expect(applyTool(walked, 'rotate', cell, undefined, 'road').layout.road?.[0]?.sidewalks).toBe(true);
+  });
+
+  it('refuses road on a tree square with a note, returning the same object', () => {
+    const treed = makeLayout([], 6, 6, [{ id: 'tree-1', kind: 'tree', col: 2, row: 2 }]);
+    const result = applyTool(treed, 'straight', cell, undefined, 'road');
+    expect(result.layout).toBe(treed);
+    expect(result.note).toBe('That square has a tree or building on it — remove it first.');
+  });
+
+  it('turns a road piece with Turn, and says which layer to use where only rails stand', () => {
+    expect(applyTool(withRoad(), 'rotate', cell, undefined, 'road').layout.road?.[0]?.rotation).toBe(1);
+    const rails = loop();
+    const track = rails.pieces[0];
+    const result = applyTool(rails, 'rotate', { col: track?.col ?? 0, row: track?.row ?? 0 }, undefined, 'road');
+    expect(result.layout).toBe(rails);
+    expect(result.note).toBe('Nothing to turn on that square — switch to Track to turn the rails.');
+    expect(applyTool(empty, 'rotate', cell, undefined, 'road').note).toBe('Nothing to turn on that square.');
+  });
+
+  it('lifts a road piece and keeps the road key, empty', () => {
+    const result = applyTool(withRoad(), 'remove', cell, undefined, 'road');
+    expect(result.layout.road).toEqual([]);
+    expect('road' in result.layout).toBe(true);
+  });
+
+  it('on the road layer, Remove on a square with only rails does nothing and says so', () => {
+    const rails = loop();
+    const track = rails.pieces[0];
+    const result = applyTool(rails, 'remove', { col: track?.col ?? 0, row: track?.row ?? 0 }, undefined, 'road');
+    expect(result.layout).toBe(rails);
+    expect(result.note).toBe('That square has track on it — switch to Track to lift it.');
+    expect(applyTool(empty, 'remove', cell, undefined, 'road').note).toBe('Nothing on that square.');
+  });
+
+  it('at a level crossing, Remove on the road layer lifts only the road', () => {
+    const layout = crossing();
+    const result = applyTool(layout, 'remove', { col: 1, row: 0 }, undefined, 'road').layout;
+    expect(result.road).toEqual([]);
+    expect(result.pieces).toBe(layout.pieces);
+  });
+
+  it('at a level crossing, Remove on the track layer lifts only the rails', () => {
+    const layout = crossing();
+    const result = applyTool(layout, 'remove', { col: 1, row: 0 }, undefined, 'track').layout;
+    expect(result.pieces.some((p) => p.col === 1 && p.row === 0)).toBe(false);
+    expect(result.pieces).toHaveLength(layout.pieces.length - 1);
+    expect(result.road).toBe(layout.road);
+  });
+
+  it('on the track layer, Remove on a road-only square says to switch to Road', () => {
+    const layout = withRoad();
+    const result = applyTool(layout, 'remove', cell, undefined, 'track');
+    expect(result.layout).toBe(layout);
+    expect(result.note).toBe('That square has road on it — switch to Road to lift it.');
+  });
+
+  it('never refuses road on track: the checker reports it', () => {
+    const rails = loop();
+    const track = rails.pieces.find((p) => p.kind === 'curve');
+    const result = applyTool(rails, 'straight', { col: track?.col ?? 0, row: track?.row ?? 0 }, undefined, 'road');
+    expect(result.note).toBeNull();
+    expect(checkLayout(result.layout).issues.map((i) => i.code)).toContain('road-on-track');
+  });
+
+  it('places trees the same on either layer', () => {
+    expect(applyTool(empty, 'tree', cell, undefined, 'road').layout.scenery).toEqual(applyTool(empty, 'tree', cell, undefined, 'track').layout.scenery);
+  });
+
+  it('numbers new road ids past a taken one, and the input is never mutated', () => {
+    const layout = makeLayout([], 6, 6, [], undefined, [road('road-straight-1', 'straight', 0, 0, 0)]);
+    const before = snapshot(layout);
+    const result = applyTool(layout, 'straight', cell, undefined, 'road');
+    expect(result.layout.road?.map((r) => r.id)).toEqual(['road-straight-1', 'road-straight-2']);
+    expect(snapshot(layout)).toBe(before);
+  });
+
+  it('on the shipped map, lifting a road piece gives only cut-off complaints and blocks leaving; laying it back clears them', () => {
+    const lonely = (r: RoadPiece): boolean => !(sampleLayout.pieces.some((p) => p.col === r.col && p.row === r.row) || sampleLayout.scenery.some((s) => s.col === r.col && s.row === r.row));
+    const candidate = (sampleLayout.road ?? []).find((r) => {
+      if (r.kind !== 'straight' || r.sidewalks || !lonely(r)) return false;
+      const issues = checkLayout(applyTool(sampleLayout, 'remove', { col: r.col, row: r.row }, undefined, 'road').layout).issues;
+      return issues.length > 0 && issues.every((i) => i.code === 'road-disconnected');
+    });
+    if (!candidate) throw new Error('the sample has a road straight whose loss only cuts the road');
+    const at = { col: candidate.col, row: candidate.row };
+    const cut = applyTool(sampleLayout, 'remove', at, undefined, 'road').layout;
+    const check = checkLayout(cut);
+    expect(check.issues.every((i) => i.code === 'road-disconnected')).toBe(true);
+    expect(canLeaveEditing(check)).toBe(false);
+    const cutIds = check.issues.map((i) => i.id);
+    expect(new Set(cutIds).size).toBe(cutIds.length);
+    expect(describeProblems(check)).toMatch(/^\d+ problems?:/);
+    let back = applyTool(cut, 'straight', at, undefined, 'road').layout;
+    while (back.road?.find((r) => r.col === at.col && r.row === at.row)?.rotation !== candidate.rotation) back = applyTool(back, 'straight', at, undefined, 'road').layout;
+    expect(checkLayout(back).issues).toEqual([]);
+    expect(canLeaveEditing(checkLayout(back))).toBe(true);
+  });
+
+  it('lays a lifted street piece back whole, so the forecourt keeps its street', () => {
+    const original = sampleLayout.road?.find((r) => r.id === 'r-street-9');
+    const station = sampleLayout.structures?.[0];
+    if (!original || !station) throw new Error('the sample has r-street-9 and a station');
+    const at = { col: original.col, row: original.row };
+    expect(forecourtHasStreet(sampleLayout, station)).toBe(true);
+    let layout = applyTool(sampleLayout, 'remove', at, sampleLayout, 'road').layout;
+    layout = applyTool(layout, original.kind as 'straight' | 'curve', at, sampleLayout, 'road').layout;
+    while (layout.road?.find((r) => r.col === at.col && r.row === at.row)?.rotation !== original.rotation) layout = applyTool(layout, 'rotate', at, sampleLayout, 'road').layout;
+    expect(layout.road?.find((r) => r.col === at.col && r.row === at.row)).toEqual(original);
+    expect(forecourtHasStreet(layout, station)).toBe(true);
   });
 });
