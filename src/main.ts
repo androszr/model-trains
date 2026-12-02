@@ -1,6 +1,7 @@
 import { startApp } from './app';
 import type { PanelElements } from './drive/panelControls';
 import type { PanelId } from './drive/panels';
+import type { EditHistory } from './edit/history';
 import { browserStore } from './drive/storage';
 import { goodsRun, sampleLayout } from './layouts/sample';
 import { formatIssues } from './track/issues';
@@ -65,7 +66,7 @@ function main(): void {
   // Done editing hands back a clean edited layout; the page starts a fresh app on it, so
   // everything derived from the track (route, platforms, crossings, people) is built again.
   // The layout lives in memory for the visit only: reloading brings back the shipped one.
-  const start = (layout: Layout): void => {
+  const start = (layout: Layout, history?: EditHistory): void => {
     try {
       const resetView = document.querySelector<HTMLElement>('#reset-view');
       const timeOfDay = document.querySelector<HTMLElement>('#time-of-day');
@@ -83,9 +84,10 @@ function main(): void {
           toggle: editToggle,
           tools: document.querySelector<HTMLElement>('.edit-tools'),
           problems: document.querySelector<HTMLElement>('#edit-problems'),
-          onLayout: (next) => {
+          history,
+          onLayout: (next, kept) => {
             dispose?.();
-            start(next);
+            start(next, kept);
           },
         },
         canHover: window.matchMedia('(hover: hover)').matches,

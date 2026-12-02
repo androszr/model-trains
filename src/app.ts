@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { canChangeWagons, changeWagons } from './drive/consist';
 import { attachThrottleControls, attachTrainControls, attachWagonControls } from './drive/controls';
 import { attachEditControls, type EditElements } from './edit/controls';
+import { type EditHistory, resumeHistory, pushEdit, undo, redo, canUndo, canRedo } from './edit/history';
 import { applyTool, canLeaveEditing, checkLayout, describeProblems, type Layer, type LayoutCheck, type Tool } from './edit/edit';
 import { attachPanelControls, type PanelElements } from './drive/panelControls';
 import type { PanelId } from './drive/panels';
@@ -205,7 +206,11 @@ export function startApp(
      * every derived thing (route, platforms, crossings, people) is rebuilt from the new track.
      * None means there is no editor, and the B key does nothing.
      */
-    edit?: EditElements & { onLayout: (layout: Layout) => void };
+    edit?: EditElements & {
+      onLayout: (layout: Layout, history: EditHistory) => void;
+      /** The undo history handed over by the app this one replaces; used only when it ends on `layout`. */
+      history?: EditHistory;
+    };
   } = { throttle: null, readout: null },
 ): () => void {
   const renderer = new WebGLRenderer({ canvas, antialias: true });
@@ -893,6 +898,8 @@ export function startApp(
   // with no complaints and one closed loop hands the layout to the page (`ui.edit.onLayout`), which
   // starts a fresh app on it; nothing is stored.
   let draft: Layout = layout;
+  // Undo and redo: layout snapshots by reference, in memory for the visit, kept across leaving and re-entering.
+  let history = resumeHistory(layout, ui.edit?.history);
   let tool: Tool = 'straight';
   let layer: Layer = 'track';
   let note: string | null = null;
@@ -912,7 +919,8 @@ export function startApp(
     else wagons.visible = coaches.visible = false;
     if (ui.throttle) ui.throttle.hidden = !shown;
   };
-  const renderEdit = (problems: string): void => editUi?.render({ editing, tool, layer, problems, note });
+  const renderEdit = (problems: string): void =>
+    editUi?.render({ editing, tool, layer, problems, note, canUndo: canUndo(history), canRedo: canRedo(history) });
   const refreshProblems = (): LayoutCheck => {
     const check = checkLayout(draft);
     const lit = new Map<string, Cell>();
@@ -944,7 +952,7 @@ export function startApp(
       return;
     }
     if (draft !== layout && ui.edit) {
-      ui.edit.onLayout(draft);
+      ui.edit.onLayout(draft, history);
       return;
     }
     editing = false;
@@ -954,9 +962,25 @@ export function startApp(
     carsGroup.visible = true;
     renderEdit('');
   };
+  const showDraft = (next: Layout): void => {
+    draft = next;
+    rebuildEditable(world, draft);
+    // New windows are new materials: gather the glow parts again and relight once.
+    glow = collectGlow(scene);
+    shownBlend = Number.NaN;
+    refreshProblems();
+  };
   const editUi = ui.edit
     ? attachEditControls(ui.edit, {
         onToggle: () => (editing ? leaveEditing() : enterEditing()),
+        onHistory: (action) => {
+          if (!editing) return;
+          const next = action === 'undo' ? undo(history) : redo(history);
+          if (next === history) return;
+          history = next;
+          note = null;
+          showDraft(history.present);
+        },
         onTool: (next) => {
           tool = next;
           note = null;
@@ -979,13 +1003,9 @@ export function startApp(
     const result = applyTool(draft, tool, cell, layout, layer);
     note = result.note;
     if (result.layout !== draft) {
-      draft = result.layout;
-      rebuildEditable(world, draft);
-      // New windows are new materials: gather the glow parts again and relight once.
-      glow = collectGlow(scene);
-      shownBlend = Number.NaN;
-    }
-    refreshProblems();
+      history = pushEdit(history, result.layout);
+      showDraft(history.present);
+    } else refreshProblems();
   }, undefined, isPrimaryPress);
   const placementOf = (object: Object3D): SoundPlacement => {
     object.getWorldPosition(enginePosition).applyMatrix4(camera.matrixWorldInverse);

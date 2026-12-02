@@ -775,6 +775,11 @@ button[aria-pressed="true"] .cap,
   flex: 0 0 0.75rem;
 }
 
+#edit button[disabled] {
+  opacity: 0.45;
+  cursor: default;
+}
+
 #edit-problems {
   display: block;
   box-sizing: border-box;

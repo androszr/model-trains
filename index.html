@@ -33,6 +33,8 @@
       <symbol id="i-curve" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20A16 16 0 0 1 20 4"/><path d="M7 20v-3M12 18.5l1.5-2.6M17 15l2.4-1.8"/></symbol>
       <symbol id="i-tree" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21v-6"/><path d="M12 3l6 8h-3l4 6H5l4-6H6z"/></symbol>
       <symbol id="i-erase" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12"/><path d="M18 6 6 18"/></symbol>
+      <symbol id="i-undo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+      <symbol id="i-redo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></symbol>
       <symbol id="i-help" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6"/><path d="M12 17h.01"/></symbol>
       <symbol id="i-fold" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 15 6-6 6 6"/></symbol>
       <symbol id="i-layer-track" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v18M16 3v18"/><path d="M8 7h8M8 12h8M8 17h8"/></symbol>
@@ -112,6 +114,9 @@
           <kbd class="cap" aria-hidden="true">5</kbd></button>
           <button type="button" data-tool="remove" aria-pressed="false" aria-keyshortcuts="6"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-erase"></use></svg><span class="label">Remove</span>
           <kbd class="cap" aria-hidden="true">6</kbd></button>
+          <span class="edit-gap" aria-hidden="true"></span>
+          <button type="button" data-history="undo" title="Undo (Ctrl/Cmd+Z)" disabled><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-undo"></use></svg><span class="label">Undo</span></button>
+          <button type="button" data-history="redo" title="Redo (Ctrl/Cmd+Shift+Z or Ctrl+Y)" disabled><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-redo"></use></svg><span class="label">Redo</span></button>
       </div>
       <output id="edit-problems" aria-live="polite" hidden></output>
     </section>

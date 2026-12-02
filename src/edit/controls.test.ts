@@ -8,6 +8,9 @@ import type { Layer, Tool } from './edit';
 
 type Listener = (event: unknown) => void;
 
+/** Which `data-*` key a `[data-…]` selector asks for. */
+const dataKey = (selector: string): string => (selector.includes('history') ? 'history' : selector.includes('layer') ? 'layer' : 'tool');
+
 class FakeElement {
   readonly listeners = new Map<string, Listener>();
   readonly dataset: Record<string, string> = {};
@@ -15,11 +18,14 @@ class FakeElement {
   readonly children: FakeElement[] = [];
   textContent = '';
   hidden = false;
+  disabled = false;
+  writes = 0;
   parent: FakeElement | null = null;
   blurred = 0;
-  constructor(readonly tagName: string, tool?: string, layer?: string) {
+  constructor(readonly tagName: string, tool?: string, layer?: string, history?: string) {
     if (tool) this.dataset.tool = tool;
     if (layer) this.dataset.layer = layer;
+    if (history) this.dataset.history = history;
   }
   setAttribute(name: string, value: string): void {
     this.attributes[name] = value;
@@ -28,7 +34,8 @@ class FakeElement {
     return null;
   }
   querySelectorAll(selector: string): FakeElement[] {
-    return this.children.filter((child) => (selector === '[data-layer]' ? 'layer' in child.dataset : 'tool' in child.dataset));
+    const key = dataKey(selector);
+    return this.children.filter((child) => key in child.dataset);
   }
   addEventListener(type: string, listener: Listener): void {
     this.listeners.set(type, listener);
@@ -41,7 +48,7 @@ class FakeElement {
     return false;
   }
   closest(selector: string): FakeElement | null {
-    const matches = selector === 'button' ? this.tagName === 'BUTTON' : selector === '[data-layer]' ? 'layer' in this.dataset : 'tool' in this.dataset;
+    const matches = selector === 'button' ? this.tagName === 'BUTTON' : dataKey(selector) in this.dataset;
     if (matches) return this;
     return this.parent ? this.parent.closest(selector) : null;
   }
@@ -84,14 +91,21 @@ function setup() {
     tools.children.push(button);
     return button;
   });
+  const [undoButton, redoButton] = (['undo', 'redo'] as const).map((action) => {
+    const button = new FakeElement('BUTTON', undefined, undefined, action);
+    button.parent = tools;
+    tools.children.push(button);
+    return button;
+  }) as [FakeElement, FakeElement];
   const toggles: number[] = [];
   const picked: Tool[] = [];
   const layers: Layer[] = [];
+  const stepped: string[] = [];
   const ui = attachEditControls(
     { panel, toggle, tools, problems } as unknown as Parameters<typeof attachEditControls>[0],
-    { onToggle: () => toggles.push(1), onTool: (t) => picked.push(t), onLayer: (l) => layers.push(l) },
+    { onToggle: () => toggles.push(1), onTool: (t) => picked.push(t), onLayer: (l) => layers.push(l), onHistory: (a) => stepped.push(a) },
   );
-  return { panel, toggle, tools, problems, buttons, layerButtons, toggles, picked, layers, ui };
+  return { panel, toggle, tools, problems, buttons, layerButtons, toggles, picked, layers, stepped, undoButton, redoButton, ui };
 }
 
 const key = (k: string, extra: Record<string, unknown> = {}) => ({
@@ -101,6 +115,7 @@ const key = (k: string, extra: Record<string, unknown> = {}) => ({
   altKey: false,
   ctrlKey: false,
   metaKey: false,
+  shiftKey: false,
   target: null,
   preventDefault: () => undefined,
   ...extra,
@@ -148,21 +163,21 @@ describe('attachEditControls', () => {
   it('window key T flips the layer from the last rendered view, and only while editing', () => {
     const { layers, ui } = setup();
     windowListeners.get('keydown')?.(key('T'));
-    ui.render({ editing: false, tool: 'straight', layer: 'track', problems: '', note: null });
+    ui.render({ editing: false, tool: 'straight', layer: 'track', problems: '', note: null, canUndo: false, canRedo: false });
     windowListeners.get('keydown')?.(key('T'));
     expect(layers).toEqual([]);
-    ui.render({ editing: true, tool: 'straight', layer: 'track', problems: '', note: null });
+    ui.render({ editing: true, tool: 'straight', layer: 'track', problems: '', note: null, canUndo: false, canRedo: false });
     windowListeners.get('keydown')?.(key('t'));
-    ui.render({ editing: true, tool: 'straight', layer: 'road', problems: '', note: null });
+    ui.render({ editing: true, tool: 'straight', layer: 'road', problems: '', note: null, canUndo: false, canRedo: false });
     windowListeners.get('keydown')?.(key('t'));
     expect(layers).toEqual(['road', 'track']);
   });
 
   it('render marks the chosen layer button pressed', () => {
     const { layerButtons, ui } = setup();
-    ui.render({ editing: true, tool: 'straight', layer: 'road', problems: '', note: null });
+    ui.render({ editing: true, tool: 'straight', layer: 'road', problems: '', note: null, canUndo: false, canRedo: false });
     expect(layerButtons.map((b) => b.attributes['aria-pressed'])).toEqual(['false', 'true']);
-    ui.render({ editing: true, tool: 'straight', layer: 'track', problems: '', note: null });
+    ui.render({ editing: true, tool: 'straight', layer: 'track', problems: '', note: null, canUndo: false, canRedo: false });
     expect(layerButtons.map((b) => b.attributes['aria-pressed'])).toEqual(['true', 'false']);
   });
 
@@ -175,11 +190,11 @@ describe('attachEditControls', () => {
 
   it('render writes the toggle, hides the panel when not editing, and marks the chosen tool', () => {
     const { panel, toggle, buttons, ui } = setup();
-    ui.render({ editing: false, tool: 'curve', layer: 'track', problems: '', note: null });
+    ui.render({ editing: false, tool: 'curve', layer: 'track', problems: '', note: null, canUndo: false, canRedo: false });
     expect(toggle.textContent).toBe('Edit layout');
     expect(toggle.attributes['aria-pressed']).toBe('false');
     expect(panel.hidden).toBe(true);
-    ui.render({ editing: true, tool: 'curve', layer: 'track', problems: '', note: null });
+    ui.render({ editing: true, tool: 'curve', layer: 'track', problems: '', note: null, canUndo: false, canRedo: false });
     expect(toggle.textContent).toBe('Done editing');
     expect(toggle.attributes['aria-pressed']).toBe('true');
     expect(panel.hidden).toBe(false);
@@ -188,12 +203,12 @@ describe('attachEditControls', () => {
 
   it('render puts the note before the problems and hides the output when there is no text', () => {
     const { problems, ui } = setup();
-    ui.render({ editing: true, tool: 'straight', layer: 'track', problems: '', note: null });
+    ui.render({ editing: true, tool: 'straight', layer: 'track', problems: '', note: null, canUndo: false, canRedo: false });
     expect(problems.hidden).toBe(true);
-    ui.render({ editing: true, tool: 'straight', layer: 'track', problems: '1 problem:\n- Bad.', note: 'Careful.' });
+    ui.render({ editing: true, tool: 'straight', layer: 'track', problems: '1 problem:\n- Bad.', note: 'Careful.', canUndo: false, canRedo: false });
     expect(problems.textContent).toBe('Careful.\n1 problem:\n- Bad.');
     expect(problems.hidden).toBe(false);
-    ui.render({ editing: true, tool: 'straight', layer: 'track', problems: '', note: 'Only a note.' });
+    ui.render({ editing: true, tool: 'straight', layer: 'track', problems: '', note: 'Only a note.', canUndo: false, canRedo: false });
     expect(problems.textContent).toBe('Only a note.');
   });
 
@@ -207,10 +222,77 @@ describe('attachEditControls', () => {
 
   it('with no elements at all the keys still dispatch and nothing throws', () => {
     const toggles: number[] = [];
-    const ui = attachEditControls(undefined, { onToggle: () => toggles.push(1), onTool: () => undefined, onLayer: () => undefined });
+    const ui = attachEditControls(undefined, { onToggle: () => toggles.push(1), onTool: () => undefined, onLayer: () => undefined, onHistory: () => undefined });
     windowListeners.get('keydown')?.(key('b'));
     expect(toggles).toHaveLength(1);
-    expect(() => ui.render({ editing: true, tool: 'tree', layer: 'track', problems: 'x', note: 'y' })).not.toThrow();
+    expect(() => ui.render({ editing: true, tool: 'tree', layer: 'track', problems: 'x', note: 'y', canUndo: false, canRedo: false })).not.toThrow();
     ui.dispose();
+  });
+
+  it('a click on an undo or redo button asks to step, and an unknown one does nothing', () => {
+    const { tools, undoButton, redoButton, stepped } = setup();
+    tools.listeners.get('click')?.({ target: undoButton });
+    tools.listeners.get('click')?.({ target: redoButton });
+    undoButton.dataset.history = 'other';
+    tools.listeners.get('click')?.({ target: undoButton });
+    expect(stepped).toEqual(['undo', 'redo']);
+  });
+
+  it('Cmd+Z while editing undoes and is kept from the browser', () => {
+    const { ui, stepped } = setup();
+    ui.render({ editing: true, tool: 'straight', layer: 'track', problems: '', note: null, canUndo: true, canRedo: false });
+    let prevented = 0;
+    windowListeners.get('keydown')?.(key('z', { metaKey: true, preventDefault: () => (prevented += 1) }));
+    windowListeners.get('keydown')?.(key('Z', { metaKey: true, shiftKey: true, preventDefault: () => (prevented += 1) }));
+    expect(stepped).toEqual(['undo', 'redo']);
+    expect(prevented).toBe(2);
+  });
+
+  it('the same chord outside editing, or before any render, is left alone', () => {
+    const { ui, stepped } = setup();
+    let prevented = 0;
+    const press = () => windowListeners.get('keydown')?.(key('z', { metaKey: true, preventDefault: () => (prevented += 1) }));
+    press();
+    ui.render({ editing: false, tool: 'straight', layer: 'track', problems: '', note: null, canUndo: true, canRedo: false });
+    press();
+    expect(stepped).toEqual([]);
+    expect(prevented).toBe(0);
+  });
+
+  it('render sets the undo and redo buttons disabled from canUndo and canRedo, writing only on change', () => {
+    const { ui, undoButton, redoButton } = setup();
+    ui.render({ editing: true, tool: 'straight', layer: 'track', problems: '', note: null, canUndo: false, canRedo: true });
+    expect(undoButton.disabled).toBe(true);
+    expect(redoButton.disabled).toBe(false);
+    let writes = 0;
+    for (const button of [undoButton, redoButton]) {
+      let value = button.disabled;
+      Object.defineProperty(button, 'disabled', {
+        get: () => value,
+        set: (v: boolean) => {
+          writes += 1;
+          value = v;
+        },
+      });
+    }
+    ui.render({ editing: true, tool: 'straight', layer: 'track', problems: '', note: null, canUndo: false, canRedo: true });
+    expect(writes).toBe(0);
+    ui.render({ editing: true, tool: 'straight', layer: 'track', problems: '', note: null, canUndo: true, canRedo: true });
+    expect(undoButton.disabled).toBe(false);
+  });
+
+  it('with no elements the chords still dispatch while editing and nothing throws', () => {
+    const stepped: string[] = [];
+    const ui = attachEditControls(undefined, { onToggle: () => undefined, onTool: () => undefined, onLayer: () => undefined, onHistory: (a) => stepped.push(a) });
+    ui.render({ editing: true, tool: 'tree', layer: 'track', problems: '', note: null, canUndo: false, canRedo: false });
+    windowListeners.get('keydown')?.(key('y', { ctrlKey: true }));
+    expect(stepped).toEqual(['redo']);
+  });
+
+  it('a mouse press on an undo button keeps focus off it', () => {
+    const { tools, undoButton } = setup();
+    let prevented = 0;
+    tools.listeners.get('mousedown')?.({ target: undoButton, preventDefault: () => (prevented += 1) });
+    expect(prevented).toBe(1);
   });
 });
