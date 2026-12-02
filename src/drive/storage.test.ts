@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { browserStore, safeStore, type KeyValueStore } from './storage';
+import { browserStore, rawBrowserStorage, safeStore, type KeyValueStore } from './storage';
 
 function mapStore(): KeyValueStore & { map: Map<string, string> } {
   const map = new Map<string, string>();
@@ -62,5 +62,23 @@ describe('browserStore', () => {
     const store = browserStore({ localStorage: mapStore() });
     store.setItem('a', '1');
     expect(store.getItem('a')).toBe('1');
+  });
+});
+
+describe('rawBrowserStorage', () => {
+  it('is null when the localStorage getter throws or there is none', () => {
+    expect(rawBrowserStorage({})).toBeNull();
+    expect(
+      rawBrowserStorage({
+        get localStorage(): unknown {
+          throw new Error('blocked');
+        },
+      }),
+    ).toBeNull();
+  });
+
+  it('is the host storage when present', () => {
+    const fake = mapStore();
+    expect(rawBrowserStorage({ localStorage: fake })).toBe(fake);
   });
 });
