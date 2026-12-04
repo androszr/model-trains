@@ -1050,7 +1050,9 @@ export function startApp(
     ? attachEditControls(ui.edit, {
         onToggle: () => (editing ? leaveEditing() : enterEditing()),
         onHistory: (action) => {
-          if (!editing) return;
+          // Ignored while a hill drag is held, as the height is: undoing under a live drag would let the
+          // drag's next move lay its stale starting hill over the undone layout and drop the redo steps.
+          if (!editing || hillDrag) return;
           const next = action === 'undo' ? undo(history) : redo(history);
           if (next === history) return;
           history = next;
