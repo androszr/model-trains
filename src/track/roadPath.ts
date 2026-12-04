@@ -7,7 +7,8 @@
  * the straight or quarter curve joining the two of its ports the route uses
  * (through and through, or stem and through), the same rule `roadRoute`
  * walks it by. A car park at the end of a drive is crossed along its entrance
- * axis; parking in it is a later card.
+ * axis; parking in it is a later card. A car-park annex beside a car park is
+ * not driven: it has no port, so `roadRoute` never reaches it.
  */
 import { roadRoute } from './connectivity';
 import { pieceLength, pointAlong } from './geometry';

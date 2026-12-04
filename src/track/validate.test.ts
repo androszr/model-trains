@@ -210,6 +210,21 @@ describe('validateLayout', () => {
       expect(validateLayout(treed)).toEqual([expect.objectContaining({ code: 'scenery-on-road', id: 'tr' })]);
     });
 
+    it('accepts a car-park annex beside its car park and refuses one that is not joined, on the track or under a tree', () => {
+      const stem = [road('n', 'straight', 1, 0, 1), road('t', 'tee', 1, 1, 3), road('s', 'straight', 1, 2, 1)];
+      const park = road('p', 'car-park', 2, 1, 0);
+      const disconnected = (extra: ReturnType<typeof road>[], id: string) =>
+        expect(validateLayout(makeLayout([], 5, 4, [], undefined, [...stem, ...extra]))).toEqual([expect.objectContaining({ code: 'road-disconnected', id })]);
+      expect(validateLayout(makeLayout([], 5, 4, [], undefined, [...stem, park, road('x', 'car-park-annex', 2, 0, 0)]))).toEqual([]);
+      disconnected([road('x', 'car-park-annex', 3, 0, 0)], 'x');
+      disconnected([park, road('x', 'car-park-annex', 3, 1, 0)], 'x');
+      disconnected([park, road('x', 'car-park-annex', 2, 0, 1)], 'x');
+      // Alone it is also a gap in the road; the point is that the track refuses it.
+      expect(codes(makeLayout(oval(), 4, 3, [], undefined, [road('x', 'car-park-annex', 1, 2, 0)]))).toContain('road-on-track');
+      const treed = makeLayout([], 5, 4, [{ id: 'tr', kind: 'tree', col: 2, row: 0 }], undefined, [...stem, park, road('x', 'car-park-annex', 2, 0, 0)]);
+      expect(validateLayout(treed)).toEqual([expect.objectContaining({ code: 'scenery-on-road', id: 'tr' })]);
+    });
+
     it('reports a tree standing on the road', () => {
       const layout = makeLayout([], 4, 4, [{ id: 't', kind: 'tree', col: 2, row: 2 }], undefined, [road('r', 'straight', 2, 2, 1)]);
       expect(validateLayout(layout)).toEqual([expect.objectContaining({ code: 'scenery-on-road', id: 't' })]);

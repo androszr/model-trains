@@ -109,13 +109,16 @@ export const reservedZones: Readonly<Record<'station' | 'tunnel' | 'crossing' | 
  * The station lane, in BOARD numbering like `northStreet` (never shifted): it
  * leaves the tee `r-north-7` westwards on the station's side of the railway,
  * bends south into the north-west wood and ends at a car park whose entrance
- * faces north. Off the drive; nothing drives into it yet.
+ * faces north. The car park is two squares wide: (13,9) with the entrance and
+ * (14,9), its annex, on the open grass towards the station (no tree felled);
+ * eight bays in one row along the south edge. Off the drive; nothing drives into it yet.
  */
 const stationLane: RoadPiece[] = [
   { id: 'r-lane-14', kind: 'straight', col: 14, row: 7, rotation: 0 },
   { id: 'r-lane-corner', kind: 'curve', col: 13, row: 7, rotation: 1 },
   { id: 'r-lane-13', kind: 'straight', col: 13, row: 8, rotation: 1 },
   { id: 'r-car-park', kind: 'car-park', col: 13, row: 9, rotation: 1 },
+  { id: 'r-car-park-east', kind: 'car-park-annex', col: 14, row: 9, rotation: 1 },
 ];
 
 /**

@@ -47,9 +47,14 @@ export function isPieceKind(kind: unknown): kind is PieceKind {
   return kind === 'straight' || kind === 'curve' || kind === 'turnout-left' || kind === 'turnout-right';
 }
 
-/** True for the kinds a road may be made of: straight, curve and the road-only tee and car park. */
+/** True for the kinds a road may be made of: straight, curve and the road-only tee, car park and car-park annex. */
 export function isRoadKind(kind: unknown): kind is RoadPieceKind {
-  return kind === 'straight' || kind === 'curve' || kind === 'tee' || kind === 'car-park';
+  return kind === 'straight' || kind === 'curve' || kind === 'tee' || kind === 'car-park' || kind === 'car-park-annex';
+}
+
+/** True for the two kinds of tarmac that make up a car park: the car park itself and its annex. */
+export function isCarParkKind(kind: unknown): kind is 'car-park' | 'car-park-annex' {
+  return kind === 'car-park' || kind === 'car-park-annex';
 }
 
 /** A tee's ports at rotation 0: the through pair, then the stem. */
@@ -60,16 +65,29 @@ export function teeStem(piece: Pick<RoadPiece, 'rotation'>): Heading {
   return rotateHeading(TEE_PORTS[2], piece.rotation);
 }
 
-/** A car park's entrance heading: `'W'` at rotation 0, turning clockwise with the rotation. */
+/**
+ * A car park's entrance heading: `'W'` at rotation 0, turning clockwise with the rotation.
+ * For an annex this is the bay axis it shares with its car park (it has no port there).
+ */
 export function carParkEntrance(piece: Pick<RoadPiece, 'rotation'>): Heading {
   return rotateHeading('W', piece.rotation);
 }
 
 /**
+ * The two headings across a car park's entrance axis, `N` and `S` at rotation 0
+ * turning clockwise: the sides an annex may stand on.
+ */
+export function carParkSides(piece: Pick<RoadPiece, 'rotation'>): [Heading, Heading] {
+  return [rotateHeading('N', piece.rotation), rotateHeading('S', piece.rotation)];
+}
+
+/**
  * Every port of a road piece: the two ports of a straight or curve, a
  * tee's through pair followed by its stem, or a car park's one entrance.
+ * A car-park annex has none.
  */
 export function roadPortsOf(piece: Pick<RoadPiece, 'kind' | 'rotation'>): Heading[] {
+  if (piece.kind === 'car-park-annex') return [];
   if (piece.kind === 'car-park') return [carParkEntrance(piece)];
   if (piece.kind === 'tee') return TEE_PORTS.map((h) => rotateHeading(h, piece.rotation));
   return [...portsOf({ kind: piece.kind, rotation: piece.rotation })];
