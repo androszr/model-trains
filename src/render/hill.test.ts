@@ -6,7 +6,7 @@ import { portalPlacements } from '../track/geometry';
 import { hillBounds, hillClearance, orderedTunnelSpan } from '../track/hill';
 import { buildLoopPath } from '../track/path';
 import { makeLayout } from '../track/testLayouts';
-import type { Hill, TrackPiece } from '../track/types';
+import type { Hill, Layout, TrackPiece } from '../track/types';
 import { wagonPoses } from '../track/wagons';
 import { buildHill, FACADE_THICKNESS } from './hill';
 import { buildLocomotive, LOCOMOTIVE_LENGTH, placeLocomotive } from './locomotive';
@@ -27,7 +27,7 @@ function mesh(root: Object3D, name: string): Mesh {
 }
 
 function surfaceVertices(): Vector3[] {
-  const position = mesh(buildHill(sampleLayout), 'hill-surface').geometry.getAttribute('position');
+  const position = mesh(buildHill(sampleLayout), 'mound').geometry.getAttribute('position');
   return Array.from({ length: position.count }, (_, i) => new Vector3().fromBufferAttribute(position, i));
 }
 
@@ -45,7 +45,23 @@ describe('buildHill', () => {
   it('holds a surface, two portals and a lining', () => {
     const group = buildHill(sampleLayout);
     expect(group.name).toBe('hill');
-    expect(group.children.map((c) => c.name)).toEqual(['hill-surface', 'portal-N', 'portal-S', 'tunnel-lining']);
+    expect(group.children.map((c) => c.name)).toEqual(['mound', 'portal-N', 'portal-S', 'tunnel-lining']);
+  });
+
+  it('draws the mound alone when the tunnel list cannot be read', () => {
+    const broken: Layout = { ...sampleLayout, hill: { ...hill, tunnel: { pieceIds: [] } } };
+    const group = buildHill(broken);
+    expect(group.children.map((c) => c.name)).toEqual(['mound']);
+    const b = hillBounds(hill);
+    const vertices = (group.children[0] as Mesh).geometry.getAttribute('position');
+    let top = 0;
+    for (let i = 0; i < vertices.count; i += 1) {
+      expect(vertices.getX(i)).toBeGreaterThanOrEqual(b.minX - 1e-9);
+      expect(vertices.getX(i)).toBeLessThanOrEqual(b.maxX + 1e-9);
+      top = Math.max(top, vertices.getY(i));
+    }
+    expect(top).toBeGreaterThan(hill.height * 0.9);
+    expect(top).toBeLessThanOrEqual(hill.height + 1e-9);
   });
 
   it('is an empty group without a hill', () => {
@@ -78,7 +94,7 @@ describe('buildHill', () => {
   });
 
   it('faces the mound upward', () => {
-    const geometry = mesh(buildHill(sampleLayout), 'hill-surface').geometry;
+    const geometry = mesh(buildHill(sampleLayout), 'mound').geometry;
     const normal = geometry.getAttribute('normal');
     const centre = Array.from({ length: normal.count }, (_, i) => new Vector3().fromBufferAttribute(normal, i));
     expect(centre.every((n) => n.y > 0)).toBe(true);
@@ -110,7 +126,7 @@ describe('buildHill', () => {
 
   it('casts and receives shadows on the surface and portals, and lines the tunnel unlit', () => {
     const group = buildHill(sampleLayout);
-    for (const name of ['hill-surface', 'portal-N', 'portal-S']) {
+    for (const name of ['mound', 'portal-N', 'portal-S']) {
       expect(mesh(group, name).castShadow).toBe(true);
       expect(mesh(group, name).receiveShadow).toBe(true);
     }

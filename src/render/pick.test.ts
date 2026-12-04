@@ -4,7 +4,7 @@ import { stationsOf } from '../track/stations';
 import { describe, expect, it } from 'vitest';
 import { junction, makeLayout, oval, passingLoop } from '../track/testLayouts';
 import { boardSize, cellCenter } from '../track/geometry';
-import { pickCell, pickStation, pickTurnout } from './pick';
+import { pickCell, pickHill, pickStation, pickTurnout } from './pick';
 import { buildWorld } from './world';
 
 /** A camera straight above board cell (col, row) of `layout`, looking down. */
@@ -110,5 +110,27 @@ describe('pickStation', () => {
   it('finds nothing in a world without stations', () => {
     const plain = makeLayout(oval(0, 0, 3), 5, 2);
     expect(pickStation(above(plain, 1, 1), { x: 0, y: 0 }, buildWorld(plain))).toBeNull();
+  });
+});
+
+describe('pickHill', () => {
+  const hill = sampleLayout.hill;
+  if (!hill) throw new Error('the sample has a hill');
+  const { col, row } = hill.footprint;
+
+  it('finds the hill square under the ray', () => {
+    const world = buildWorld(sampleLayout);
+    expect(pickHill(above(sampleLayout, col + 1, row + 1), { x: 0, y: 0 }, world, sampleLayout.board)).toEqual({ col: col + 1, row: row + 1 });
+  });
+
+  it('finds nothing over open grass', () => {
+    const world = buildWorld(sampleLayout);
+    expect(pickHill(above(sampleLayout, col + 10, row + 1), { x: 0, y: 0 }, world, sampleLayout.board)).toBeNull();
+  });
+
+  it('finds nothing in a layout without a hill', () => {
+    const bare = { ...sampleLayout, hill: undefined };
+    const world = buildWorld(bare);
+    expect(pickHill(above(bare, col + 1, row + 1), { x: 0, y: 0 }, world, bare.board)).toBeNull();
   });
 });

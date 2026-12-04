@@ -1,7 +1,7 @@
 import { Group, Mesh, MeshBasicMaterial, PlaneGeometry } from 'three';
 import { CELL_SIZE } from '../track/constants';
 import { type Cell, cellCenter } from '../track/geometry';
-import { hillBounds, hillHeightAt, orderedTunnelSpan, tunnelAxis } from '../track/hill';
+import { footprintAxis, hillBounds, hillHeightAt, orderedTunnelSpan, tunnelAxis } from '../track/hill';
 import type { Layout } from '../track/types';
 import { cellKey } from '../track/pieces';
 import { PALETTE } from './palette';
@@ -36,8 +36,8 @@ export function buildHighlights(cells: readonly Cell[], lift: (cell: Cell) => nu
 export function hillLift(layout: Layout): (cell: Cell) => number {
   const hill = layout.hill;
   const span = hill ? orderedTunnelSpan(layout.pieces, hill.tunnel.pieceIds) : null;
-  if (!hill || !span) return () => 0;
-  const axis = tunnelAxis(span);
+  if (!hill) return () => 0;
+  const axis = span ? tunnelAxis(span) : footprintAxis(hill.footprint);
   const bounds = hillBounds(hill);
   return (cell) => {
     const x0 = cell.col * CELL_SIZE;

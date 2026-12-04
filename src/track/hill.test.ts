@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ARCH_WALL, ARCH_WIDTH, HILL_CAMERA_MARGIN, HILL_END_FACTOR, MIN_HILL_HEIGHT } from './constants';
-import { hillBounds, hillClearance, hillHeightAt, orderedTunnelSpan, tunnelAxis } from './hill';
+import { footprintAxis, hillBounds, hillClearance, hillHeightAt, orderedTunnelSpan, tunnelAxis } from './hill';
 import { circle, WEST_RUN, westHill, westLoop } from './testLayouts';
 import type { Hill, TrackPiece } from './types';
 
@@ -123,5 +123,16 @@ describe('hillClearance', () => {
     expect(hillClearance({})).toBe(0);
     expect(hillClearance({ hill })).toBeCloseTo(hill.height + HILL_CAMERA_MARGIN, 12);
     expect(hillClearance({ hill: westHill({ height: 1.6 }) })).toBeCloseTo(1.6 + HILL_CAMERA_MARGIN, 12);
+  });
+});
+
+describe('footprintAxis', () => {
+  it('runs north to south for a taller or square footprint', () => {
+    expect(footprintAxis({ cols: 3, rows: 4 })).toBe('ns');
+    expect(footprintAxis({ cols: 3, rows: 3 })).toBe('ns');
+  });
+
+  it('runs east to west for a wider footprint', () => {
+    expect(footprintAxis({ cols: 4, rows: 3 })).toBe('ew');
   });
 });
