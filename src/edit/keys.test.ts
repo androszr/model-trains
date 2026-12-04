@@ -13,6 +13,13 @@ describe('editActionForKey', () => {
     expect(editActionForKey(press('B'))).toEqual({ type: 'toggle' });
   });
 
+  it('T flips the layer, either case', () => {
+    expect(editActionForKey(press('t'))).toEqual({ type: 'layer' });
+    expect(editActionForKey(press('T'))).toEqual({ type: 'layer' });
+    expect(editActionForKey(press('t', { ctrlKey: true }))).toBeNull();
+    expect(editActionForKey(press('T', { target: { tagName: 'INPUT' } }))).toBeNull();
+  });
+
   it('1 to 6 pick the tools in order', () => {
     TOOLS.forEach((tool, i) => expect(editActionForKey(press(String(i + 1)))).toEqual({ type: 'tool', tool }));
   });

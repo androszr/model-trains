@@ -1,11 +1,11 @@
 /**
  * Which editor action a key press means: B switches editing on and off, 1 to 6
- * pick a tool. Pure; a real `KeyboardEvent` is accepted structurally.
+ * pick a tool, T flips between the track and the road layer. Pure; a real `KeyboardEvent` is accepted structurally.
  */
 import { isTypingTarget, type KeyLike } from '../drive/keys';
 import { type Tool, TOOLS } from './edit';
 
-export type EditKeyAction = { type: 'toggle' } | { type: 'tool'; tool: Tool };
+export type EditKeyAction = { type: 'toggle' } | { type: 'tool'; tool: Tool } | { type: 'layer' };
 
 /** `null` for a held-down repeat, a press with Alt, Control or Command, keys typed into a field, and anything else. */
 export function editActionForKey(event: KeyLike): EditKeyAction | null {
@@ -13,6 +13,7 @@ export function editActionForKey(event: KeyLike): EditKeyAction | null {
   if (event.altKey || event.ctrlKey || event.metaKey) return null;
   if (isTypingTarget(event.target)) return null;
   if (event.key === 'b' || event.key === 'B') return { type: 'toggle' };
+  if (event.key === 't' || event.key === 'T') return { type: 'layer' };
   if (/^[1-6]$/.test(event.key)) {
     const tool = TOOLS[Number(event.key) - 1];
     return tool ? { type: 'tool', tool } : null;
