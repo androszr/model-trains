@@ -4,7 +4,9 @@
  * rules are `edit.ts`, the key mapping `keys.ts`. A finger tap and a mouse
  * click both arrive as `click`. Every text write is `textContent`.
  */
+import { MAX_HILL_HEIGHT, MIN_HILL_HEIGHT } from '../track/constants';
 import { type Layer, LAYERS, type Tool, TOOLS } from './edit';
+import { HILL_HEIGHT_STEP } from './hill';
 import { editActionForKey } from './keys';
 import { type HistoryAction, historyActionForKey } from './historyKeys';
 
@@ -13,6 +15,10 @@ export interface EditElements {
   toggle: HTMLElement | null;
   tools: HTMLElement | null;
   problems: HTMLElement | null;
+  /** The `.edit-hill` row: the height slider, its readout and the hint; hidden unless the layout has a hill. */
+  hill?: HTMLElement | null;
+  hillHeight?: HTMLInputElement | null;
+  hillValue?: HTMLElement | null;
   /** The Clear board button. */
   clear?: HTMLElement | null;
   /** The in-page Yes / No question; its buttons carry `data-confirm="yes"` and `"no"`. */
@@ -24,6 +30,8 @@ export interface EditHandlers {
   onTool(tool: Tool): void;
   onLayer(layer: Layer): void;
   onHistory(action: HistoryAction): void;
+  onHillHeight(height: number): void;
+  onHillStep(delta: -1 | 1): void;
   onClear(): void;
   onConfirmClear(): void;
   onCancelClear(): void;
@@ -37,6 +45,8 @@ export interface EditView {
   note: string | null;
   canUndo: boolean;
   canRedo: boolean;
+  /** The hill's height, or `null` for no hill (or not editing): the row is hidden. */
+  hillHeight: number | null;
   /** The Clear board question is open: everything else in the editor waits for the answer. */
   confirming: boolean;
 }
@@ -72,7 +82,14 @@ function keepFocusOff(target: HTMLElement | null): (event: MouseEvent) => void {
 
 /** Every element may be `null`: the keyboard still works and nothing is painted. */
 export function attachEditControls(elements: EditElements | undefined, handlers: EditHandlers): EditControls {
-  const { panel = null, toggle = null, tools = null, problems = null, clear = null, confirm = null } = elements ?? {};
+  const { panel = null, toggle = null, tools = null, problems = null, hill = null, hillHeight = null, hillValue = null, clear = null, confirm = null } = elements ?? {};
+  if (hillHeight) {
+    // The page carries no number of its own: the range is the checker's.
+    hillHeight.min = String(MIN_HILL_HEIGHT);
+    hillHeight.max = String(MAX_HILL_HEIGHT);
+    hillHeight.step = String(HILL_HEIGHT_STEP);
+  }
+  const onHillInput = (): void => handlers.onHillHeight(hillHeight?.valueAsNumber ?? Number.NaN);
   const onToggleClick = (): void => handlers.onToggle();
   const onToolClick = (event: MouseEvent): void => {
     if (!(event.target instanceof Element)) return;
@@ -131,6 +148,7 @@ export function attachEditControls(elements: EditElements | undefined, handlers:
     if (!action) return;
     event.preventDefault();
     if (action.type === 'toggle') handlers.onToggle();
+    else if (action.type === 'hill-height') handlers.onHillStep(action.delta);
     else if (action.type === 'layer') {
       if (lastView?.editing) handlers.onLayer(lastView.layer === 'track' ? 'road' : 'track');
     } else handlers.onTool(action.tool);
@@ -141,6 +159,7 @@ export function attachEditControls(elements: EditElements | undefined, handlers:
   tools?.addEventListener('click', onToolClick);
   tools?.addEventListener('mousedown', onToolsMouseDown);
   window.addEventListener('keydown', onKeyDown);
+  hillHeight?.addEventListener('input', onHillInput);
   clear?.addEventListener('click', onClearClick);
   clear?.addEventListener('mousedown', onClearMouseDown);
   confirm?.addEventListener('click', onConfirmClick);
@@ -152,6 +171,7 @@ export function attachEditControls(elements: EditElements | undefined, handlers:
   let lastText: string | undefined;
   let lastCanUndo: boolean | undefined;
   let lastCanRedo: boolean | undefined;
+  let lastHill: number | null | undefined;
   let lastConfirming = false;
   return {
     render(view) {
@@ -163,6 +183,8 @@ export function attachEditControls(elements: EditElements | undefined, handlers:
           else clear?.focus?.();
         }
         clear?.setAttribute('aria-disabled', String(view.confirming));
+        // The height slider waits for the answer too, like every other editor control.
+        if (hillHeight) hillHeight.disabled = view.confirming;
       }
       lastConfirming = view.confirming;
       // Written only on change: nothing here is worth a layout pass it does not need.
@@ -195,6 +217,14 @@ export function attachEditControls(elements: EditElements | undefined, handlers:
       }
       lastCanUndo = view.canUndo;
       lastCanRedo = view.canRedo;
+      if (view.hillHeight !== lastHill) {
+        if (hill) hill.hidden = view.hillHeight === null;
+        if (view.hillHeight !== null) {
+          if (hillHeight) hillHeight.value = String(view.hillHeight);
+          if (hillValue) hillValue.textContent = view.hillHeight.toFixed(1);
+        }
+      }
+      lastHill = view.hillHeight;
       const text = view.note ? (view.problems ? `${view.note}\n${view.problems}` : view.note) : view.problems;
       if (text !== lastText && problems) {
         problems.textContent = text;
@@ -208,6 +238,7 @@ export function attachEditControls(elements: EditElements | undefined, handlers:
       tools?.removeEventListener('click', onToolClick);
       tools?.removeEventListener('mousedown', onToolsMouseDown);
       window.removeEventListener('keydown', onKeyDown);
+      hillHeight?.removeEventListener('input', onHillInput);
       clear?.removeEventListener('click', onClearClick);
       clear?.removeEventListener('mousedown', onClearMouseDown);
       confirm?.removeEventListener('click', onConfirmClick);

@@ -111,4 +111,15 @@ describe('isTypingTarget', () => {
     expect(isTypingTarget({ tagName: 'textarea' })).toBe(true);
     expect(isTypingTarget({ isContentEditable: true })).toBe(true);
   });
+
+  it('leaves a focused range slider its arrow keys but not the other throttle keys', () => {
+    const range = { tagName: 'INPUT', type: 'range' };
+    expect(throttleActionForKey({ key: 'ArrowUp', code: 'ArrowUp', repeat: false, altKey: false, ctrlKey: false, metaKey: false, target: range })).toBeNull();
+    expect(throttleActionForKey({ key: 'w', code: 'KeyW', repeat: false, altKey: false, ctrlKey: false, metaKey: false, target: range })).not.toBeNull();
+  });
+
+  it('is false for a range slider, true for a text input', () => {
+    expect(isTypingTarget({ tagName: 'INPUT', type: 'range' })).toBe(false);
+    expect(isTypingTarget({ tagName: 'INPUT', type: 'text' })).toBe(true);
+  });
 });

@@ -53,6 +53,10 @@ export function disposeTree(root: Object3D): void {
   for (const texture of textures) texture.dispose();
 }
 
+export type EditablePart = 'road' | 'track' | 'scenery' | 'hill';
+
+const ALL_EDITABLE: readonly EditablePart[] = ['road', 'track', 'scenery', 'hill'];
+
 /**
  * Swaps the child called `name` for `build()`, freeing the old one; the new group takes its
  * predecessor's place among the children, so the order the world is built in is kept.
@@ -74,14 +78,15 @@ function swapChild(world: Group, name: string, build: () => Object3D): void {
 }
 
 /**
- * Swaps the `road`, `track` and `scenery` children for fresh builds of `layout`,
- * freeing the old ones. The board, hill, stations, turnouts, crossings and the train
- * are left alone: an ordinary edit never changes what they are drawn from.
+ * Swaps the named children (by default `road`, `track`, `scenery` and `hill`) for
+ * fresh builds of `layout`, freeing the old ones; each keeps its place among the
+ * children. The board, stations, turnouts, crossings and the train are left alone:
+ * an ordinary edit never changes what they are drawn from. A hill drag passes
+ * `['hill']` to rebuild the mound alone.
  */
-export function rebuildEditable(world: Group, layout: Layout): void {
-  swapChild(world, 'road', () => buildRoad(layout));
-  swapChild(world, 'track', () => buildTrack(layout));
-  swapChild(world, 'scenery', () => buildScenery(layout));
+export function rebuildEditable(world: Group, layout: Layout, parts: readonly EditablePart[] = ALL_EDITABLE): void {
+  const fresh: Record<EditablePart, () => Group> = { road: () => buildRoad(layout), track: () => buildTrack(layout), scenery: () => buildScenery(layout), hill: () => buildHill(layout) };
+  for (const name of parts) swapChild(world, name, fresh[name]);
 }
 
 /**

@@ -41,4 +41,15 @@ describe('editActionForKey', () => {
   it('ignores keys typed into a field', () => {
     expect(editActionForKey(press('B', { target: { tagName: 'INPUT' } }))).toBeNull();
   });
+
+  it('[ and ] nudge the hill height, but not with Control held', () => {
+    expect(editActionForKey(press('['))).toEqual({ type: 'hill-height', delta: -1 });
+    expect(editActionForKey(press(']'))).toEqual({ type: 'hill-height', delta: 1 });
+    expect(editActionForKey(press(']', { ctrlKey: true }))).toBeNull();
+  });
+
+  it('still reads its keys while the hill slider has focus', () => {
+    expect(editActionForKey(press(']', { target: { tagName: 'INPUT', type: 'range' } }))).toEqual({ type: 'hill-height', delta: 1 });
+    expect(editActionForKey(press('b', { target: { tagName: 'INPUT', type: 'range' } }))).toEqual({ type: 'toggle' });
+  });
 });

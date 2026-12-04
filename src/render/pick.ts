@@ -61,3 +61,20 @@ export function pickStation(camera: Camera, ndc: { x: number; y: number }, world
   }
   return null;
 }
+
+/**
+ * The board square under the ray's first hit on the drawn hill (the mound, a
+ * portal or the lining), or `null` when the ray misses it or the layout has
+ * none. Against the drawn mound on purpose: from an oblique view the grass
+ * square under a finger on the hill's top can lie behind it.
+ */
+export function pickHill(camera: Camera, ndc: { x: number; y: number }, world: Object3D, board: Layout['board']): Cell | null {
+  const hill = world.children.find((child) => child.name === 'hill');
+  if (!hill || hill.children.length === 0) return null;
+  world.updateWorldMatrix(true, true);
+  camera.updateMatrixWorld();
+  raycaster.setFromCamera(new Vector2(ndc.x, ndc.y), camera);
+  const hit = raycaster.intersectObjects(hill.children, true)[0];
+  if (!hit) return null;
+  return cellAt({ x: hit.point.x - world.position.x, z: hit.point.z - world.position.z }, board);
+}

@@ -1,7 +1,7 @@
 import { BufferGeometry, DoubleSide, ExtrudeGeometry, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, Shape } from 'three';
 import { ARCH_TOP, ARCH_WALL, ARCH_WIDTH } from '../track/constants';
 import { portalPlacements, tunnelLiningLines } from '../track/geometry';
-import { hillBounds, hillHeightAt, orderedTunnelSpan, type TunnelAxis, tunnelAxis } from '../track/hill';
+import { footprintAxis, hillBounds, hillHeightAt, orderedTunnelSpan, type TunnelAxis, tunnelAxis } from '../track/hill';
 import type { Heading, Hill, Layout, PortalPlacement } from '../track/types';
 import { PALETTE } from './palette';
 import { Soup, sweepBox } from './sweep';
@@ -56,7 +56,7 @@ function buildSurface(hill: Hill, axis: TunnelAxis): Mesh {
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
   const mesh = shadowed(new Mesh(geometry, new MeshStandardMaterial({ color: PALETTE.hillGrass, roughness: 1 })));
-  mesh.name = 'hill-surface';
+  mesh.name = 'mound';
   return mesh;
 }
 
@@ -110,8 +110,11 @@ function buildPortal(hill: Hill, axis: TunnelAxis, placement: PortalPlacement): 
 /**
  * The hill over the layout's tunnel: a grassy mound, a stone facade with an
  * arched mouth at each end and an unlit dark lining inside, all in one group
- * named `hill` in board space. Empty without a hill. Mobile and desktop share
- * this one tree.
+ * named `hill` in board space. Empty without a hill. When the tunnel list
+ * cannot be read as one straight run (the editor can leave it so, and the
+ * checker says why) the mound alone is drawn, along the footprint's longer
+ * side, so the person still sees what they are shaping. Mobile and desktop
+ * share this one tree.
  */
 export function buildHill(layout: Layout): Group {
   const group = new Group();
@@ -119,9 +122,12 @@ export function buildHill(layout: Layout): Group {
   const hill = layout.hill;
   if (!hill) return group;
   const span = orderedTunnelSpan(layout.pieces, hill.tunnel.pieceIds);
-  // Validated before drawing; an unreadable span draws nothing rather than throw.
-  if (!span) return group;
-  const axis = tunnelAxis(span);
+  const axis = span ? tunnelAxis(span) : footprintAxis(hill.footprint);
+  // Validated before drawing; an unreadable span draws the mound alone rather than throw.
+  if (!span) {
+    group.add(buildSurface(hill, axis));
+    return group;
+  }
 
   const portals = portalPlacements(span).map((placement) => buildPortal(hill, axis, placement));
 

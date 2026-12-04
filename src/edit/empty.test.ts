@@ -4,7 +4,8 @@ import { isSingleClosedLoop } from '../track/connectivity';
 import { circle } from '../track/testLayouts';
 import { validateLayout } from '../track/validate';
 import { canLeaveEditing, checkLayout, describeProblems, EMPTY_BOARD_LINE, leaveRefusal } from './edit';
-import { emptyLayout, isBare } from './empty';
+import { emptyLayout, isBare, isWholeSwap } from './empty';
+import { setHillHeight, shapeHill } from './hill';
 
 describe('emptyLayout', () => {
   const empty = emptyLayout(sampleLayout);
@@ -51,5 +52,31 @@ describe('emptyLayout', () => {
     const check = checkLayout({ ...empty, pieces: circle(3, 3) });
     expect(canLeaveEditing(check)).toBe(true);
     expect(describeProblems(check)).toBe('');
+  });
+});
+
+describe('isWholeSwap', () => {
+  const hill = sampleLayout.hill;
+  if (!hill) throw new Error('the sample layout has a hill');
+
+  it('a clear and its undo are whole swaps', () => {
+    const empty = emptyLayout(sampleLayout);
+    expect(isWholeSwap(sampleLayout, empty)).toBe(true);
+    expect(isWholeSwap(empty, sampleLayout)).toBe(true);
+  });
+
+  it('a hill raised or moved is an ordinary edit', () => {
+    const raised = setHillHeight(sampleLayout, hill.height + 0.5);
+    expect(raised.hill).not.toBe(sampleLayout.hill);
+    expect(isWholeSwap(sampleLayout, raised)).toBe(false);
+    const moved = shapeHill(sampleLayout, { ...hill.footprint, col: hill.footprint.col + 1 });
+    expect(moved.hill).not.toBe(sampleLayout.hill);
+    expect(isWholeSwap(sampleLayout, moved)).toBe(false);
+  });
+
+  it('a hill that comes or goes is a whole swap', () => {
+    const noHill = { ...sampleLayout, hill: undefined };
+    expect(isWholeSwap(sampleLayout, noHill)).toBe(true);
+    expect(isWholeSwap(noHill, sampleLayout)).toBe(true);
   });
 });

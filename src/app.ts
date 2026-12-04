@@ -3,9 +3,11 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { canChangeWagons, changeWagons } from './drive/consist';
 import { attachThrottleControls, attachTrainControls, attachWagonControls } from './drive/controls';
 import { attachEditControls, type EditElements } from './edit/controls';
+import { attachDrag } from './edit/dragListener';
+import { dragHill, HILL_HEIGHT_STEP, type HillDrag, sameHill, setHillHeight, shapeHill, startHillDrag } from './edit/hill';
 import { type EditHistory, resumeHistory, pushEdit, undo, redo, canUndo, canRedo } from './edit/history';
 import { applyTool, canLeaveEditing, checkLayout, describeProblems, type Layer, type LayoutCheck, leaveRefusal, type Tool } from './edit/edit';
-import { emptyLayout, isBare } from './edit/empty';
+import { emptyLayout, isBare, isWholeSwap } from './edit/empty';
 import { attachPanelControls, type PanelElements } from './drive/panelControls';
 import type { PanelId } from './drive/panels';
 import { attachTap, isPrimaryPress } from './drive/tapListener';
@@ -93,7 +95,7 @@ import { animatePerson, PERSON_NAME } from './render/person';
 import { buildRoom } from './render/room';
 import { CAMERA_MARGIN, clampInsideRoom, clampViewTarget, deskView, refitOffset, roomBox, roomReach } from './render/roomCamera';
 import { ROAD_TOP } from './render/road';
-import { pickCell, pickStation, pickTurnout } from './render/pick';
+import { pickCell, pickHill, pickStation, pickTurnout } from './render/pick';
 import { placeTag } from './render/stationTag';
 import { buildHighlights, hillLift } from './render/highlight';
 import { RAIL_TOP } from './render/track';
@@ -330,6 +332,7 @@ export function startApp(
   // Just over the hill's peak, or 0. The camera's own floor (`clearance`,
   // set in `resize`) adds the near clip's reach on top, which depends on the
   // window's aspect.
+  // A `let`: editing the hill's height changes it, and `refitClearance` follows.
   let hillTop = hillClearance(layout);
   let clearance = 0;
   let framed = 0;
@@ -361,6 +364,16 @@ export function startApp(
   const panelsUi = attachPanelControls(ui.panels ?? {}, store, { canHover: ui.canHover ?? false });
   const remembered = readSetting(store, cameraPoseSlot);
 
+  // The close limit, the camera's floor and the near clip all follow the hill's height; the
+  // editor calls this again when the height changes, so a taller hill is cleared on the next frame.
+  const refitClearance = (): void => {
+    const close = closeLimits(closestZoom(boardRadius, controls.maxDistance), hillTop, FOV_DEGREES, camera.aspect, controls.maxDistance);
+    controls.minDistance = close.minDistance;
+    clearance = close.clearance;
+    camera.near = close.near;
+    camera.updateProjectionMatrix();
+  };
+
   const resize = (): void => {
     const view = computeViewport(window.innerWidth, window.innerHeight, window.devicePixelRatio);
     renderer.setPixelRatio(view.pixelRatio);
@@ -371,16 +384,12 @@ export function startApp(
     controls.maxDistance = Math.max(fit * 2, roomReach(bounds));
     // Never closer than the floor, so `polarLimit` can always hold the height,
     // and the floor high enough that the near clip never cuts into the hill.
-    const close = closeLimits(closestZoom(boardRadius, controls.maxDistance), hillTop, FOV_DEGREES, view.aspect, controls.maxDistance);
-    controls.minDistance = close.minDistance;
-    clearance = close.clearance;
     camera.aspect = view.aspect;
     // Both clips follow the board: full zoom-out never cuts its far edge, and
     // the near clip is pushed out as far as the closest zoom allows so the
     // depth buffer can still separate the thin layers of the table far away.
-    camera.near = close.near;
     camera.far = farPlane(controls.maxDistance, boardRadius);
-    camera.updateProjectionMatrix();
+    refitClearance();
     // First frame: the view left last visit, pulled back inside the limits
     // just computed, or else from the south and above with the whole board in
     // view. After that, keep the person's zoom relative to the new framing, so
@@ -914,8 +923,12 @@ export function startApp(
   // Set once a whole layout has been swapped in place (clear, or its undo): the crossings, turnouts and people this app holds are then stale, so leaving restarts the app even when the layout is the original one again.
   let rebuiltWhole = false;
   let highlights: Group | null = null;
-  // The hill stands over its squares, so a pad there is lifted to clear the mound.
-  let lifted = hillLift(layout);
+  // True while the last undo step is a run of height changes, so a slider drag is one step.
+  let heightRun = false;
+  // The hill drag in progress, if any: the press began on the drawn mound.
+  let hillDrag: HillDrag | null = null;
+  // Set when a hill drag really changed the layout: the press's tap, if it is classified as one, is then not a tool use.
+  let dragChangedLayout = false;
   const dropHighlights = (): void => {
     if (!highlights) return;
     world.remove(highlights);
@@ -930,13 +943,13 @@ export function startApp(
     if (ui.throttle) ui.throttle.hidden = !shown;
   };
   const renderEdit = (problems: string): void =>
-    editUi?.render({ editing, tool, layer, problems, note, canUndo: canUndo(history), canRedo: canRedo(history), confirming });
+    editUi?.render({ editing, tool, layer, problems, note, canUndo: canUndo(history), canRedo: canRedo(history), hillHeight: editing && draft.hill ? draft.hill.height : null, confirming });
   const refreshProblems = (): LayoutCheck => {
     const check = checkLayout(draft);
     const lit = new Map<string, Cell>();
     for (const issue of check.issues) for (const cell of issueCells(draft, issue)) lit.set(cellKey(cell.col, cell.row), cell);
     dropHighlights();
-    highlights = buildHighlights([...lit.values()], lifted);
+    highlights = buildHighlights([...lit.values()], hillLift(draft)); // the hill stands over its squares: a pad there clears the mound
     world.add(highlights);
     renderEdit(describeProblems(check));
     return check;
@@ -956,6 +969,8 @@ export function startApp(
     refreshProblems();
   };
   const leaveEditing = (): void => {
+    // A hill drag still in progress is finished first, so its step is in the history before the layout is handed on.
+    finishHillDrag();
     const check = refreshProblems();
     if (!canLeaveEditing(check)) {
       note = leaveRefusal(check);
@@ -976,22 +991,74 @@ export function startApp(
     renderEdit('');
   };
   const showDraft = (next: Layout): void => {
-    const whole = next.hill !== draft.hill || next.structures !== draft.structures || isBare(next) !== isBare(draft);
+    const whole = isWholeSwap(draft, next);
     draft = next;
+    heightRun = false;
+    if (hillClearance(draft) !== hillTop) {
+      hillTop = hillClearance(draft);
+      refitClearance();
+    }
     if (whole) {
-      // A whole layout was swapped (the table cleared, or that undone): nothing of the old one stays drawn.
+      // Nothing of the old layout stays drawn.
       rebuildAll(world, draft, { yardIds });
       rebuiltWhole = true;
       // The people drawn at start-up belong to the old stations: none on a table without any.
       people.group.visible = waitingFigures.group.visible = stationsOf(draft).length > 0;
-      hillTop = hillClearance(draft);
-      lifted = hillLift(draft);
-      resize();
     } else rebuildEditable(world, draft);
     // New windows are new materials: gather the glow parts again and relight once.
     glow = collectGlow(scene);
     shownBlend = Number.NaN;
     refreshProblems();
+  };
+  // Ends the drag (the press let go, a second finger landed, or editing is being left): the orbit controls
+  // come back, and the whole drag is one undo step — or none, when the hill is back where it began.
+  const finishHillDrag = (): void => {
+    if (!hillDrag) return;
+    hillDrag = null;
+    controls.enabled = true;
+    const settled = history.present;
+    if (draft === settled) return;
+    if (sameHill(draft.hill, settled.hill)) {
+      draft = settled;
+      rebuildEditable(world, draft, ['hill']);
+    } else {
+      dragChangedLayout = true;
+      heightRun = false;
+      history = pushEdit(history, draft);
+      note = null;
+    }
+    refreshProblems();
+  };
+  // Redraws just the hill and runs the checker again: the drag and the height both go through here.
+  const redrawHill = (next: Layout): void => {
+    if (next === draft) return;
+    draft = next;
+    rebuildEditable(world, draft, ['hill']);
+    refreshProblems();
+  };
+  const setHeight = (height: number): void => {
+    // Ignored while a hill drag is held, so one drag stays one undo step, and while the Clear board question is open.
+    if (hillDrag || confirming) return;
+    const next = setHillHeight(draft, height);
+    if (next === draft) return;
+    const before = history.past[history.past.length - 1];
+    if (heightRun && before && sameHill(before.hill, next.hill)) {
+      // Back where the run began: no step at all, and the layout is the one it was.
+      history = { past: history.past.slice(0, -1), present: before, future: [] };
+      heightRun = false;
+      note = null;
+      hillTop = hillClearance(before);
+      refitClearance();
+      redrawHill(before);
+      return;
+    }
+    hillTop = hillClearance(next);
+    refitClearance();
+    // A run of height changes is one undo step.
+    history = heightRun ? { ...history, present: next, future: [] } : pushEdit(history, next);
+    heightRun = true;
+    note = null;
+    redrawHill(next);
   };
   const editUi = ui.edit
     ? attachEditControls(ui.edit, {
@@ -1001,7 +1068,7 @@ export function startApp(
           else enterEditing();
         },
         onClear: () => {
-          if (!editing || confirming) return;
+          if (!editing || confirming || hillDrag) return;
           confirming = true;
           note = null;
           refreshProblems();
@@ -1019,7 +1086,10 @@ export function startApp(
           showDraft(history.present);
         },
         onHistory: (action) => {
-          if (!editing || confirming) return;
+          // Ignored while a hill drag is held, as the height is: undoing under a live drag would let the
+          // drag's next move lay its stale starting hill over the undone layout and drop the redo steps.
+          // The Clear board question waits for its answer too.
+          if (!editing || hillDrag || confirming) return;
           const next = action === 'undo' ? undo(history) : redo(history);
           if (next === history) return;
           history = next;
@@ -1040,20 +1110,58 @@ export function startApp(
           if (editing) refreshProblems();
           else renderEdit('');
         },
+        onHillHeight: (height) => {
+          if (editing) setHeight(height);
+        },
+        onHillStep: (delta) => {
+          if (editing && draft.hill) setHeight(draft.hill.height + delta * HILL_HEIGHT_STEP);
+        },
       })
     : null;
   renderEdit('');
   const detachEditTap = attachTap(canvas, (clientX, clientY) => {
     if (!editing || confirming) return;
+    // A press that grabbed the hill and really moved it is a drag, not a tool use; one that moved nothing is a tap.
+    if (dragChangedLayout) {
+      dragChangedLayout = false;
+      return;
+    }
     const cell = pickCell(camera, pointerToNdc(clientX, clientY, canvas.getBoundingClientRect()), draft, world.position);
     if (!cell) return;
     const result = applyTool(draft, tool, cell, layout, layer);
     note = result.note;
     if (result.layout !== draft) {
+      heightRun = false;
       history = pushEdit(history, result.layout);
       showDraft(history.present);
     } else refreshProblems();
-  }, undefined, isPrimaryPress);
+  }, undefined, (event) => {
+    dragChangedLayout = false;
+    return isPrimaryPress(event);
+  });
+  // Pressing on the drawn hill while editing drags it a whole square at a time. The grab runs in the
+  // capture phase, before the orbit controls' own press, and switches them off until the press ends.
+  const detachHillDrag = attachDrag(canvas, {
+    grab(event) {
+      if (!editing || confirming || !draft.hill || !isPrimaryPress(event)) return false;
+      const ndc = pointerToNdc(event.clientX, event.clientY, canvas.getBoundingClientRect());
+      // Which part of the hill comes from the mound under the pointer, how far it moved from the grass plane.
+      const handleCell = pickHill(camera, ndc, world, draft.board);
+      if (!handleCell) return false;
+      const from = pickCell(camera, ndc, draft, world.position) ?? handleCell;
+      const drag = startHillDrag(draft.hill, handleCell, from);
+      if (!drag) return false;
+      hillDrag = drag;
+      controls.enabled = false;
+      return true;
+    },
+    move(event) {
+      if (!editing || !hillDrag || !draft.hill) return;
+      const to = pickCell(camera, pointerToNdc(event.clientX, event.clientY, canvas.getBoundingClientRect()), draft, world.position);
+      if (to) redrawHill(shapeHill(draft, dragHill(hillDrag, to, draft.board)));
+    },
+    end: () => finishHillDrag(),
+  });
   const placementOf = (object: Object3D): SoundPlacement => {
     object.getWorldPosition(enginePosition).applyMatrix4(camera.matrixWorldInverse);
     return soundPlacement({
@@ -1381,6 +1489,7 @@ export function startApp(
     canvas.removeEventListener('pointercancel', onTouchUp);
     detachTap();
     detachEditTap();
+    detachHillDrag();
     editUi?.dispose();
     // The view is written now, so a fresh app started on an edited layout opens where this one stood.
     onPageHide();

@@ -58,6 +58,14 @@ describe('hillLift', () => {
     expect(pads?.position.y).toBeGreaterThan(HIGHLIGHT_Y);
   });
 
+  it('still lifts a pad over a hill whose tunnel list cannot be read', () => {
+    const hill = sampleLayout.hill;
+    if (!hill) throw new Error('the sample has a hill');
+    const broken = { ...sampleLayout, hill: { ...hill, tunnel: { pieceIds: [] } } };
+    const { col, row, cols, rows } = hill.footprint;
+    expect(hillLift(broken)({ col: col + Math.floor(cols / 2), row: row + Math.floor(rows / 2) })).toBeGreaterThan(0.5 * hill.height);
+  });
+
   it('is 0 everywhere for a layout without a hill', () => {
     expect(hillLift({ ...sampleLayout, hill: undefined })({ col: 1, row: 1 })).toBe(0);
   });

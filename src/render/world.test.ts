@@ -13,6 +13,7 @@ import { findLocomotive, LOCOMOTIVE_NAME } from './locomotive';
 import { buildRoad } from './road';
 import { RAIL_TOP } from './track';
 import { applyTool } from '../edit/edit';
+import { setHillHeight, shapeHill } from '../edit/hill';
 import { emptyLayout } from '../edit/empty';
 import { buildWorld, disposeTree, rebuildAll, rebuildEditable } from './world';
 
@@ -315,15 +316,16 @@ describe('buildWorld and the room', () => {
 describe('rebuildEditable', () => {
   const edited = (): Layout => applyTool(applyTool(sampleLayout, 'tree', { col: 0, row: 0 }).layout, 'straight', { col: 1, row: 0 }).layout;
 
-  it('swaps the road, track and scenery for fresh builds and keeps every other part', () => {
+  it('swaps the road, track, scenery and hill for fresh builds and keeps every other part', () => {
     const world = buildWorld(sampleLayout);
     const before = new Map(world.children.map((c) => [c.name, c]));
     const next = edited();
     rebuildEditable(world, next);
-    for (const name of ['board', 'turnouts', 'hill', 'stations', 'crossings', 'locomotive']) expect(world.getObjectByName(name)).toBe(before.get(name));
+    for (const name of ['board', 'turnouts', 'stations', 'crossings', 'locomotive']) expect(world.getObjectByName(name)).toBe(before.get(name));
     expect(world.getObjectByName('road')).not.toBe(before.get('road'));
     expect(world.getObjectByName('track')).not.toBe(before.get('track'));
     expect(world.getObjectByName('scenery')).not.toBe(before.get('scenery'));
+    expect(world.getObjectByName('hill')).not.toBe(before.get('hill'));
     expect(world.children.filter((c) => c.name === 'track')).toHaveLength(1);
     expect(world.children.filter((c) => c.name === 'scenery')).toHaveLength(1);
   });
@@ -373,6 +375,42 @@ describe('rebuildEditable', () => {
     rebuildEditable(world, edited());
     expect(disposed).toBe(geometries.size);
     expect(geometries.size).toBeGreaterThan(0);
+  });
+});
+
+describe('rebuildEditable and the hill', () => {
+  const peak = (world: Group): number => (find(world, 'mound') as Mesh).geometry.boundingBox?.max.y ?? 0;
+
+  it('the default parts redraw the hill at its new height', () => {
+    const world = buildWorld(sampleLayout);
+    const old = find(world, 'hill');
+    expect(peak(world)).toBeCloseTo(1, 6);
+    rebuildEditable(world, setHillHeight(sampleLayout, 1.6));
+    expect(find(world, 'hill')).not.toBe(old);
+    expect(peak(world)).toBeCloseTo(1.6, 6);
+  });
+
+  it('asking for the hill alone leaves the track and scenery instances in place', () => {
+    const world = buildWorld(sampleLayout);
+    const before = new Map(world.children.map((c) => [c.name, c]));
+    const names = world.children.map((c) => c.name);
+    rebuildEditable(world, shapeHill(sampleLayout, { col: 8, row: 9, cols: 3, rows: 5 }), ['hill']);
+    expect(world.getObjectByName('track')).toBe(before.get('track'));
+    expect(world.getObjectByName('scenery')).toBe(before.get('scenery'));
+    expect(world.getObjectByName('road')).toBe(before.get('road'));
+    expect(world.getObjectByName('hill')).not.toBe(before.get('hill'));
+    expect(world.children.map((c) => c.name)).toEqual(names);
+  });
+
+  it('frees every geometry of the hill it drops', () => {
+    const world = buildWorld(sampleLayout);
+    const dropped = new Set<Mesh>();
+    find(world, 'hill').traverse((n) => (n as Mesh).isMesh && dropped.add(n as Mesh));
+    let disposed = 0;
+    for (const mesh of dropped) mesh.geometry.addEventListener('dispose', () => (disposed += 1));
+    rebuildEditable(world, setHillHeight(sampleLayout, 1.5), ['hill']);
+    expect(disposed).toBe(new Set([...dropped].map((m) => m.geometry)).size);
+    expect(dropped.size).toBeGreaterThan(0);
   });
 });
 

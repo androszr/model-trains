@@ -1,11 +1,11 @@
 /**
  * Which editor action a key press means: B switches editing on and off, 1 to 6
- * pick a tool, T flips between the track and the road layer. Pure; a real `KeyboardEvent` is accepted structurally.
+ * pick a tool, T flips between the track and the road layer, [ and ] nudge the hill's height. Pure; a real `KeyboardEvent` is accepted structurally.
  */
 import { isTypingTarget, type KeyLike } from '../drive/keys';
 import { type Tool, TOOLS } from './edit';
 
-export type EditKeyAction = { type: 'toggle' } | { type: 'tool'; tool: Tool } | { type: 'layer' };
+export type EditKeyAction = { type: 'toggle' } | { type: 'tool'; tool: Tool } | { type: 'layer' } | { type: 'hill-height'; delta: -1 | 1 };
 
 /** `null` for a held-down repeat, a press with Alt, Control or Command, keys typed into a field, and anything else. */
 export function editActionForKey(event: KeyLike): EditKeyAction | null {
@@ -18,5 +18,7 @@ export function editActionForKey(event: KeyLike): EditKeyAction | null {
     const tool = TOOLS[Number(event.key) - 1];
     return tool ? { type: 'tool', tool } : null;
   }
+  if (event.key === '[') return { type: 'hill-height', delta: -1 };
+  if (event.key === ']') return { type: 'hill-height', delta: 1 };
   return null;
 }

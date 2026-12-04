@@ -19,3 +19,12 @@ export function emptyLayout(layout: Layout): Layout {
 export function isBare(layout: Layout): boolean {
   return layout.pieces.length === 0 && layout.scenery.length === 0 && (layout.road ?? []).length === 0 && (layout.structures ?? []).length === 0 && !layout.hill;
 }
+
+/**
+ * True when going from `before` to `after` swaps the whole layout (the table cleared, or that
+ * undone), so every drawn part must be built again: the structures change, the table goes bare or
+ * stops being bare, or the hill comes or goes. A hill moved, stretched or raised is an ordinary edit.
+ */
+export function isWholeSwap(before: Layout, after: Layout): boolean {
+  return after.structures !== before.structures || isBare(after) !== isBare(before) || !after.hill !== !before.hill;
+}

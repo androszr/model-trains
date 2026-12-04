@@ -4,7 +4,7 @@
  */
 import { CELL_SIZE, HILL_CAMERA_MARGIN, HILL_END_FACTOR } from './constants';
 import { cellKey, headingStep, oppositeHeading, portsOf } from './pieces';
-import type { Heading, Hill, Layout, TrackPiece } from './types';
+import type { CellRect, Heading, Hill, Layout, TrackPiece } from './types';
 
 export type TunnelAxis = 'ns' | 'ew';
 
@@ -78,6 +78,11 @@ export function orderedTunnelSpan(pieces: readonly TrackPiece[], ids: readonly s
 export function tunnelAxis(span: readonly TrackPiece[]): TunnelAxis {
   const first = span[0];
   return first && portsOf(first).includes('N') ? 'ns' : 'ew';
+}
+
+/** The way a mound runs when its tunnel cannot say: along its longer side (a square runs north–south). */
+export function footprintAxis(footprint: Pick<CellRect, 'cols' | 'rows'>): TunnelAxis {
+  return footprint.rows >= footprint.cols ? 'ns' : 'ew';
 }
 
 /** The hill's footprint in board units. */
