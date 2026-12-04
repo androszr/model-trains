@@ -4,7 +4,8 @@ import { canChangeWagons, changeWagons } from './drive/consist';
 import { attachThrottleControls, attachTrainControls, attachWagonControls } from './drive/controls';
 import { attachEditControls, type EditElements } from './edit/controls';
 import { type EditHistory, resumeHistory, pushEdit, undo, redo, canUndo, canRedo } from './edit/history';
-import { applyTool, canLeaveEditing, checkLayout, describeProblems, type Layer, type LayoutCheck, type Tool } from './edit/edit';
+import { applyTool, canLeaveEditing, checkLayout, describeProblems, type Layer, type LayoutCheck, leaveRefusal, type Tool } from './edit/edit';
+import { emptyLayout, isBare } from './edit/empty';
 import { attachPanelControls, type PanelElements } from './drive/panelControls';
 import type { PanelId } from './drive/panels';
 import { attachTap, isPrimaryPress } from './drive/tapListener';
@@ -101,7 +102,7 @@ import { clampCameraPose, closeLimits, closestZoom, computeViewport, farPlane, f
 import { buildCoaches } from './render/coaches';
 import { buildWagons, placeWagons, setConsistLength, showCrates, WAGON_WHEEL_RADIUS } from './render/wagons';
 import { spinWheels } from './render/wheels';
-import { buildWorld, disposeTree, rebuildEditable } from './render/world';
+import { buildWorld, disposeTree, rebuildAll, rebuildEditable } from './render/world';
 import { barriersWanted, createCrossingState, crossingSpan, levelCrossings, stepCrossing, trainExtent } from './track/crossings';
 import { boardSize, type Cell } from './track/geometry';
 import { issueCells } from './track/issues';
@@ -329,7 +330,7 @@ export function startApp(
   // Just over the hill's peak, or 0. The camera's own floor (`clearance`,
   // set in `resize`) adds the near clip's reach on top, which depends on the
   // window's aspect.
-  const hillTop = hillClearance(layout);
+  let hillTop = hillClearance(layout);
   let clearance = 0;
   let framed = 0;
   // After Look at desk, until Focus board, 0 or Follow train: the screen's centre may rest anywhere over the room's floor.
@@ -908,9 +909,13 @@ export function startApp(
   let tool: Tool = 'straight';
   let layer: Layer = 'track';
   let note: string | null = null;
+  // The Clear board question is open: taps, tools and Done editing wait for the answer.
+  let confirming = false;
+  // Set once a whole layout has been swapped in place (clear, or its undo): the crossings, turnouts and people this app holds are then stale, so leaving restarts the app even when the layout is the original one again.
+  let rebuiltWhole = false;
   let highlights: Group | null = null;
   // The hill stands over its squares, so a pad there is lifted to clear the mound.
-  const lifted = hillLift(layout);
+  let lifted = hillLift(layout);
   const dropHighlights = (): void => {
     if (!highlights) return;
     world.remove(highlights);
@@ -925,7 +930,7 @@ export function startApp(
     if (ui.throttle) ui.throttle.hidden = !shown;
   };
   const renderEdit = (problems: string): void =>
-    editUi?.render({ editing, tool, layer, problems, note, canUndo: canUndo(history), canRedo: canRedo(history) });
+    editUi?.render({ editing, tool, layer, problems, note, canUndo: canUndo(history), canRedo: canRedo(history), confirming });
   const refreshProblems = (): LayoutCheck => {
     const check = checkLayout(draft);
     const lit = new Map<string, Cell>();
@@ -938,6 +943,7 @@ export function startApp(
   };
   const enterEditing = (): void => {
     editing = true;
+    confirming = false;
     setFollowing(false);
     throttle = createThrottle();
     throttleUi.render(throttle);
@@ -952,16 +958,17 @@ export function startApp(
   const leaveEditing = (): void => {
     const check = refreshProblems();
     if (!canLeaveEditing(check)) {
-      note = 'Fix these before the train can come back.';
+      note = leaveRefusal(check);
       renderEdit(describeProblems(check));
       return;
     }
-    if (draft !== layout && ui.edit) {
+    if ((draft !== layout || rebuiltWhole) && ui.edit) {
       ui.onLayoutSettled?.(draft);
       ui.edit.onLayout(draft, history);
       return;
     }
     editing = false;
+    confirming = false;
     note = null;
     dropHighlights();
     setTrainShown(true);
@@ -969,8 +976,18 @@ export function startApp(
     renderEdit('');
   };
   const showDraft = (next: Layout): void => {
+    const whole = next.hill !== draft.hill || next.structures !== draft.structures || isBare(next) !== isBare(draft);
     draft = next;
-    rebuildEditable(world, draft);
+    if (whole) {
+      // A whole layout was swapped (the table cleared, or that undone): nothing of the old one stays drawn.
+      rebuildAll(world, draft, { yardIds });
+      rebuiltWhole = true;
+      // The people drawn at start-up belong to the old stations: none on a table without any.
+      people.group.visible = waitingFigures.group.visible = stationsOf(draft).length > 0;
+      hillTop = hillClearance(draft);
+      lifted = hillLift(draft);
+      resize();
+    } else rebuildEditable(world, draft);
     // New windows are new materials: gather the glow parts again and relight once.
     glow = collectGlow(scene);
     shownBlend = Number.NaN;
@@ -978,9 +995,31 @@ export function startApp(
   };
   const editUi = ui.edit
     ? attachEditControls(ui.edit, {
-        onToggle: () => (editing ? leaveEditing() : enterEditing()),
+        onToggle: () => {
+          if (confirming) return;
+          if (editing) leaveEditing();
+          else enterEditing();
+        },
+        onClear: () => {
+          if (!editing || confirming) return;
+          confirming = true;
+          note = null;
+          refreshProblems();
+        },
+        onCancelClear: () => {
+          confirming = false;
+          refreshProblems();
+        },
+        onConfirmClear: () => {
+          if (!confirming) return;
+          confirming = false;
+          note = null;
+          // A clear is one undoable step, like any edit; clearing a bare table changes nothing.
+          if (!isBare(draft)) history = pushEdit(history, emptyLayout(draft));
+          showDraft(history.present);
+        },
         onHistory: (action) => {
-          if (!editing) return;
+          if (!editing || confirming) return;
           const next = action === 'undo' ? undo(history) : redo(history);
           if (next === history) return;
           history = next;
@@ -988,12 +1027,14 @@ export function startApp(
           showDraft(history.present);
         },
         onTool: (next) => {
+          if (confirming) return;
           tool = next;
           note = null;
           if (editing) refreshProblems();
           else renderEdit('');
         },
         onLayer: (next) => {
+          if (confirming) return;
           layer = next;
           note = null;
           if (editing) refreshProblems();
@@ -1003,7 +1044,7 @@ export function startApp(
     : null;
   renderEdit('');
   const detachEditTap = attachTap(canvas, (clientX, clientY) => {
-    if (!editing) return;
+    if (!editing || confirming) return;
     const cell = pickCell(camera, pointerToNdc(clientX, clientY, canvas.getBoundingClientRect()), draft, world.position);
     if (!cell) return;
     const result = applyTool(draft, tool, cell, layout, layer);

@@ -5,7 +5,7 @@ import { traceLoops } from '../track/connectivity';
 import { makeLayout, oval } from '../track/testLayouts';
 import { decodeSavedLayout, encodeSavedLayout } from '../track/savedLayout';
 import type { Layout, RoadPiece, TrackPiece } from '../track/types';
-import { applyTool, canLeaveEditing, checkLayout, describeProblems, LAYERS, nextId, TOOLS } from './edit';
+import { applyTool, canLeaveEditing, checkLayout, describeProblems, EMPTY_BOARD_LINE, LAYERS, leaveRefusal, loopLine, nextId, NO_LOOP_LINE, TOOLS } from './edit';
 
 const empty = makeLayout([], 6, 6);
 const loop = (): Layout => makeLayout(oval(1, 1, 2), 6, 6);
@@ -171,7 +171,7 @@ describe('checkLayout, canLeaveEditing and describeProblems', () => {
     const lines = describeProblems(check).split('\n');
     expect(lines[0]).toBe(`${check.issues.length + 1} problems:`);
     expect(lines).toHaveLength(check.issues.length + 2);
-    expect(lines.at(-1)).toMatch(/not one closed loop/);
+    expect(lines.at(-1)).toMatch(/No closed loop yet/);
   });
 
   it('puts the piece back and everything clears', () => {
@@ -202,7 +202,7 @@ describe('checkLayout, canLeaveEditing and describeProblems', () => {
     const rings = makeLayout([...oval(0, 0, 1, 'a'), ...oval(0, 4, 1, 'b')], 6, 8);
     expect(checkLayout(rings).issues).toEqual([]);
     expect(canLeaveEditing(checkLayout(rings))).toBe(false);
-    expect(describeProblems(checkLayout(rings))).toBe('1 problem:\n- The track is not one closed loop, so the train has nowhere to run.');
+    expect(describeProblems(checkLayout(rings))).toBe(`1 problem:\n- ${NO_LOOP_LINE}`);
     expect(canLeaveEditing(checkLayout(empty))).toBe(false);
   });
 
@@ -402,5 +402,33 @@ describe('applyTool on the road layer', () => {
     while (layout.road?.find((r) => r.col === at.col && r.row === at.row)?.rotation !== original.rotation) layout = applyTool(layout, 'rotate', at, sampleLayout, 'road').layout;
     expect(layout.road?.find((r) => r.col === at.col && r.row === at.row)).toEqual(original);
     expect(forecourtHasStreet(layout, station)).toBe(true);
+  });
+});
+
+describe('loop wording and the refusal reason', () => {
+  // Two clean rings: no complaint from the checker, yet no single loop.
+  const open = makeLayout([...oval(0, 0, 1, 'a'), ...oval(0, 4, 1, 'b')], 6, 8);
+
+  it('loopLine says empty table, no loop yet, or nothing', () => {
+    expect(loopLine(checkLayout(empty))).toBe(EMPTY_BOARD_LINE);
+    expect(loopLine(checkLayout(open))).toBe(NO_LOOP_LINE);
+    expect(loopLine(checkLayout(sampleLayout))).toBeNull();
+  });
+
+  it('describeProblems on an empty table carries the empty-table line', () => {
+    expect(describeProblems(checkLayout(empty))).toBe(`1 problem:\n- ${EMPTY_BOARD_LINE}`);
+  });
+
+  it('leaveRefusal is blank when leaving is allowed and the loop reason when that is all that is wrong', () => {
+    expect(leaveRefusal(checkLayout(sampleLayout))).toBe('');
+    expect(leaveRefusal(checkLayout(empty))).toBe(EMPTY_BOARD_LINE);
+    expect(leaveRefusal(checkLayout(open))).toBe(NO_LOOP_LINE);
+  });
+
+  it('leaveRefusal points at the list when the checker has complaints', () => {
+    const [, ...rest] = sampleLayout.pieces;
+    const broken = { ...sampleLayout, pieces: rest };
+    expect(checkLayout(broken).issues.length).toBeGreaterThan(0);
+    expect(leaveRefusal(checkLayout(broken))).toBe('Fix these before the train can come back.');
   });
 });

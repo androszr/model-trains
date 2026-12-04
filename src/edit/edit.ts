@@ -161,6 +161,8 @@ export function applyTool(layout: Layout, tool: Tool, cell: Cell, origin?: Layou
 export interface LayoutCheck {
   issues: LayoutIssue[];
   singleLoop: boolean;
+  /** How many track pieces there are; 0 reads as an empty table. */
+  pieceCount: number;
 }
 
 /**
@@ -175,7 +177,7 @@ function oneLoop(layout: Layout): boolean {
 
 /** The checker's verdict plus the editor's own question: is the track one closed loop? */
 export function checkLayout(layout: Layout): LayoutCheck {
-  return { issues: validateLayout(layout), singleLoop: oneLoop(layout) };
+  return { issues: validateLayout(layout), singleLoop: oneLoop(layout), pieceCount: Array.isArray(layout.pieces) ? layout.pieces.length : 0 };
 }
 
 /** The train may come back only when the checker has no complaint and the track is one closed loop. */
@@ -183,12 +185,27 @@ export function canLeaveEditing(check: LayoutCheck): boolean {
   return check.issues.length === 0 && check.singleLoop;
 }
 
-const LOOP_LINE = 'The track is not one closed loop, so the train has nowhere to run.';
+export const EMPTY_BOARD_LINE = 'The table is empty — lay some track; the train waits until it forms one closed loop.';
+export const NO_LOOP_LINE = 'No closed loop yet — the train waits until the track forms one loop.';
+
+/** Why the train is not back: `null` when the track is one closed loop; the empty-table wording on a bare table. */
+export function loopLine(check: LayoutCheck): string | null {
+  if (check.singleLoop) return null;
+  return check.pieceCount === 0 ? EMPTY_BOARD_LINE : NO_LOOP_LINE;
+}
+
+/** The note shown when Done editing is refused: `''` when it may be left; the loop's own reason when that is all that is wrong. */
+export function leaveRefusal(check: LayoutCheck): string {
+  if (canLeaveEditing(check)) return '';
+  if (check.issues.length > 0) return 'Fix these before the train can come back.';
+  return loopLine(check) ?? '';
+}
 
 /** `''` when the layout may be left; otherwise a count line, then one `- ` line per problem, the loop line last. */
 export function describeProblems(check: LayoutCheck): string {
   if (canLeaveEditing(check)) return '';
   const lines = check.issues.map((issue) => `- ${issue.message}`);
-  if (!check.singleLoop) lines.push(`- ${LOOP_LINE}`);
+  const loop = loopLine(check);
+  if (loop) lines.push(`- ${loop}`);
   return [lines.length === 1 ? '1 problem:' : `${lines.length} problems:`, ...lines].join('\n');
 }
