@@ -4,7 +4,7 @@
  * with `col`, `z` grows south with `row`; north is −z. No rendering types.
  */
 import { CAR_PARK_BAY_DEPTH, CAR_PARK_BAY_SETBACK, CAR_PARK_BAY_WIDTH, CAR_PARK_BAYS, CELL_SIZE, CURVE_RADIUS, CURVE_SEGMENTS, ROAD_LINE_WIDTH, ROAD_WIDTH, SIDEWALK_WIDTH, SLEEPER_SPACING, TRACK_GAUGE, TREE_SCATTER } from './constants';
-import { carParkEntrance, divergingPort, headingStep, isTurnout, portsOf, rotateHeading, teeStem } from './pieces';
+import { carParkEntrance, carParkSides, divergingPort, headingStep, isCarParkKind, isTurnout, portsOf, rotateHeading, teeStem } from './pieces';
 import type { TurnoutRoute } from './turnouts';
 import type { Heading, Layout, PieceKind, Point2, PortalPlacement, SleeperPlacement, TrackPiece } from './types';
 
@@ -200,7 +200,7 @@ export function railLines(piece: PieceShape): [Point2[], Point2[]] {
 }
 
 /** What the road geometry needs of a road piece. */
-export type RoadShape = Pick<TrackPiece, 'col' | 'row' | 'rotation'> & { kind: PieceKind | 'tee' | 'car-park' };
+export type RoadShape = Pick<TrackPiece, 'col' | 'row' | 'rotation'> & { kind: PieceKind | 'tee' | 'car-park' | 'car-park-annex' };
 
 /**
  * A tee as its parts: the through leg (a straight with the tee's rotation, run
@@ -214,10 +214,10 @@ export function teeLegs(piece: RoadShape): { through: PieceShape; stem: Heading 
   };
 }
 
-/** The shape a road piece is walked and offset as: a tee is its through leg, a car park a straight along its entrance axis. */
+/** The shape a road piece is walked and offset as: a tee is its through leg, a car park (or annex) a straight along its entrance axis. */
 function roadLeg(piece: RoadShape): PieceShape {
   if (piece.kind === 'tee') return teeLegs(piece).through;
-  if (piece.kind === 'car-park') return { kind: 'straight', col: piece.col, row: piece.row, rotation: piece.rotation };
+  if (isCarParkKind(piece.kind)) return { kind: 'straight', col: piece.col, row: piece.row, rotation: piece.rotation };
   return piece as PieceShape;
 }
 
@@ -227,6 +227,11 @@ function roadLeg(piece: RoadShape): PieceShape {
  * semantics. A tee gives its through leg.
  */
 export function roadCenterline(piece: RoadShape): Point2[] {
+  if (piece.kind === 'car-park-annex') {
+    // The aisle running across the annex, from one side to the other.
+    const [first, second] = carParkSides(piece);
+    return [portPoint(piece.col, piece.row, first), portPoint(piece.col, piece.row, second)];
+  }
   if (piece.kind === 'car-park') {
     // The aisle: from the entrance port to the middle of the square.
     return [portPoint(piece.col, piece.row, carParkEntrance(piece)), cellCenter(piece.col, piece.row)];
@@ -252,14 +257,16 @@ type Strip = [Point2[], Point2[]];
  * direction, turned into board space for the piece's rotation.
  */
 function localStrip(piece: RoadShape, left: [number, number][], right: [number, number][]): Strip {
+  return [left.map((point) => localPoint(piece, point)), right.map((point) => localPoint(piece, point))];
+}
+
+/** A point in a piece's local frame (origin the cell centre, x east, z south at rotation 0) turned into board space. */
+function localPoint(piece: RoadShape, [x, z]: [number, number]): Point2 {
   const centre = cellCenter(piece.col, piece.row);
-  const place = ([x, z]: [number, number]): Point2 => {
-    let dx = x;
-    let dz = z;
-    for (let turn = 0; turn < piece.rotation; turn += 1) [dx, dz] = [-dz, dx];
-    return { x: centre.x + dx * CELL_SIZE, z: centre.z + dz * CELL_SIZE };
-  };
-  return [left.map(place), right.map(place)];
+  let dx = x;
+  let dz = z;
+  for (let turn = 0; turn < piece.rotation; turn += 1) [dx, dz] = [-dz, dx];
+  return { x: centre.x + dx * CELL_SIZE, z: centre.z + dz * CELL_SIZE };
 }
 
 /**
@@ -270,7 +277,7 @@ function localStrip(piece: RoadShape, left: [number, number][], right: [number, 
  * stem's port, so no two strips cover the same ground.
  */
 export function roadSurface(piece: RoadShape, width = ROAD_WIDTH): Strip[] {
-  if (piece.kind === 'car-park') {
+  if (isCarParkKind(piece.kind)) {
     // A car park is tarmac wall to wall; `width` does not apply.
     const edge = CELL_SIZE / 2;
     return [localStrip(piece, [[-edge, -edge], [edge, -edge]], [[-edge, edge], [edge, edge]])];
@@ -313,6 +320,23 @@ export function carParkBays(piece: RoadShape, width = ROAD_LINE_WIDTH): Strip[] 
 }
 
 /**
+ * The centre of each of a car park square's `CAR_PARK_BAYS` bays in board
+ * space, in divider order: the parking logic's list of bay positions. An annex
+ * has the same bays as a car park at the same rotation.
+ */
+export function carParkBayCentres(piece: RoadShape): Point2[] {
+  const back = CELL_SIZE / 2 - CAR_PARK_BAY_SETBACK;
+  const front = back - CAR_PARK_BAY_DEPTH;
+  const x = (front + back) / 2;
+  const centres: Point2[] = [];
+  for (let k = 0; k < CAR_PARK_BAYS; k += 1) {
+    const z = (k - CAR_PARK_BAYS / 2 + 0.5) * CAR_PARK_BAY_WIDTH;
+    centres.push(localPoint(piece, [x, z]));
+  }
+  return centres;
+}
+
+/**
  * The sidewalk strips of a road piece, each `[left, right]` side lines, each
  * `width` wide and just outside the road's edges. A straight or curve has two.
  * A tee has five: one full strip on the side away from the stem, two short
@@ -320,7 +344,7 @@ export function carParkBays(piece: RoadShape, width = ROAD_LINE_WIDTH): Strip[] 
  * two stem strips from the through road's edge to the stem port, none overlapping.
  */
 export function sidewalkStrips(piece: RoadShape, width = SIDEWALK_WIDTH): Strip[] {
-  if (piece.kind === 'car-park') return [];
+  if (isCarParkKind(piece.kind)) return [];
   const half = ROAD_WIDTH / 2;
   const outer = half + width;
   const edge = CELL_SIZE / 2;

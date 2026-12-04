@@ -52,10 +52,10 @@ export interface Station {
 export type Structure = Station;
 
 /**
- * The kinds a road may be made of: the track's two, plus the road-only T-junction and car park.
- * `'car-park'` was added without a `version` bump: an older build reports `unknown-kind` for it.
+ * The kinds a road may be made of: the track's two, plus the road-only T-junction, car park and car-park annex.
+ * `'car-park'` and `'car-park-annex'` were added without a `version` bump: an older build reports `unknown-kind` for them.
  */
-export type RoadPieceKind = 'straight' | 'curve' | 'tee' | 'car-park';
+export type RoadPieceKind = 'straight' | 'curve' | 'tee' | 'car-park' | 'car-park-annex';
 
 /**
  * A piece of road: the same grid semantics as a `TrackPiece` (a straight or a
@@ -64,7 +64,11 @@ export type RoadPieceKind = 'straight' | 'curve' | 'tee' | 'car-park';
  * to the S; each rotation step turns all three clockwise. A `car-park` is a
  * whole square of tarmac with one port, its entrance (W at rotation 0, turning
  * clockwise with the rotation), and painted bays at the back; its `sidewalks`
- * mark is ignored. `sidewalks` is
+ * mark is ignored. A `car-park-annex` is a whole square of tarmac with bays
+ * along the same edge as its car park (its `rotation` is read exactly as a car
+ * park's) and no port of its own: it is joined to the car park, or another
+ * annex, that it stands beside across the entrance axis with the same
+ * rotation. Its `sidewalks` mark is ignored. `sidewalks` is
  * optional: absent (or anything but `true`) means a plain road with no
  * sidewalks.
  */

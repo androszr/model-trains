@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allPortsOf, carParkEntrance, cellKey, divergingPort, headingStep, isPieceKind, isRoadKind, oppositeHeading, portsOf, roadPortsOf, rotateHeading, teeStem } from './pieces';
+import { allPortsOf, carParkEntrance, carParkSides, cellKey, divergingPort, headingStep, isCarParkKind, isPieceKind, isRoadKind, oppositeHeading, portsOf, roadPortsOf, rotateHeading, teeStem } from './pieces';
 import type { Heading, Rotation } from './types';
 
 const HEADINGS: Heading[] = ['N', 'E', 'S', 'W'];
@@ -146,5 +146,27 @@ describe('road car park', () => {
   it('is a road kind but not a track kind', () => {
     expect(isRoadKind('car-park')).toBe(true);
     expect(isPieceKind('car-park')).toBe(false);
+  });
+
+  it('has an annex kind with no ports at any rotation', () => {
+    expect(isRoadKind('car-park-annex')).toBe(true);
+    expect(isPieceKind('car-park-annex')).toBe(false);
+    expect(isCarParkKind('car-park')).toBe(true);
+    expect(isCarParkKind('car-park-annex')).toBe(true);
+    expect(isCarParkKind('tee')).toBe(false);
+    for (const rotation of [0, 1, 2, 3] as const) {
+      expect(roadPortsOf({ kind: 'car-park-annex', rotation })).toEqual([]);
+    }
+  });
+
+  it('has sides across the entrance axis', () => {
+    const expected: [Heading, Heading][] = [['N', 'S'], ['E', 'W'], ['S', 'N'], ['W', 'E']];
+    for (const rotation of [0, 1, 2, 3] as const) {
+      const sides = carParkSides({ rotation });
+      expect(sides).toEqual(expected[rotation]);
+      const entrance = carParkEntrance({ rotation });
+      expect(sides).not.toContain(entrance);
+      expect(sides).not.toContain(oppositeHeading(entrance));
+    }
   });
 });

@@ -2,6 +2,7 @@ import { Box3, BoxGeometry, DataTexture, DirectionalLight, Group, InstancedMesh,
 import { describe, expect, it } from 'vitest';
 import { sampleLayout } from '../layouts/sample';
 import { traceLoops } from '../track/connectivity';
+import { ROAD_LINE_WIDTH } from '../track/constants';
 import { boardSize, cellCenter, sleeperPlacements } from '../track/geometry';
 import { buildLoopPath } from '../track/path';
 import { circle, junction, makeLayout, must, oval } from '../track/testLayouts';
@@ -85,11 +86,27 @@ describe('buildWorld', () => {
     expect(asphalt.max.x - asphalt.min.x).toBeCloseTo(1, 9);
     expect(asphalt.max.z - asphalt.min.z).toBeCloseTo(1, 9);
     const line = new Box3().setFromObject(find(road, 'road-line'));
-    // The lines lie on top of the tarmac, so compare across the board only.
-    expect(line.min.x).toBeGreaterThanOrEqual(asphalt.min.x);
-    expect(line.max.x).toBeLessThanOrEqual(asphalt.max.x);
-    expect(line.min.z).toBeGreaterThanOrEqual(asphalt.min.z);
-    expect(line.max.z).toBeLessThanOrEqual(asphalt.max.z);
+    // The lines lie on top of the tarmac; the outer dividers sit on its edge, so allow half a line width.
+    const slack = ROAD_LINE_WIDTH / 2 + 1e-6;
+    expect(line.min.x).toBeGreaterThanOrEqual(asphalt.min.x - slack);
+    expect(line.max.x).toBeLessThanOrEqual(asphalt.max.x + slack);
+    expect(line.min.z).toBeGreaterThanOrEqual(asphalt.min.z - slack);
+    expect(line.max.z).toBeLessThanOrEqual(asphalt.max.z + slack);
+  });
+
+  it('draws a car park with an annex as two squares of tarmac, doubled bay lines and no kerb', () => {
+    const single = buildRoad(makeLayout([], 4, 4, [], undefined, [{ id: 'p', kind: 'car-park', col: 1, row: 1, rotation: 0 }]));
+    const layout = makeLayout([], 4, 4, [], undefined, [
+      { id: 'p', kind: 'car-park', col: 1, row: 1, rotation: 0, sidewalks: true },
+      { id: 'x', kind: 'car-park-annex', col: 1, row: 2, rotation: 0, sidewalks: true },
+    ]);
+    const road = buildRoad(layout);
+    expect(road.children.map((c) => c.name)).toEqual(['asphalt', 'road-line']);
+    const asphalt = new Box3().setFromObject(find(road, 'asphalt'));
+    expect(asphalt.max.x - asphalt.min.x).toBeCloseTo(1, 9);
+    expect(asphalt.max.z - asphalt.min.z).toBeCloseTo(2, 9);
+    const count = (group: Group, name: string): number => ((find(group, name) as Mesh).geometry.getAttribute('position') as { count: number }).count;
+    expect(count(road, 'road-line')).toBe(2 * count(single, 'road-line'));
   });
 
   it('draws an empty road group for a layout without a road', () => {

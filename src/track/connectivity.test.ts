@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isSingleClosedLoop, roadConnected, roadRoute, traceLoops, traceSiding } from './connectivity';
+import { carParkSquares, isSingleClosedLoop, roadConnected, roadRoute, traceLoops, traceSiding } from './connectivity';
 import { circle, makeLayout, passingLoop } from './testLayouts';
 import type { RoadPiece } from './types';
 
@@ -183,6 +183,39 @@ describe('roads with a tee', () => {
     const layout = makeLayout([], 4, 4, [], undefined, [r('n', 'straight', 1, 0, 1), r('t', 'tee', 1, 1, 3), r('s', 'straight', 1, 2, 1), r('p', 'car-park', 2, 1, 0)]);
     expect(roadConnected(layout)).toContain('p');
     expect(roadRoute(layout)).toEqual(['n', 't', 's']);
+  });
+
+  describe('car park annexes', () => {
+    // A tee at (1,1) (through N-S, stem E) feeds a car park p at (2,1), rotation 0 (entrance W, bays against E).
+    const base = (): RoadPiece[] => [r('n', 'straight', 1, 0, 1), r('t', 'tee', 1, 1, 3), r('s', 'straight', 1, 2, 1), r('p', 'car-park', 2, 1, 0)];
+    const build = (extra: RoadPiece[]) => makeLayout([], 5, 4, [], undefined, [...base(), ...extra]);
+
+    it('reaches an annex beside the car park but never drives into it', () => {
+      const layout = build([r('x', 'car-park-annex', 2, 0, 0)]);
+      expect(roadConnected(layout)).toContain('x');
+      expect(roadRoute(layout)).not.toContain('x');
+    });
+
+    it('reaches a chain of annexes and lists the whole car park from any square', () => {
+      const layout = build([r('x', 'car-park-annex', 2, 0, 0), r('y', 'car-park-annex', 2, 2, 0)]);
+      expect(roadConnected(layout)).toEqual(expect.arrayContaining(['x', 'y']));
+      expect(carParkSquares(layout, 'p').map((q) => q.id)).toEqual(['p', 'x', 'y']);
+      expect(carParkSquares(layout, 'x').map((q) => q.id).sort()).toEqual(['p', 'x', 'y']);
+      expect(carParkSquares(layout, 't')).toEqual([]);
+      expect(carParkSquares(layout, 'missing')).toEqual([]);
+    });
+
+    it('does not join an annex behind the bays or one turned the other way', () => {
+      expect(roadConnected(build([r('x', 'car-park-annex', 3, 1, 0)]))).not.toContain('x');
+      expect(roadConnected(build([r('x', 'car-park-annex', 2, 0, 1)]))).not.toContain('x');
+      expect(carParkSquares(build([r('x', 'car-park-annex', 3, 1, 0)]), 'p').map((q) => q.id)).toEqual(['p']);
+    });
+
+    it('gives a lone annex no route and nothing connected', () => {
+      const layout = makeLayout([], 4, 4, [], undefined, [r('x', 'car-park-annex', 1, 1, 0)]);
+      expect(roadRoute(layout)).toEqual([]);
+      expect(roadConnected(layout)).toEqual([]);
+    });
   });
 
   it('drives a closed ring from a piece with two ports even when a car park is listed first', () => {
