@@ -7,7 +7,7 @@ import { attachDrag } from './edit/dragListener';
 import { dragHill, HILL_HEIGHT_STEP, type HillDrag, sameHill, setHillHeight, shapeHill, startHillDrag } from './edit/hill';
 import { type EditHistory, resumeHistory, pushEdit, undo, redo, canUndo, canRedo } from './edit/history';
 import { applyTool, canLeaveEditing, checkLayout, describeProblems, type Layer, type LayoutCheck, leaveRefusal, type Tool } from './edit/edit';
-import { emptyLayout, isBare } from './edit/empty';
+import { emptyLayout, isBare, isWholeSwap } from './edit/empty';
 import { attachPanelControls, type PanelElements } from './drive/panelControls';
 import type { PanelId } from './drive/panels';
 import { attachTap, isPrimaryPress } from './drive/tapListener';
@@ -991,9 +991,7 @@ export function startApp(
     renderEdit('');
   };
   const showDraft = (next: Layout): void => {
-    // A whole layout was swapped (the table cleared, or that undone) when the structures go, the table goes bare
-    // (or stops being bare) or the hill comes or goes; a hill moved, stretched or raised is an ordinary edit.
-    const whole = next.structures !== draft.structures || isBare(next) !== isBare(draft) || !next.hill !== !draft.hill;
+    const whole = isWholeSwap(draft, next);
     draft = next;
     heightRun = false;
     if (hillClearance(draft) !== hillTop) {

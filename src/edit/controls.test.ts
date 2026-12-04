@@ -357,4 +357,115 @@ describe('attachEditControls', () => {
     ui.render({ ...base, hillHeight: 1.2, confirming: false });
     expect(writes).toBe(0);
   });
+
+  it('while the Clear board question is open the hill slider is disabled and [ and ] ask for nothing', () => {
+    const { hillHeight, hillSteps, ui } = setup();
+    const base = { editing: true, tool: 'straight', layer: 'track', problems: '', note: null, canUndo: false, canRedo: false, hillHeight: 1.2 } as const;
+    ui.render({ ...base, confirming: true });
+    expect(hillHeight.disabled).toBe(true);
+    windowListeners.get('keydown')?.(key(']'));
+    windowListeners.get('keydown')?.(key('['));
+    expect(hillSteps).toEqual([]);
+    ui.render({ ...base, confirming: false });
+    expect(hillHeight.disabled).toBe(false);
+    windowListeners.get('keydown')?.(key(']'));
+    expect(hillSteps).toEqual([1]);
+  });
+
+  describe('Clear board', () => {
+    const view = (confirming: boolean) => ({ editing: true, tool: 'straight' as const, layer: 'track' as const, problems: '', note: null, canUndo: false, canRedo: false, hillHeight: null, confirming });
+    function withPrompt() {
+      const clear = new FakeElement('BUTTON');
+      const confirm = new FakeElement('DIV');
+      const [yes, no, other] = ['yes', 'no', 'maybe'].map((answer) => {
+        const button = new FakeElement('BUTTON', undefined, undefined, undefined, answer);
+        button.parent = confirm;
+        confirm.children.push(button);
+        return button;
+      }) as [FakeElement, FakeElement, FakeElement];
+      confirm.yes = yes;
+      const calls: string[] = [];
+      const picked: string[] = [];
+      const ui = attachEditControls({ clear, confirm } as unknown as Parameters<typeof attachEditControls>[0], {
+        onToggle: () => undefined,
+        onTool: (t) => picked.push(t),
+        onLayer: () => undefined,
+        onHistory: () => undefined,
+        onHillHeight: () => undefined,
+        onHillStep: () => undefined,
+        onClear: () => calls.push('clear'),
+        onConfirmClear: () => calls.push('yes'),
+        onCancelClear: () => calls.push('no'),
+      });
+      return { clear, confirm, yes, no, other, calls, picked, ui };
+    }
+
+    it('a click on Clear board asks to clear', () => {
+      const { clear, calls } = withPrompt();
+      clear.listeners.get('click')?.({});
+      expect(calls).toEqual(['clear']);
+    });
+
+    it('Yes confirms, No cancels and any other answer does nothing', () => {
+      const { confirm, yes, no, other, calls } = withPrompt();
+      confirm.listeners.get('click')?.({ target: yes });
+      confirm.listeners.get('click')?.({ target: no });
+      confirm.listeners.get('click')?.({ target: other });
+      expect(calls).toEqual(['yes', 'no']);
+    });
+
+    it('render shows the question, disables the button and focuses Yes once; hides it again after', () => {
+      const { clear, confirm, yes, ui } = withPrompt();
+      ui.render(view(true));
+      expect(confirm.hidden).toBe(false);
+      expect(clear.attributes['aria-disabled']).toBe('true');
+      expect(yes.focused).toBe(1);
+      ui.render(view(true));
+      expect(yes.focused).toBe(1);
+      ui.render(view(false));
+      expect(confirm.hidden).toBe(true);
+      expect(clear.attributes['aria-disabled']).toBe('false');
+    });
+
+    it('gives focus back to Clear board when the question closes', () => {
+      const { clear, ui } = withPrompt();
+      ui.render(view(true));
+      expect(clear.focused).toBe(0);
+      ui.render(view(false));
+      expect(clear.focused).toBe(1);
+    });
+
+    it('Escape means No only while the question is open', () => {
+      const { calls, ui } = withPrompt();
+      ui.render(view(false));
+      windowListeners.get('keydown')?.(key('Escape'));
+      expect(calls).toEqual([]);
+      ui.render(view(true));
+      windowListeners.get('keydown')?.(key('Escape'));
+      expect(calls).toEqual(['no']);
+    });
+
+    it('while the question is open B and 1 and a click on Clear board dispatch nothing', () => {
+      const { clear, calls, picked, ui } = withPrompt();
+      ui.render(view(true));
+      windowListeners.get('keydown')?.(key('b'));
+      windowListeners.get('keydown')?.(key('1'));
+      clear.listeners.get('click')?.({});
+      expect(picked).toEqual([]);
+      expect(calls).toEqual([]);
+    });
+
+    it('dispose removes the new listeners', () => {
+      const { clear, confirm, ui } = withPrompt();
+      ui.dispose();
+      expect(clear.listeners.size).toBe(0);
+      expect(confirm.listeners.size).toBe(0);
+    });
+
+    it('a missing clear button and prompt throw nothing', () => {
+      const ui = attachEditControls({ clear: null, confirm: null } as unknown as Parameters<typeof attachEditControls>[0], { onToggle: () => undefined, onTool: () => undefined, onLayer: () => undefined, onHistory: () => undefined, onHillHeight: () => undefined, onHillStep: () => undefined, ...noClear });
+      expect(() => ui.render(view(true))).not.toThrow();
+      expect(() => ui.dispose()).not.toThrow();
+    });
+  });
 });
