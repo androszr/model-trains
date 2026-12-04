@@ -784,6 +784,45 @@ button[aria-pressed="true"] .cap,
   cursor: default;
 }
 
+#edit .edit-actions {
+  display: flex;
+  justify-content: center;
+  margin-top: 0.5rem;
+}
+
+#edit-confirm {
+  box-sizing: border-box;
+  margin-top: 0.5rem;
+  padding: 0.75rem 1rem;
+  max-width: 100%;
+  text-align: center;
+  background: Canvas;
+  color: CanvasText;
+  border: 1px solid GrayText;
+  border-radius: 0.5rem;
+}
+
+#edit-confirm[hidden] {
+  display: none;
+}
+
+#edit-confirm p {
+  margin: 0 0 0.5rem;
+}
+
+#edit .edit-confirm-buttons {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+#edit #edit-clear,
+#edit .edit-confirm-buttons button {
+  min-height: 3rem;
+  min-width: 3rem;
+}
+
 #edit-problems {
   display: block;
   box-sizing: border-box;

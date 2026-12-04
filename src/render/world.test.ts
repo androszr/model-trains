@@ -13,7 +13,8 @@ import { findLocomotive, LOCOMOTIVE_NAME } from './locomotive';
 import { buildRoad } from './road';
 import { RAIL_TOP } from './track';
 import { applyTool } from '../edit/edit';
-import { buildWorld, disposeTree, rebuildEditable } from './world';
+import { emptyLayout } from '../edit/empty';
+import { buildWorld, disposeTree, rebuildAll, rebuildEditable } from './world';
 
 const size = boardSize(sampleLayout);
 
@@ -411,5 +412,46 @@ describe('buildWorld and the goods yard', () => {
     expect(yard.getObjectByName('station-4')?.getObjectByName('crane')).toBeDefined();
     expect(yard.getObjectByName('station-1')?.getObjectByName('crane')).toBeUndefined();
     expect(buildWorld(sampleLayout).getObjectByName('crane')).toBeUndefined();
+  });
+});
+
+describe('rebuildAll', () => {
+  it('swaps every drawn part but the board and the train, each for a new group in its own place', () => {
+    const world = buildWorld(sampleLayout);
+    const before = new Map(world.children.map((c) => [c.name, c]));
+    const names = world.children.map((c) => c.name);
+    rebuildAll(world, emptyLayout(sampleLayout));
+    expect(world.children.map((c) => c.name)).toEqual(names);
+    for (const name of ['road', 'track', 'turnouts', 'hill', 'scenery', 'stations', 'crossings']) expect(world.getObjectByName(name)).not.toBe(before.get(name));
+    for (const name of ['board', 'locomotive']) expect(world.getObjectByName(name)).toBe(before.get(name));
+    expect(findLocomotive(world)).not.toBeNull();
+  });
+
+  it('leaves nothing drawn from the old layout', () => {
+    const world = buildWorld(sampleLayout);
+    rebuildAll(world, emptyLayout(sampleLayout));
+    for (const name of ['road', 'hill', 'scenery', 'stations', 'crossings', 'turnouts']) expect(find(world, name).children).toHaveLength(0);
+    expect((find(world, 'track').getObjectByName('sleepers') as InstancedMesh | undefined)?.count ?? 0).toBe(0);
+  });
+
+  it('frees every dropped geometry and material', () => {
+    const world = buildWorld(sampleLayout);
+    const dropped: Mesh[] = [];
+    for (const name of ['road', 'track', 'hill', 'scenery', 'stations']) find(world, name).traverse((n) => (n as Mesh).isMesh && dropped.push(n as Mesh));
+    expect(dropped.length).toBeGreaterThan(0);
+    const freed = new Set<unknown>();
+    for (const mesh of dropped) {
+      mesh.geometry.addEventListener('dispose', () => freed.add(mesh.geometry));
+    }
+    rebuildAll(world, emptyLayout(sampleLayout));
+    for (const mesh of dropped) expect(freed.has(mesh.geometry)).toBe(true);
+  });
+
+  it('draws the hill and stations again when given the full layout back', () => {
+    const world = buildWorld(sampleLayout);
+    rebuildAll(world, emptyLayout(sampleLayout));
+    rebuildAll(world, sampleLayout);
+    expect(find(world, 'hill').children.length).toBeGreaterThan(0);
+    expect(find(world, 'stations').children.length).toBeGreaterThan(0);
   });
 });

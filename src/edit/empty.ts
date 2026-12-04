@@ -1,0 +1,21 @@
+/**
+ * The bare board: the same table, nothing on it. A plain `Layout` of the stored shape with the
+ * optional `structures`, `road` and `hill` keys absent (which every reader takes as none). The
+ * input is never mutated and no id is made, so the editor's `nextId` starts again from 1.
+ */
+import type { Layout } from '../track/types';
+
+export function emptyLayout(layout: Layout): Layout {
+  return {
+    version: layout.version,
+    name: layout.name,
+    board: { cols: layout.board.cols, rows: layout.board.rows },
+    pieces: [],
+    scenery: [],
+  };
+}
+
+/** True when nothing at all stands on the table, so clearing it again would change nothing. */
+export function isBare(layout: Layout): boolean {
+  return layout.pieces.length === 0 && layout.scenery.length === 0 && (layout.road ?? []).length === 0 && (layout.structures ?? []).length === 0 && !layout.hill;
+}

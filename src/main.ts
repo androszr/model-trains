@@ -112,6 +112,8 @@ function main(): void {
           toggle: editToggle,
           tools: document.querySelector<HTMLElement>('.edit-tools'),
           problems: document.querySelector<HTMLElement>('#edit-problems'),
+          clear: document.querySelector<HTMLElement>('#edit-clear'),
+          confirm: document.querySelector<HTMLElement>('#edit-confirm'),
           history,
           onLayout: (next, kept) => {
             dispose?.();

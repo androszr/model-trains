@@ -13,6 +13,10 @@ export interface EditElements {
   toggle: HTMLElement | null;
   tools: HTMLElement | null;
   problems: HTMLElement | null;
+  /** The Clear board button. */
+  clear?: HTMLElement | null;
+  /** The in-page Yes / No question; its buttons carry `data-confirm="yes"` and `"no"`. */
+  confirm?: HTMLElement | null;
 }
 
 export interface EditHandlers {
@@ -20,6 +24,9 @@ export interface EditHandlers {
   onTool(tool: Tool): void;
   onLayer(layer: Layer): void;
   onHistory(action: HistoryAction): void;
+  onClear(): void;
+  onConfirmClear(): void;
+  onCancelClear(): void;
 }
 
 export interface EditView {
@@ -30,6 +37,8 @@ export interface EditView {
   note: string | null;
   canUndo: boolean;
   canRedo: boolean;
+  /** The Clear board question is open: everything else in the editor waits for the answer. */
+  confirming: boolean;
 }
 
 export interface EditControls {
@@ -63,7 +72,7 @@ function keepFocusOff(target: HTMLElement | null): (event: MouseEvent) => void {
 
 /** Every element may be `null`: the keyboard still works and nothing is painted. */
 export function attachEditControls(elements: EditElements | undefined, handlers: EditHandlers): EditControls {
-  const { panel = null, toggle = null, tools = null, problems = null } = elements ?? {};
+  const { panel = null, toggle = null, tools = null, problems = null, clear = null, confirm = null } = elements ?? {};
   const onToggleClick = (): void => handlers.onToggle();
   const onToolClick = (event: MouseEvent): void => {
     if (!(event.target instanceof Element)) return;
@@ -84,10 +93,31 @@ export function attachEditControls(elements: EditElements | undefined, handlers:
     const tool = asTool(button.dataset.tool);
     if (tool) handlers.onTool(tool);
   };
-  const onToolsMouseDown = keepFocusOff(tools);
-  const onToggleMouseDown = keepFocusOff(toggle);
   let lastView: EditView | undefined;
+  const onClearClick = (): void => {
+    if (lastView?.confirming) return;
+    handlers.onClear();
+  };
+  const onConfirmClick = (event: MouseEvent): void => {
+    if (!(event.target instanceof Element)) return;
+    const button = event.target.closest<HTMLElement>('[data-confirm]');
+    if (!button || !confirm?.contains(button)) return;
+    if (button.dataset.confirm === 'yes') handlers.onConfirmClear();
+    else if (button.dataset.confirm === 'no') handlers.onCancelClear();
+  };
+  const onToolsMouseDown = keepFocusOff(tools);
+  const onClearMouseDown = keepFocusOff(clear);
+  const onConfirmMouseDown = keepFocusOff(confirm);
+  const onToggleMouseDown = keepFocusOff(toggle);
   const onKeyDown = (event: KeyboardEvent): void => {
+    if (lastView?.confirming) {
+      // The question is open: Escape answers No and nothing else reaches the editor until it is answered.
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        handlers.onCancelClear();
+      }
+      return;
+    }
     const step = historyActionForKey(event);
     if (step) {
       // Left to the browser unless the editor is open, so its own undo keeps working elsewhere.
@@ -111,6 +141,10 @@ export function attachEditControls(elements: EditElements | undefined, handlers:
   tools?.addEventListener('click', onToolClick);
   tools?.addEventListener('mousedown', onToolsMouseDown);
   window.addEventListener('keydown', onKeyDown);
+  clear?.addEventListener('click', onClearClick);
+  clear?.addEventListener('mousedown', onClearMouseDown);
+  confirm?.addEventListener('click', onConfirmClick);
+  confirm?.addEventListener('mousedown', onConfirmMouseDown);
 
   let lastEditing: boolean | undefined;
   let lastTool: Tool | undefined;
@@ -118,9 +152,19 @@ export function attachEditControls(elements: EditElements | undefined, handlers:
   let lastText: string | undefined;
   let lastCanUndo: boolean | undefined;
   let lastCanRedo: boolean | undefined;
+  let lastConfirming = false;
   return {
     render(view) {
       lastView = view;
+      if (view.confirming !== lastConfirming) {
+        if (confirm) {
+          confirm.hidden = !view.confirming;
+          if (view.confirming) confirm.querySelector<HTMLElement>('[data-confirm="yes"]')?.focus?.();
+          else clear?.focus?.();
+        }
+        clear?.setAttribute('aria-disabled', String(view.confirming));
+      }
+      lastConfirming = view.confirming;
       // Written only on change: nothing here is worth a layout pass it does not need.
       if (view.editing !== lastEditing) {
         if (toggle) {
@@ -164,6 +208,10 @@ export function attachEditControls(elements: EditElements | undefined, handlers:
       tools?.removeEventListener('click', onToolClick);
       tools?.removeEventListener('mousedown', onToolsMouseDown);
       window.removeEventListener('keydown', onKeyDown);
+      clear?.removeEventListener('click', onClearClick);
+      clear?.removeEventListener('mousedown', onClearMouseDown);
+      confirm?.removeEventListener('click', onConfirmClick);
+      confirm?.removeEventListener('mousedown', onConfirmMouseDown);
     },
   };
 }
