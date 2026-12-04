@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { LAYOUT_VERSION } from '../track/constants';
-import { roadConnected, roadRoute, traceLoops, traceSiding } from '../track/connectivity';
+import { carParkSquares, roadConnected, roadRoute, traceLoops, traceSiding } from '../track/connectivity';
 import { levelCrossings } from '../track/crossings';
-import { pieceCenterline, pieceLength, sidewalkStrips } from '../track/geometry';
+import { CAR_PARK_BAYS } from '../track/constants';
+import { carParkBayCentres, pieceCenterline, pieceLength, sidewalkStrips } from '../track/geometry';
 import { forecourtCells, forecourtClear, stationCells, stationsOf } from '../track/stations';
 import { roadPortsOf, teeStem } from '../track/pieces';
 import type { Point2, RoadPiece, TrackPiece } from '../track/types';
@@ -138,9 +139,9 @@ describe('sampleLayout', () => {
     expect(sampleLayout.scenery).toHaveLength(59);
   });
 
-  it('the road is a station street, a junction, a country road and a west leg run on to the north edge, and a back street and a station lane: 65 pieces, 55 on the drive', () => {
+  it('the road is a station street, a junction, a country road and a west leg run on to the north edge, and a back street and a station lane: 66 pieces, 55 on the drive', () => {
     const route = roadRoute(sampleLayout);
-    expect(road).toHaveLength(65);
+    expect(road).toHaveLength(66);
     expect(route).toHaveLength(55);
     expect(route[0]).toBe('r-north-0');
     expect(route[route.length - 1]).toBe('r-west-0');
@@ -172,20 +173,37 @@ describe('sampleLayout', () => {
     const park = at('r-car-park');
     expect(park).toMatchObject({ kind: 'car-park', col: 13, row: 9, rotation: 1 });
     expect(roadPortsOf(park as RoadPiece)).toEqual(['N']);
+    const annex = at('r-car-park-east');
+    expect(annex).toMatchObject({ kind: 'car-park-annex', col: 14, row: 9, rotation: 1 });
+    expect(roadPortsOf(annex as RoadPiece)).toEqual([]);
     const scenery = (col: number, row: number) => sampleLayout.scenery.find((s) => s.col === col && s.row === row);
     expect(scenery(13, 8)).toBeUndefined();
     expect(scenery(13, 9)).toBeUndefined();
+    expect(scenery(14, 9)).toBeUndefined();
+    expect(sampleLayout.scenery.filter((s) => s.kind === 'tree')).toHaveLength(46);
     for (const [col, row] of [[12, 8], [12, 9], [12, 10], [13, 10]] as const) expect(scenery(col, row)?.kind, `${col},${row}`).toBe('tree');
     const route = roadRoute(sampleLayout);
     for (const id of ['r-north-6', 'r-north-7', 'r-north-corner']) expect(route).toContain(id);
-    const lane = ['r-lane-14', 'r-lane-corner', 'r-lane-13', 'r-car-park'];
+    const lane = ['r-lane-14', 'r-lane-corner', 'r-lane-13', 'r-car-park', 'r-car-park-east'];
     const connected = roadConnected(sampleLayout);
     for (const id of lane) {
       expect(route, id).not.toContain(id);
       expect(connected, id).toContain(id);
     }
     expect(connected).toHaveLength(road.length);
-    expect(road.length - route.length).toBe(10);
+    expect(road.length - route.length).toBe(11);
+    const squares = carParkSquares(sampleLayout, 'r-car-park');
+    expect(squares.map((p) => p.id)).toEqual(['r-car-park', 'r-car-park-east']);
+    expect(carParkSquares(sampleLayout, 'r-car-park-east').map((p) => p.id).sort()).toEqual(['r-car-park', 'r-car-park-east']);
+    expect(carParkSquares(sampleLayout, 'r-lane-13')).toEqual([]);
+    const bays = squares.flatMap(carParkBayCentres);
+    expect(bays).toHaveLength(2 * CAR_PARK_BAYS);
+    for (const bay of bays) {
+      expect(bay.x).toBeGreaterThanOrEqual(13);
+      expect(bay.x).toBeLessThanOrEqual(15);
+      expect(bay.z).toBeGreaterThanOrEqual(9.5);
+      expect(bay.z).toBeLessThanOrEqual(10);
+    }
     expect(validateLayout(sampleLayout)).toEqual([]);
   });
 
@@ -214,7 +232,7 @@ describe('sampleLayout', () => {
     for (let row = 0; row <= 6; row += 1) {
       expect(road.find((p) => p.id === `r-north-${row}`)?.sidewalks, `r-north-${row}`).toBeUndefined();
     }
-    for (const id of ['r-lane-14', 'r-lane-corner', 'r-lane-13', 'r-car-park']) {
+    for (const id of ['r-lane-14', 'r-lane-corner', 'r-lane-13', 'r-car-park', 'r-car-park-east']) {
       expect(road.find((p) => p.id === id)?.sidewalks, id).toBeUndefined();
     }
   });

@@ -63,8 +63,8 @@ export const LANE_OFFSET = ROAD_WIDTH / 4;
 
 /** How many parking bays a car park paints along its back edge. */
 export const CAR_PARK_BAYS = 4;
-/** Width of one parking bay, across the car park. */
-export const CAR_PARK_BAY_WIDTH = 0.2;
+/** Width of one parking bay, across the car park: the bays tile the square, so side-by-side squares share their outer dividers. */
+export const CAR_PARK_BAY_WIDTH = CELL_SIZE / CAR_PARK_BAYS;
 /** Depth of one parking bay, from its front line to its back line: holds a 0.3 car. */
 export const CAR_PARK_BAY_DEPTH = 0.4;
 /** How far inside the far edge of the square the bays' back line stands. */
