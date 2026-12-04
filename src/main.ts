@@ -115,6 +115,8 @@ function main(): void {
           hill: document.querySelector<HTMLElement>('.edit-hill'),
           hillHeight: document.querySelector<HTMLInputElement>('#hill-height'),
           hillValue: document.querySelector<HTMLElement>('#hill-height-value'),
+          clear: document.querySelector<HTMLElement>('#edit-clear'),
+          confirm: document.querySelector<HTMLElement>('#edit-confirm'),
           history,
           onLayout: (next, kept) => {
             dispose?.();

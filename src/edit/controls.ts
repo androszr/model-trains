@@ -19,6 +19,10 @@ export interface EditElements {
   hill?: HTMLElement | null;
   hillHeight?: HTMLInputElement | null;
   hillValue?: HTMLElement | null;
+  /** The Clear board button. */
+  clear?: HTMLElement | null;
+  /** The in-page Yes / No question; its buttons carry `data-confirm="yes"` and `"no"`. */
+  confirm?: HTMLElement | null;
 }
 
 export interface EditHandlers {
@@ -28,6 +32,9 @@ export interface EditHandlers {
   onHistory(action: HistoryAction): void;
   onHillHeight(height: number): void;
   onHillStep(delta: -1 | 1): void;
+  onClear(): void;
+  onConfirmClear(): void;
+  onCancelClear(): void;
 }
 
 export interface EditView {
@@ -40,6 +47,8 @@ export interface EditView {
   canRedo: boolean;
   /** The hill's height, or `null` for no hill (or not editing): the row is hidden. */
   hillHeight: number | null;
+  /** The Clear board question is open: everything else in the editor waits for the answer. */
+  confirming: boolean;
 }
 
 export interface EditControls {
@@ -73,7 +82,7 @@ function keepFocusOff(target: HTMLElement | null): (event: MouseEvent) => void {
 
 /** Every element may be `null`: the keyboard still works and nothing is painted. */
 export function attachEditControls(elements: EditElements | undefined, handlers: EditHandlers): EditControls {
-  const { panel = null, toggle = null, tools = null, problems = null, hill = null, hillHeight = null, hillValue = null } = elements ?? {};
+  const { panel = null, toggle = null, tools = null, problems = null, hill = null, hillHeight = null, hillValue = null, clear = null, confirm = null } = elements ?? {};
   if (hillHeight) {
     // The page carries no number of its own: the range is the checker's.
     hillHeight.min = String(MIN_HILL_HEIGHT);
@@ -101,10 +110,31 @@ export function attachEditControls(elements: EditElements | undefined, handlers:
     const tool = asTool(button.dataset.tool);
     if (tool) handlers.onTool(tool);
   };
-  const onToolsMouseDown = keepFocusOff(tools);
-  const onToggleMouseDown = keepFocusOff(toggle);
   let lastView: EditView | undefined;
+  const onClearClick = (): void => {
+    if (lastView?.confirming) return;
+    handlers.onClear();
+  };
+  const onConfirmClick = (event: MouseEvent): void => {
+    if (!(event.target instanceof Element)) return;
+    const button = event.target.closest<HTMLElement>('[data-confirm]');
+    if (!button || !confirm?.contains(button)) return;
+    if (button.dataset.confirm === 'yes') handlers.onConfirmClear();
+    else if (button.dataset.confirm === 'no') handlers.onCancelClear();
+  };
+  const onToolsMouseDown = keepFocusOff(tools);
+  const onClearMouseDown = keepFocusOff(clear);
+  const onConfirmMouseDown = keepFocusOff(confirm);
+  const onToggleMouseDown = keepFocusOff(toggle);
   const onKeyDown = (event: KeyboardEvent): void => {
+    if (lastView?.confirming) {
+      // The question is open: Escape answers No and nothing else reaches the editor until it is answered.
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        handlers.onCancelClear();
+      }
+      return;
+    }
     const step = historyActionForKey(event);
     if (step) {
       // Left to the browser unless the editor is open, so its own undo keeps working elsewhere.
@@ -130,6 +160,10 @@ export function attachEditControls(elements: EditElements | undefined, handlers:
   tools?.addEventListener('mousedown', onToolsMouseDown);
   window.addEventListener('keydown', onKeyDown);
   hillHeight?.addEventListener('input', onHillInput);
+  clear?.addEventListener('click', onClearClick);
+  clear?.addEventListener('mousedown', onClearMouseDown);
+  confirm?.addEventListener('click', onConfirmClick);
+  confirm?.addEventListener('mousedown', onConfirmMouseDown);
 
   let lastEditing: boolean | undefined;
   let lastTool: Tool | undefined;
@@ -138,9 +172,21 @@ export function attachEditControls(elements: EditElements | undefined, handlers:
   let lastCanUndo: boolean | undefined;
   let lastCanRedo: boolean | undefined;
   let lastHill: number | null | undefined;
+  let lastConfirming = false;
   return {
     render(view) {
       lastView = view;
+      if (view.confirming !== lastConfirming) {
+        if (confirm) {
+          confirm.hidden = !view.confirming;
+          if (view.confirming) confirm.querySelector<HTMLElement>('[data-confirm="yes"]')?.focus?.();
+          else clear?.focus?.();
+        }
+        clear?.setAttribute('aria-disabled', String(view.confirming));
+        // The height slider waits for the answer too, like every other editor control.
+        if (hillHeight) hillHeight.disabled = view.confirming;
+      }
+      lastConfirming = view.confirming;
       // Written only on change: nothing here is worth a layout pass it does not need.
       if (view.editing !== lastEditing) {
         if (toggle) {
@@ -193,6 +239,10 @@ export function attachEditControls(elements: EditElements | undefined, handlers:
       tools?.removeEventListener('mousedown', onToolsMouseDown);
       window.removeEventListener('keydown', onKeyDown);
       hillHeight?.removeEventListener('input', onHillInput);
+      clear?.removeEventListener('click', onClearClick);
+      clear?.removeEventListener('mousedown', onClearMouseDown);
+      confirm?.removeEventListener('click', onConfirmClick);
+      confirm?.removeEventListener('mousedown', onConfirmMouseDown);
     },
   };
 }

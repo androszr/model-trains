@@ -120,6 +120,11 @@
           <button type="button" data-history="redo" title="Redo (Ctrl/Cmd+Shift+Z or Ctrl+Y)" disabled><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-redo"></use></svg><span class="label">Redo</span></button>
       </div>
       <div class="edit-hill" hidden><label for="hill-height">Hill height</label><input type="range" id="hill-height" aria-keyshortcuts="[ ]"><output id="hill-height-value" for="hill-height" aria-live="polite"></output><p class="edit-hint">Drag the top of the hill to move it; drag its edge to stretch it. A very small hill is stretched first, then moved.</p></div>
+      <div class="edit-actions"><button type="button" id="edit-clear"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-erase"></use></svg><span class="label">Clear board</span></button></div>
+      <div id="edit-confirm" role="alertdialog" aria-labelledby="edit-confirm-text" hidden>
+        <p id="edit-confirm-text">Clear the board? Everything on the table goes — track, trees, buildings, road, station and hill.</p>
+        <div class="edit-confirm-buttons"><button type="button" data-confirm="yes"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-erase"></use></svg><span class="label">Yes, clear it</span></button><button type="button" data-confirm="no"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-undo"></use></svg><span class="label">No, keep it</span></button></div>
+      </div>
       <output id="edit-problems" aria-live="polite" hidden></output>
     </section>
     <div id="top-strip">

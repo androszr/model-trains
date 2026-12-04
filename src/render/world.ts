@@ -58,28 +58,48 @@ export type EditablePart = 'road' | 'track' | 'scenery' | 'hill';
 const ALL_EDITABLE: readonly EditablePart[] = ['road', 'track', 'scenery', 'hill'];
 
 /**
+ * Swaps the child called `name` for `build()`, freeing the old one; the new group takes its
+ * predecessor's place among the children, so the order the world is built in is kept.
+ */
+function swapChild(world: Group, name: string, build: () => Object3D): void {
+  const old = world.getObjectByName(name);
+  const index = old ? world.children.indexOf(old) : -1;
+  if (old) {
+    disposeTree(old);
+    world.remove(old);
+  }
+  const next = build();
+  world.add(next);
+  if (index >= 0) {
+    // `add` appended it; move it back to where the old one stood.
+    world.children.splice(world.children.indexOf(next), 1);
+    world.children.splice(index, 0, next);
+  }
+}
+
+/**
  * Swaps the named children (by default `road`, `track`, `scenery` and `hill`) for
- * fresh builds of `layout`, freeing the old ones; each new group takes its
- * predecessor's place among the children, so the order the world is built in is
- * kept. The board, stations, turnouts, crossings and the train are left alone:
- * the editor never changes what they are drawn from. A hill drag passes
+ * fresh builds of `layout`, freeing the old ones; each keeps its place among the
+ * children. The board, stations, turnouts, crossings and the train are left alone:
+ * an ordinary edit never changes what they are drawn from. A hill drag passes
  * `['hill']` to rebuild the mound alone.
  */
 export function rebuildEditable(world: Group, layout: Layout, parts: readonly EditablePart[] = ALL_EDITABLE): void {
   const fresh: Record<EditablePart, () => Group> = { road: () => buildRoad(layout), track: () => buildTrack(layout), scenery: () => buildScenery(layout), hill: () => buildHill(layout) };
-  for (const name of parts) {
-    const old = world.getObjectByName(name);
-    const index = old ? world.children.indexOf(old) : -1;
-    if (old) {
-      disposeTree(old);
-      world.remove(old);
-    }
-    const next = fresh[name]();
-    world.add(next);
-    if (index >= 0) {
-      // `add` appended it; move it back to where the old one stood.
-      world.children.splice(world.children.indexOf(next), 1);
-      world.children.splice(index, 0, next);
-    }
-  }
+  for (const name of parts) swapChild(world, name, fresh[name]);
+}
+
+/**
+ * Swaps every drawn part but the board and the train: road, track, turnouts, hill, scenery,
+ * stations and crossings. Used when a whole layout is replaced (clearing the table, or undoing
+ * that), so nothing of the old one stays drawn.
+ */
+export function rebuildAll(world: Group, layout: Layout, options: StationOptions = {}): void {
+  swapChild(world, 'road', () => buildRoad(layout));
+  swapChild(world, 'track', () => buildTrack(layout));
+  swapChild(world, 'turnouts', () => buildTurnouts(layout));
+  swapChild(world, 'hill', () => buildHill(layout));
+  swapChild(world, 'scenery', () => buildScenery(layout));
+  swapChild(world, 'stations', () => buildStations(layout, { yardIds: options.yardIds }));
+  swapChild(world, 'crossings', () => buildCrossings(layout));
 }
