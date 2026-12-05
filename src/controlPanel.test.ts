@@ -322,6 +322,18 @@ describe('the editor panel', () => {
     expect(count(/data-confirm=/g)).toBe(2);
   });
 
+  it('has one Resize table button and one resize question with a − and a + for each side, one Yes and one No', () => {
+    expect(count(/id="edit-resize"/g)).toBe(1);
+    expect(count(/id="edit-resize-confirm"/g)).toBe(1);
+    expect(count(/data-edge="(north|south|east|west)"/g)).toBe(8);
+    expect(count(/data-edge-value=/g)).toBe(4);
+    expect(count(/id="edit-resize-size"/g)).toBe(1);
+    expect(count(/id="edit-resize-removal"/g)).toBe(1);
+    expect(count(/data-resize="yes"/g)).toBe(1);
+    expect(count(/data-resize="no"/g)).toBe(1);
+    expect(count(/data-confirm=/g)).toBe(2);
+  });
+
   it('starts hidden, so the page opens as a driving page', () => {
     expect(html).toMatch(/<section id="edit"[^>]*\bhidden\b/);
   });

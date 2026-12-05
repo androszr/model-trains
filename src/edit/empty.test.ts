@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { sampleLayout } from '../layouts/sample';
 import { isSingleClosedLoop } from '../track/connectivity';
-import { circle } from '../track/testLayouts';
+import { circle, makeLayout } from '../track/testLayouts';
+import { resizeLayout } from './resize';
 import { validateLayout } from '../track/validate';
 import { canLeaveEditing, checkLayout, describeProblems, EMPTY_BOARD_LINE, leaveRefusal } from './edit';
 import { decodeSavedLayout, encodeSavedLayout } from '../track/savedLayout';
@@ -74,6 +75,30 @@ describe('isWholeSwap', () => {
     const moved = shapeHill(sampleLayout, { ...hill.footprint, col: hill.footprint.col + 1 });
     expect(moved.hill).not.toBe(sampleLayout.hill);
     expect(isWholeSwap(sampleLayout, moved)).toBe(false);
+  });
+
+  it('a piece turned in place is an ordinary edit; the same id on another square is a whole swap', () => {
+    const [first, ...rest] = sampleLayout.pieces;
+    if (!first) throw new Error('the sample layout has track');
+    const turned = { ...sampleLayout, pieces: [{ ...first, rotation: ((first.rotation + 1) % 4) as 0 | 1 | 2 | 3 }, ...rest] };
+    expect(isWholeSwap(sampleLayout, turned)).toBe(false);
+    const shifted = { ...sampleLayout, pieces: [{ ...first, col: first.col + 1 }, ...rest] };
+    expect(isWholeSwap(sampleLayout, shifted)).toBe(true);
+    const road = sampleLayout.road ?? [];
+    const [firstRoad, ...restRoad] = road;
+    if (!firstRoad) throw new Error('the sample layout has road');
+    expect(isWholeSwap(sampleLayout, { ...sampleLayout, road: [{ ...firstRoad, row: firstRoad.row + 1 }, ...restRoad] })).toBe(true);
+  });
+
+  it('a shift that cuts every piece but keeps some scenery is still a whole swap', () => {
+    const before = makeLayout(circle(0, 1), 8, 6, [{ id: 'tree-1', kind: 'tree', col: 5, row: 4 }], undefined, [{ id: 'r-1', kind: 'straight', col: 1, row: 4, rotation: 0 }]);
+    const after = resizeLayout(before, { north: 0, south: 0, east: 2, west: -2 }).layout;
+    expect(after.board).toEqual(before.board);
+    expect(after.pieces).toEqual([]);
+    expect(after.road).toEqual([]);
+    expect(after.scenery).toEqual([{ id: 'tree-1', kind: 'tree', col: 3, row: 4 }]);
+    expect(isWholeSwap(before, after)).toBe(true);
+    expect(isWholeSwap(after, before)).toBe(true);
   });
 
   it('a hill that comes or goes is a whole swap', () => {
