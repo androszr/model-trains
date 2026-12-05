@@ -303,6 +303,8 @@ function paintRail(layout: Layout, entry: CellSides, origin: Layout | undefined)
   const existing = layout.pieces.find(at(cell));
   const have = existing ? allPortsOf(existing) : [];
   const target = existing && isTurnout(existing.kind) ? new Set<Heading>([...entry.sides, ...have]) : targetSides(layout, entry, have, 'track');
+  // Points already there must carry the line as drawn: through side to branch side is not a route.
+  if (existing && isTurnout(existing.kind) && sameSet(have, target) && !carriesEveryPass(existing, entry)) return { layout: null, note: TWO_CURVES_NOTE };
   if (existing && sameSet(have, target)) return { layout };
   if (target.size === 4) return { layout: null, note: RAIL_CROSS_NOTE };
   if (target.size === 3 && (!existing || isTurnout(existing.kind))) return { layout: null, note: existing ? NO_PIECE_NOTE : RAIL_SPLIT_NOTE };

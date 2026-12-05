@@ -260,6 +260,19 @@ describe('paintStroke on the track', () => {
     expect(pieceAt(result.layout, 4, 4)).toEqual(pieces[1]);
   });
 
+  it('a stroke through existing points from the through side to the branch side is refused and left alone', () => {
+    // Left-hand points at (4,4): toe W, through E, branch N. The two routes are W–E and W–N; E–N is neither.
+    const points: TrackPiece = { id: 't', kind: 'turnout-left', col: 4, row: 4, rotation: 0 };
+    const start = board([points]);
+    const result = paintStroke(start, drag(walk({ col: 5, row: 4 }, 'WN')), 'track');
+    expect(result.refused).toContainEqual({ col: 4, row: 4 });
+    expect(result.note).toBe(TWO_CURVES_NOTE);
+    expect(pieceAt(result.layout, 4, 4)).toEqual(points);
+    // Along a route the points do carry, the square is fine as it is.
+    const along = paintStroke(start, drag(walk({ col: 3, row: 4 }, 'EN')), 'track');
+    expect(along.refused).not.toContainEqual({ col: 4, row: 4 });
+  });
+
   it('a station straight painted across at right angles is never turned, joined or alone', () => {
     const station = (sampleLayout.structures ?? [])[0];
     if (!station) throw new Error('the sample has a station');
