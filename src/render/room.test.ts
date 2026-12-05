@@ -68,6 +68,19 @@ describe('buildRoom', () => {
     expect(bounds.maxZ - halfD).toBeGreaterThanOrEqual(5);
   });
 
+  it('keeps the largest table clear of every wall and the desk east of it', () => {
+    const big = { width: 80, depth: 48 };
+    const box = roomBox(big);
+    const room = buildRoom(big);
+    const halfW = big.width / 2 + FRAME_MARGIN;
+    const halfD = big.depth / 2 + FRAME_MARGIN;
+    expect(-halfW - box.minX).toBeGreaterThanOrEqual(5);
+    expect(box.maxX - halfW).toBeGreaterThanOrEqual(5);
+    expect(-halfD - box.minZ).toBeGreaterThanOrEqual(5);
+    expect(box.maxZ - halfD).toBeGreaterThanOrEqual(5);
+    expect(boxOf(find(room, 'desk')).min.x).toBeGreaterThan(halfW);
+  });
+
   it('keeps every room mesh out of the shadow pass', () => {
     for (const mesh of meshes(built())) {
       expect(mesh.castShadow, mesh.name).toBe(false);

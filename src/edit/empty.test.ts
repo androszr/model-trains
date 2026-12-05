@@ -4,7 +4,9 @@ import { isSingleClosedLoop } from '../track/connectivity';
 import { circle } from '../track/testLayouts';
 import { validateLayout } from '../track/validate';
 import { canLeaveEditing, checkLayout, describeProblems, EMPTY_BOARD_LINE, leaveRefusal } from './edit';
+import { decodeSavedLayout, encodeSavedLayout } from '../track/savedLayout';
 import { emptyLayout, isBare, isWholeSwap } from './empty';
+import { createHistory, pushEdit, redo, undo } from './history';
 import { setHillHeight, shapeHill } from './hill';
 
 describe('emptyLayout', () => {
@@ -78,5 +80,46 @@ describe('isWholeSwap', () => {
     const noHill = { ...sampleLayout, hill: undefined };
     expect(isWholeSwap(sampleLayout, noHill)).toBe(true);
     expect(isWholeSwap(noHill, sampleLayout)).toBe(true);
+  });
+});
+
+describe('a bare table of a chosen size', () => {
+  const chosen = { cols: 12, rows: 9 };
+
+  it('emptyLayout with a given size has that board, a fresh object, and nothing on it', () => {
+    const empty = emptyLayout(sampleLayout, chosen);
+    expect(empty.board).toEqual({ cols: 12, rows: 9 });
+    expect(empty.board).not.toBe(chosen);
+    expect(empty.pieces).toEqual([]);
+    expect(empty.scenery).toEqual([]);
+    for (const key of ['structures', 'road', 'hill']) expect(key in empty).toBe(false);
+    expect(validateLayout(empty)).toEqual([]);
+    expect(isBare(empty)).toBe(true);
+    expect(sampleLayout.board).toEqual({ cols: 40, rows: 24 });
+  });
+
+  it('the one-argument form still copies the layout\'s own board', () => {
+    expect(emptyLayout(sampleLayout).board).toEqual(sampleLayout.board);
+  });
+
+  it('a size change alone is a whole swap, both ways, even bare to bare', () => {
+    const empty = emptyLayout(sampleLayout, chosen);
+    expect(isWholeSwap(sampleLayout, empty)).toBe(true);
+    expect(isWholeSwap(empty, sampleLayout)).toBe(true);
+    expect(isWholeSwap(emptyLayout(sampleLayout), empty)).toBe(true);
+  });
+
+  it('is one undo step: undo is the old railway on its old table, redo the new table', () => {
+    const h = pushEdit(createHistory(sampleLayout), emptyLayout(sampleLayout, chosen));
+    expect(h.past).toHaveLength(1);
+    expect(undo(h).present).toBe(sampleLayout);
+    expect(undo(h).present.board).toEqual({ cols: 40, rows: 24 });
+    expect(redo(undo(h)).present.board).toEqual({ cols: 12, rows: 9 });
+  });
+
+  it('saves and loads at the chosen size', () => {
+    const result = decodeSavedLayout(encodeSavedLayout(emptyLayout(sampleLayout, { cols: 60, rows: 30 })));
+    expect(result.kind).toBe('layout');
+    if (result.kind === 'layout') expect(result.layout.board).toEqual({ cols: 60, rows: 30 });
   });
 });

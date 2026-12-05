@@ -4,12 +4,13 @@
  * input is never mutated and no id is made, so the editor's `nextId` starts again from 1.
  */
 import type { Layout } from '../track/types';
+import { sameBoardSize, type BoardSize } from './boardSize';
 
-export function emptyLayout(layout: Layout): Layout {
+export function emptyLayout(layout: Layout, board: BoardSize = layout.board): Layout {
   return {
     version: layout.version,
     name: layout.name,
-    board: { cols: layout.board.cols, rows: layout.board.rows },
+    board: { cols: board.cols, rows: board.rows },
     pieces: [],
     scenery: [],
   };
@@ -23,8 +24,8 @@ export function isBare(layout: Layout): boolean {
 /**
  * True when going from `before` to `after` swaps the whole layout (the table cleared, or that
  * undone), so every drawn part must be built again: the structures change, the table goes bare or
- * stops being bare, or the hill comes or goes. A hill moved, stretched or raised is an ordinary edit.
+ * stops being bare, the hill comes or goes, or the table changes size. A hill moved, stretched or raised is an ordinary edit.
  */
 export function isWholeSwap(before: Layout, after: Layout): boolean {
-  return after.structures !== before.structures || isBare(after) !== isBare(before) || !after.hill !== !before.hill;
+  return after.structures !== before.structures || isBare(after) !== isBare(before) || !after.hill !== !before.hill || !sameBoardSize(before.board, after.board);
 }
