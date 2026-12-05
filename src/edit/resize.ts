@@ -11,7 +11,7 @@ import { carParkSquares } from '../track/connectivity';
 import { headingStep } from '../track/pieces';
 import { stationCells, stationsOf } from '../track/stations';
 import type { Hill, Layout, RoadPiece, SceneryItem, Station, TrackPiece } from '../track/types';
-import { type BoardSize, isAllowedBoardSize } from './boardSize';
+import { type BoardAxis, type BoardSize, MAX_BOARD_SIZE, MIN_BOARD_SIZE } from './boardSize';
 
 export type Side = 'north' | 'south' | 'east' | 'west';
 export const SIDES: readonly Side[] = ['north', 'south', 'east', 'west'];
@@ -31,10 +31,19 @@ export function trimmedBoard(board: BoardSize, trim: Trim): BoardSize {
   return { cols: board.cols + trim.west + trim.east, rows: board.rows + trim.north + trim.south };
 }
 
-/** One square more or fewer on one side, stopping at the editor's size limits. At a limit the very same object comes back. */
+/**
+ * One square more or fewer on one side, stopping at the editor's size limits. At a limit the very
+ * same object comes back. Each axis is judged on its own: a step is taken when that axis lands
+ * inside the range, or nearer to it — a saved table may be any size, and one already outside the
+ * range must still be able to step back towards it rather than have every button greyed.
+ */
 export function stepTrim(board: BoardSize, trim: Trim, side: Side, delta: -1 | 1): Trim {
   const next: Trim = { ...trim, [side]: trim[side] + delta };
-  return isAllowedBoardSize(trimmedBoard(board, next)) ? next : trim;
+  const axis: BoardAxis = side === 'north' || side === 'south' ? 'rows' : 'cols';
+  const after = trimmedBoard(board, next)[axis];
+  const before = trimmedBoard(board, trim)[axis];
+  const outside = (value: number): number => Math.max(0, MIN_BOARD_SIZE[axis] - value, value - MAX_BOARD_SIZE[axis]);
+  return Number.isInteger(after) && (outside(after) === 0 || outside(after) < outside(before)) ? next : trim;
 }
 
 export function sameTrim(a: Trim, b: Trim): boolean {

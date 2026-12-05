@@ -48,6 +48,29 @@ describe('stepTrim', () => {
     for (const side of SIDES) expect(stepTrim(MAX_BOARD_SIZE, start, side, 1)).toBe(start);
   });
 
+  it('lets a saved table larger than the range shrink towards it, but not grow', () => {
+    const big = { cols: 100, rows: 60 };
+    const narrower = stepTrim(big, NO_TRIM, 'east', -1);
+    expect(narrower).toEqual(trim({ east: -1 }));
+    expect(stepTrim(big, NO_TRIM, 'south', -1)).toEqual(trim({ south: -1 }));
+    expect(stepTrim(big, NO_TRIM, 'east', 1)).toBe(NO_TRIM);
+    expect(stepTrim(big, NO_TRIM, 'north', 1)).toBe(NO_TRIM);
+  });
+
+  it('lets a saved table smaller than the range grow towards it, but not shrink', () => {
+    const small = { cols: 4, rows: 3 };
+    expect(stepTrim(small, NO_TRIM, 'west', 1)).toEqual(trim({ west: 1 }));
+    expect(stepTrim(small, NO_TRIM, 'north', 1)).toEqual(trim({ north: 1 }));
+    expect(stepTrim(small, NO_TRIM, 'west', -1)).toBe(NO_TRIM);
+    expect(stepTrim(small, NO_TRIM, 'south', -1)).toBe(NO_TRIM);
+  });
+
+  it('judges each axis on its own: a table too wide can still change its depth inside the range', () => {
+    const wide = { cols: 100, rows: 24 };
+    expect(stepTrim(wide, NO_TRIM, 'north', 1)).toEqual(trim({ north: 1 }));
+    expect(stepTrim(wide, NO_TRIM, 'south', -1)).toEqual(trim({ south: -1 }));
+  });
+
   it('never mutates its input', () => {
     const start = trim({ east: 2 });
     stepTrim(board, start, 'east', 1);
