@@ -24,6 +24,17 @@ describe('editActionForKey', () => {
     TOOLS.forEach((tool, i) => expect(editActionForKey(press(String(i + 1)))).toEqual({ type: 'tool', tool }));
   });
 
+  it('P picks Paint and X picks Erase, either case, but not with a modifier or in a field', () => {
+    expect(editActionForKey(press('p'))).toEqual({ type: 'tool', tool: 'paint' });
+    expect(editActionForKey(press('P'))).toEqual({ type: 'tool', tool: 'paint' });
+    expect(editActionForKey(press('x'))).toEqual({ type: 'tool', tool: 'erase' });
+    expect(editActionForKey(press('X'))).toEqual({ type: 'tool', tool: 'erase' });
+    expect(editActionForKey(press('p', { ctrlKey: true }))).toBeNull();
+    expect(editActionForKey(press('x', { metaKey: true }))).toBeNull();
+    expect(editActionForKey(press('x', { altKey: true }))).toBeNull();
+    expect(editActionForKey(press('p', { target: { tagName: 'INPUT' } }))).toBeNull();
+  });
+
   it('ignores 0, 7, 9 and the throttle keys', () => {
     for (const key of ['0', '7', '9', 'w', 's', 'r', ' ']) expect(editActionForKey(press(key))).toBeNull();
   });

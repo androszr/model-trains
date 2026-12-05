@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { type KeyLike, throttleActionForKey } from './drive/keys';
 import { editActionForKey } from './edit/keys';
-import { TOOLS } from './edit/edit';
+import { STROKE_TOOLS, TOOLS } from './edit/edit';
 import { cameraActionForKey } from './render/cameraKeys';
 import { followKeyPressed } from './render/follow';
 import { soundActionForKey } from './sound/keys';
@@ -147,8 +147,8 @@ describe('the page contract', () => {
     expect(count(/<kbd class="cap"/g)).toBe(count(/<kbd class="cap" aria-hidden="true">/g));
     const capped = buttons.filter((b) => b.inner.includes('<kbd class="cap"'));
     const keyed = buttons.filter((b) => b.attrs['aria-keyshortcuts'] !== undefined);
-    // Nine driving, sound and view buttons, the Edit layout toggle, the six tools and the Track button (T flips the layer).
-    expect(keyed.length).toBe(17);
+    // Nine driving, sound and view buttons, the Edit layout toggle, the six tap tools, Paint and Erase, and the Track button (T flips the layer).
+    expect(keyed.length).toBe(19);
     expect(capped).toEqual(keyed);
   });
 
@@ -308,7 +308,7 @@ describe('overlay scrolling', () => {
 
 describe('the editor panel', () => {
   it('has one button per tool, in key order, and one toggle and problems output', () => {
-    expect(buttons.filter((b) => b.attrs['data-tool']).map((b) => b.attrs['data-tool'])).toEqual([...TOOLS]);
+    expect(buttons.filter((b) => b.attrs['data-tool']).map((b) => b.attrs['data-tool'])).toEqual([...TOOLS, ...STROKE_TOOLS]);
     expect(buttons.filter((b) => b.attrs['data-layer']).map((b) => b.attrs['data-layer'])).toEqual(['track', 'road']);
     expect(count(/id="edit-toggle"/g)).toBe(1);
     expect(count(/id="edit-problems"/g)).toBe(1);
@@ -332,6 +332,12 @@ describe('the editor panel', () => {
     expect(count(/data-resize="yes"/g)).toBe(1);
     expect(count(/data-resize="no"/g)).toBe(1);
     expect(count(/data-confirm=/g)).toBe(2);
+  });
+
+  it('opens with Paint chosen, and only Paint', () => {
+    const pressed = buttons.filter((b) => b.attrs['data-tool'] && b.attrs['aria-pressed'] === 'true').map((b) => b.attrs['data-tool']);
+    expect(pressed).toEqual(['paint']);
+    expect(count(/id="i-paint"/g)).toBe(1);
   });
 
   it('starts hidden, so the page opens as a driving page', () => {

@@ -6,7 +6,7 @@
  */
 import { MAX_HILL_HEIGHT, MIN_HILL_HEIGHT } from '../track/constants';
 import { type BoardAxis, type BoardSize, sameBoardSize, stepBoardSize } from './boardSize';
-import { type Layer, LAYERS, type Tool, TOOLS } from './edit';
+import { type Layer, LAYERS, STROKE_TOOLS, type Tool, TOOLS } from './edit';
 import { HILL_HEIGHT_STEP } from './hill';
 import { editActionForKey } from './keys';
 import { type HistoryAction, historyActionForKey } from './historyKeys';
@@ -94,7 +94,7 @@ function asHistory(value: string | undefined): HistoryAction | null {
 }
 
 function asTool(value: string | undefined): Tool | null {
-  return TOOLS.find((tool) => tool === value) ?? null;
+  return [...TOOLS, ...STROKE_TOOLS].find((tool) => tool === value) ?? null;
 }
 
 function asAxis(value: string | undefined): BoardAxis | null {

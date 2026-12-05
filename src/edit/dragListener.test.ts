@@ -62,6 +62,7 @@ describe('attachDrag', () => {
     fire('pointerup', 7);
     expect(releasePointerCapture).toHaveBeenCalledWith(7);
     expect(handlers.end).toHaveBeenCalledTimes(1);
+    expect(handlers.end).toHaveBeenCalledWith('release');
     fire('pointermove', 7);
     expect(handlers.move).toHaveBeenCalledTimes(1);
   });
@@ -72,6 +73,7 @@ describe('attachDrag', () => {
     fire('pointercancel', 1);
     fire('pointerup', 1);
     expect(handlers.end).toHaveBeenCalledTimes(1);
+    expect(handlers.end).toHaveBeenCalledWith('cancel');
   });
 
   it('a second pointer down ends the drag and does not grab again', () => {
@@ -79,6 +81,7 @@ describe('attachDrag', () => {
     fire('pointerdown', 1);
     fire('pointerdown', 2);
     expect(handlers.end).toHaveBeenCalledTimes(1);
+    expect(handlers.end).toHaveBeenCalledWith('cancel');
     expect(handlers.grab).toHaveBeenCalledTimes(1);
     fire('pointermove', 1);
     expect(handlers.move).not.toHaveBeenCalled();
@@ -116,5 +119,6 @@ describe('attachDrag', () => {
     detach();
     expect(removed).toEqual(added);
     expect(handlers.end).toHaveBeenCalledTimes(1);
+    expect(handlers.end).toHaveBeenCalledWith('cancel');
   });
 });

@@ -9,16 +9,20 @@ import type { Cell } from '../track/geometry';
 import { isTurnout } from '../track/pieces';
 import type { Layout, LayoutIssue, RoadPiece, Rotation, SceneryItem, TrackPiece } from '../track/types';
 import { validateLayout } from '../track/validate';
+import { eraseStroke } from './paint';
 
-export type Tool = 'straight' | 'curve' | 'tree' | 'building' | 'rotate' | 'remove';
+export type Tool = 'straight' | 'curve' | 'tree' | 'building' | 'rotate' | 'remove' | 'paint' | 'erase';
 
 /** Which list the straight, curve, turn and remove tools act on. Trees and buildings are the same on both. */
 export type Layer = 'track' | 'road';
 
 export const LAYERS: readonly Layer[] = ['track', 'road'];
 
-/** The tools in the order of the strip; keys 1 to 6 follow it. */
+/** The tap tools in the order of the strip; keys 1 to 6 follow it. */
 export const TOOLS: readonly Tool[] = ['straight', 'curve', 'tree', 'building', 'rotate', 'remove'];
+
+/** The stroke tools, after the tap tools in the strip: a press-and-drag paints or erases a line (keys P and X). */
+export const STROKE_TOOLS: readonly Tool[] = ['paint', 'erase'];
 
 export interface EditResult {
   /** The input object itself when nothing changed, a new object otherwise. */
@@ -45,7 +49,7 @@ export function nextId(layout: Layout, prefix: string): string {
  * else holds it now (a station or the tunnel names its pieces by id, so putting a piece back must
  * give the old name back), else the next free `<kind>-<n>`. `replacing` is the piece being swapped out.
  */
-function trackIdAt(layout: Layout, kind: string, cell: Cell, origin: Layout | undefined, replacing?: TrackPiece): string {
+export function trackIdAt(layout: Layout, kind: string, cell: Cell, origin: Layout | undefined, replacing?: TrackPiece): string {
   const old = origin?.pieces.find((p) => p.col === cell.col && p.row === cell.row);
   if (old) {
     const held = layout.pieces.some((p) => p !== replacing && p.id === old.id) || layout.scenery.some((s) => s.id === old.id);
@@ -55,7 +59,7 @@ function trackIdAt(layout: Layout, kind: string, cell: Cell, origin: Layout | un
   return nextId(layout, kind);
 }
 
-const unchanged = (layout: Layout, note: string): EditResult => ({ layout, note });
+const unchanged = (layout: Layout, note: string | null): EditResult => ({ layout, note });
 const changed = (layout: Layout, patch: Partial<Pick<Layout, 'pieces' | 'scenery' | 'road'>>): EditResult => ({ layout: { ...layout, ...patch }, note: null });
 const turned = (rotation: Rotation): Rotation => ((rotation + 1) % 4) as Rotation;
 
@@ -123,12 +127,24 @@ function applyScenery(layout: Layout, tool: 'tree' | 'building', cell: Cell, tra
 
 /** Applies `tool` to `cell` on `layer`. Rules: see the editor plans; stations and the hill are never touched, and a layer leaves the other's list alone. */
 export function applyTool(layout: Layout, tool: Tool, cell: Cell, origin?: Layout, layer: Layer = 'track'): EditResult {
+  // The stroke tools first, on both layers, so neither can fall through to Remove below:
+  // a tap with Paint lays nothing, and a tap with Erase lifts the one piece tapped.
+  if (tool === 'paint') return unchanged(layout, null);
+  if (tool === 'erase') {
+    const erased = eraseStroke(layout, [cell], layer);
+    return { layout: erased.layout, note: erased.note };
+  }
   const here = (item: { col: number; row: number }): boolean => item.col === cell.col && item.row === cell.row;
   const track = layout.pieces.find(here);
   const item = layout.scenery.find(here);
   if (layer === 'road') return applyRoad(layout, tool, cell, track, item, origin);
   const roadHere = (layout.road ?? []).some(here);
-  if (track && isTurnout(track.kind)) return unchanged(layout, TURNOUT_NOTE);
+  if (track && isTurnout(track.kind)) {
+    // Turn flips which side the branch leaves, keeping the toe: points the painter made can be put right.
+    if (tool !== 'rotate') return unchanged(layout, TURNOUT_NOTE);
+    const flipped: TrackPiece = { ...track, kind: track.kind === 'turnout-left' ? 'turnout-right' : 'turnout-left' };
+    return changed(layout, { pieces: layout.pieces.map((p) => (p === track ? flipped : p)) });
+  }
 
   if (tool === 'straight' || tool === 'curve') {
     if (item) return unchanged(layout, 'That square has a tree or building on it — remove it first.');

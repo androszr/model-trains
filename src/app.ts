@@ -3,7 +3,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { canChangeWagons, changeWagons } from './drive/consist';
 import { attachThrottleControls, attachTrainControls, attachWagonControls } from './drive/controls';
 import { attachEditControls, type EditElements } from './edit/controls';
-import { attachDrag } from './edit/dragListener';
+import { attachDrag, type DragEnd } from './edit/dragListener';
+import { eraseStroke, extendStroke, paintStroke, strokeCellAt } from './edit/paint';
 import { dragHill, HILL_HEIGHT_STEP, type HillDrag, sameHill, setHillHeight, shapeHill, startHillDrag } from './edit/hill';
 import { type EditHistory, resumeHistory, pushEdit, undo, redo, canUndo, canRedo } from './edit/history';
 import { applyTool, canLeaveEditing, checkLayout, describeProblems, type Layer, type LayoutCheck, leaveRefusal, type Tool } from './edit/edit';
@@ -97,7 +98,7 @@ import { animatePerson, PERSON_NAME } from './render/person';
 import { buildRoom } from './render/room';
 import { CAMERA_MARGIN, clampInsideRoom, clampViewTarget, deskView, refitOffset, roomBox, roomReach } from './render/roomCamera';
 import { ROAD_TOP } from './render/road';
-import { pickCell, pickHill, pickStation, pickTurnout } from './render/pick';
+import { pickBoardPoint, pickCell, pickHill, pickStation, pickTurnout } from './render/pick';
 import { placeTag } from './render/stationTag';
 import { buildHighlights, hillLift } from './render/highlight';
 import { RAIL_TOP } from './render/track';
@@ -918,7 +919,8 @@ export function startApp(
   let draft: Layout = layout;
   // Undo and redo: layout snapshots by reference, in memory for the visit, kept across leaving and re-entering.
   let history = resumeHistory(layout, ui.edit?.history);
-  let tool: Tool = 'straight';
+  // Paint is the tool chosen whenever editing opens, so the first press draws.
+  let tool: Tool = 'paint';
   let layer: Layer = 'track';
   let note: string | null = null;
   // The Clear board question is open: taps, tools and Done editing wait for the answer.
@@ -938,8 +940,12 @@ export function startApp(
   let heightRun = false;
   // The hill drag in progress, if any: the press began on the drawn mound.
   let hillDrag: HillDrag | null = null;
-  // Set when a hill drag really changed the layout: the press's tap, if it is classified as one, is then not a tool use.
+  // Set when a hill drag or a paint stroke really changed the layout: the press's tap, if it is classified as one, is then not a tool use.
   let dragChangedLayout = false;
+  // The paint or erase stroke in progress, if any: the layout it began from, the squares so far, and what they give.
+  let stroke: { start: Layout; cells: readonly Cell[]; tool: Tool; layer: Layer; result: Layout; note: string | null } | null = null;
+  // The squares the stroke in progress could not lay; lit red until it ends.
+  let strokeRefused: Cell[] = [];
   const dropHighlights = (): void => {
     if (!highlights) return;
     world.remove(highlights);
@@ -973,7 +979,7 @@ export function startApp(
     const lit = new Map<string, Cell>();
     for (const issue of check.issues) for (const cell of issueCells(draft, issue)) lit.set(cellKey(cell.col, cell.row), cell);
     dropHighlights();
-    highlights = buildHighlights([...lit.values()], hillLift(draft)); // the hill stands over its squares: a pad there clears the mound
+    highlights = buildHighlights([...lit.values()], hillLift(draft), strokeRefused); // the hill stands over its squares: a pad there clears the mound
     world.add(highlights);
     renderEdit(describeProblems(check));
     return check;
@@ -982,6 +988,7 @@ export function startApp(
     editing = true;
     confirming = false;
     resizing = false;
+    tool = 'paint';
     setFollowing(false);
     throttle = createThrottle();
     throttleUi.render(throttle);
@@ -994,8 +1001,9 @@ export function startApp(
     refreshProblems();
   };
   const leaveEditing = (): void => {
-    // A hill drag still in progress is finished first, so its step is in the history before the layout is handed on.
+    // A hill drag or stroke still in progress is finished first, so its step is in the history before the layout is handed on.
     finishHillDrag();
+    finishStroke('release');
     const check = refreshProblems();
     if (!canLeaveEditing(check)) {
       note = leaveRefusal(check);
@@ -1076,6 +1084,27 @@ export function startApp(
     }
     refreshProblems();
   };
+  // Ends the paint or erase stroke: let go, the whole stroke is one undo step (none when it changed
+  // nothing); broken off by a second finger or a cancelled press, the layout goes back to where it began.
+  const finishStroke = (how: DragEnd): void => {
+    if (!stroke) return;
+    const { start, result, note: strokeNote } = stroke;
+    stroke = null;
+    strokeRefused = [];
+    controls.enabled = true;
+    if (how === 'release' && result !== start) {
+      dragChangedLayout = true;
+      heightRun = false;
+      history = pushEdit(history, result);
+      note = strokeNote;
+      if (draft !== result) showDraft(result);
+      else refreshProblems();
+      return;
+    }
+    note = how === 'release' ? strokeNote : null;
+    if (draft !== start) showDraft(start);
+    else refreshProblems();
+  };
   // Redraws just the hill and runs the checker again: the drag and the height both go through here.
   const redrawHill = (next: Layout): void => {
     if (next === draft) return;
@@ -1085,7 +1114,7 @@ export function startApp(
   };
   const setHeight = (height: number): void => {
     // Ignored while a hill drag is held, so one drag stays one undo step, and while the Clear board question is open.
-    if (hillDrag || prompting()) return;
+    if (hillDrag || stroke || prompting()) return;
     const next = setHillHeight(draft, height);
     if (next === draft) return;
     const before = history.past[history.past.length - 1];
@@ -1115,7 +1144,7 @@ export function startApp(
           else enterEditing();
         },
         onClear: () => {
-          if (!editing || prompting() || hillDrag) return;
+          if (!editing || prompting() || hillDrag || stroke) return;
           pendingSize = clampBoardSize(draft.board);
           confirming = true;
           note = null;
@@ -1141,7 +1170,7 @@ export function startApp(
           showDraft(history.present);
         },
         onResize: () => {
-          if (!editing || prompting() || hillDrag) return;
+          if (!editing || prompting() || hillDrag || stroke) return;
           pendingTrim = NO_TRIM;
           pendingResize = resizeLayout(draft, NO_TRIM);
           resizing = true;
@@ -1176,7 +1205,7 @@ export function startApp(
           // Ignored while a hill drag is held, as the height is: undoing under a live drag would let the
           // drag's next move lay its stale starting hill over the undone layout and drop the redo steps.
           // The Clear board question waits for its answer too.
-          if (!editing || hillDrag || prompting()) return;
+          if (!editing || hillDrag || stroke || prompting()) return;
           const next = action === 'undo' ? undo(history) : redo(history);
           if (next === history) return;
           history = next;
@@ -1184,14 +1213,15 @@ export function startApp(
           showDraft(history.present);
         },
         onTool: (next) => {
-          if (prompting()) return;
+          if (prompting() || stroke) return;
           tool = next;
           note = null;
           if (editing) refreshProblems();
           else renderEdit('');
         },
         onLayer: (next) => {
-          if (prompting()) return;
+          // A stroke is laid on the layer it began on.
+          if (prompting() || stroke) return;
           layer = next;
           note = null;
           if (editing) refreshProblems();
@@ -1248,6 +1278,42 @@ export function startApp(
       if (to) redrawHill(shapeHill(draft, dragHill(hillDrag, to, draft.board)));
     },
     end: () => finishHillDrag(),
+  });
+  // With Paint or Erase chosen, a one-finger or left-button press draws a stroke instead of moving the
+  // view. Registered after the hill drag, so a press on the mound is the hill's; two fingers, a right
+  // or Shift press and the keys still move the view. Each new square works the whole stroke out again
+  // from the layout it began on, and redraws; letting go records it once.
+  const strokePoint = (event: PointerEvent) => pickBoardPoint(camera, pointerToNdc(event.clientX, event.clientY, canvas.getBoundingClientRect()), world.position);
+  const applyStroke = (current: NonNullable<typeof stroke>, cells: readonly Cell[]): void => {
+    const outcome = current.tool === 'erase' ? eraseStroke(current.start, cells, current.layer) : paintStroke(current.start, cells, current.layer, layout);
+    stroke = { ...current, cells, result: outcome.layout, note: outcome.note };
+    strokeRefused = outcome.refused;
+    if (outcome.layout !== draft) showDraft(outcome.layout);
+    else refreshProblems();
+  };
+  const detachStrokeDrag = attachDrag(canvas, {
+    grab(event) {
+      if (!editing || prompting() || hillDrag || (tool !== 'paint' && tool !== 'erase') || !isPrimaryPress(event)) return false;
+      // Shift, Control or Command with the left button turns the view, as without a stroke tool.
+      if (event.shiftKey || event.metaKey || event.ctrlKey) return false;
+      const point = strokePoint(event);
+      const cell = point ? strokeCellAt(point, undefined, draft.board) : null;
+      if (!cell) return false;
+      controls.enabled = false;
+      const current = { start: draft, cells: [cell], tool, layer, result: draft, note: null };
+      stroke = current;
+      applyStroke(current, current.cells);
+      return true;
+    },
+    move(event) {
+      if (!editing || !stroke) return;
+      const point = strokePoint(event);
+      const cell = point ? strokeCellAt(point, stroke.cells[stroke.cells.length - 1], draft.board) : null;
+      if (!cell) return;
+      const cells = extendStroke(stroke.cells, cell);
+      if (cells !== stroke.cells) applyStroke(stroke, cells);
+    },
+    end: (how) => finishStroke(how),
   });
   const placementOf = (object: Object3D): SoundPlacement => {
     object.getWorldPosition(enginePosition).applyMatrix4(camera.matrixWorldInverse);
@@ -1578,6 +1644,7 @@ export function startApp(
     detachTap();
     detachEditTap();
     detachHillDrag();
+    detachStrokeDrag();
     editUi?.dispose();
     // The view is written now, so a fresh app started on an edited layout opens where this one stood.
     onPageHide();

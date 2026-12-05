@@ -105,7 +105,7 @@ function setup() {
   const toggle = new FakeElement('BUTTON');
   const tools = new FakeElement('DIV');
   const problems = new FakeElement('OUTPUT');
-  const buttons = (['straight', 'curve', 'remove'] as const).map((tool) => {
+  const buttons = (['straight', 'curve', 'remove', 'paint', 'erase'] as const).map((tool) => {
     const button = new FakeElement('BUTTON', tool);
     button.parent = tools;
     tools.children.push(button);
@@ -165,6 +165,20 @@ describe('attachEditControls', () => {
     expect(picked).toEqual(['curve']);
   });
 
+  it('a click on the Paint or Erase button picks that stroke tool', () => {
+    const { tools, buttons, picked } = setup();
+    tools.listeners.get('click')?.({ target: buttons[3] });
+    tools.listeners.get('click')?.({ target: buttons[4] });
+    expect(picked).toEqual(['paint', 'erase']);
+  });
+
+  it('window keys: P picks Paint and X picks Erase', () => {
+    const { picked } = setup();
+    windowListeners.get('keydown')?.(key('p'));
+    windowListeners.get('keydown')?.(key('X'));
+    expect(picked).toEqual(['paint', 'erase']);
+  });
+
   it('a click on an unknown tool picks nothing', () => {
     const { tools, buttons, picked } = setup();
     if (buttons[0]) buttons[0].dataset.tool = 'bulldoze';
@@ -176,7 +190,7 @@ describe('attachEditControls', () => {
     const { toggles, picked } = setup();
     windowListeners.get('keydown')?.(key('B'));
     windowListeners.get('keydown')?.(key('1'));
-    windowListeners.get('keydown')?.(key('x'));
+    windowListeners.get('keydown')?.(key('y'));
     expect(toggles).toHaveLength(1);
     expect(picked).toEqual(['straight']);
   });
@@ -229,7 +243,9 @@ describe('attachEditControls', () => {
     expect(toggle.textContent).toBe('Done editing');
     expect(toggle.attributes['aria-pressed']).toBe('true');
     expect(panel.hidden).toBe(false);
-    expect(buttons.map((b) => b.attributes['aria-pressed'])).toEqual(['false', 'true', 'false']);
+    expect(buttons.map((b) => b.attributes['aria-pressed'])).toEqual(['false', 'true', 'false', 'false', 'false']);
+    ui.render({ editing: true, tool: 'paint', layer: 'track', problems: '', note: null, canUndo: false, canRedo: false, hillHeight: null, confirming: false, boardSize: null, resizing: false, resize: null });
+    expect(buttons.map((b) => b.attributes['aria-pressed'])).toEqual(['false', 'false', 'false', 'true', 'false']);
   });
 
   it('render puts the note before the problems and hides the output when there is no text', () => {

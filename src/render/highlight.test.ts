@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { cellCenter } from '../track/geometry';
 import { cellKey } from '../track/pieces';
 import { sampleLayout } from '../layouts/sample';
-import { buildHighlights, HIGHLIGHT_Y, hillLift } from './highlight';
+import { buildHighlights, HIGHLIGHT_Y, hillLift, REFUSED_PREFIX } from './highlight';
 import { PALETTE } from './palette';
 import { RAIL_TOP } from './track';
 
@@ -43,6 +43,14 @@ describe('buildHighlights', () => {
 
   it('has no children for no cells', () => {
     expect(buildHighlights([]).children).toHaveLength(0);
+  });
+
+  it('lights the squares a paint stroke refused with the same glow, once per square, after the problem pads', () => {
+    const group = buildHighlights(cells, () => 0, [{ col: 4, row: 4 }, { col: 2, row: 3 }, { col: 4, row: 4 }]);
+    expect(group.children.map((c) => c.name)).toEqual([cellKey(2, 3), cellKey(0, 0), `${REFUSED_PREFIX}${cellKey(4, 4)}`]);
+    const [first, , refused] = group.children as Mesh[];
+    expect(refused?.material).toBe(first?.material);
+    expect(refused?.position.x).toBe(cellCenter(4, 4).x);
   });
 });
 
