@@ -103,3 +103,13 @@ export function rebuildAll(world: Group, layout: Layout, options: StationOptions
   swapChild(world, 'stations', () => buildStations(layout, { yardIds: options.yardIds }));
   swapChild(world, 'crossings', () => buildCrossings(layout));
 }
+
+/**
+ * Redraws the table at the size `layout` says: the world is re-centred on the origin and the
+ * board is swapped for a fresh one in its own place, the old one freed. Nothing else is touched.
+ */
+export function rebuildTable(world: Group, layout: Layout): void {
+  const { width, depth } = boardSize(layout);
+  world.position.set(-width / 2, 0, -depth / 2);
+  swapChild(world, 'board', () => buildBoard(layout));
+}

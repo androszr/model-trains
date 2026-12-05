@@ -8,6 +8,23 @@ export { SKY_LIGHT_NAME, SUN_NAME };
 const SHADOW_MARGIN = 1;
 
 /**
+ * Fits the sun to a board of `size`: it moves along its current direction to the distance the
+ * board needs and its shadow camera covers the board's half-diagonal. The direction is kept, so a
+ * sun already moved to dusk or night stays where it is.
+ */
+export function fitSun(sun: DirectionalLight, size: { width: number; depth: number }): void {
+  const reach = Math.hypot(size.width, size.depth) / 2 + SHADOW_MARGIN;
+  sun.position.setLength(sunDistance(reach));
+  const camera = sun.shadow.camera;
+  camera.left = -reach;
+  camera.right = reach;
+  camera.top = reach;
+  camera.bottom = -reach;
+  camera.far = sun.position.length() + reach * 2;
+  camera.updateProjectionMatrix();
+}
+
+/**
  * Soft sky light plus one shadow-casting sun, its shadow camera fitted to a
  * board of `size` centred on the world origin.
  */
@@ -15,23 +32,16 @@ export function createLights(size: { width: number; depth: number }): Object3D[]
   const hemisphere = new HemisphereLight(PALETTE.sky, PALETTE.grass, 1.2);
   hemisphere.name = SKY_LIGHT_NAME;
 
-  const reach = Math.hypot(size.width, size.depth) / 2 + SHADOW_MARGIN;
   const sun = new DirectionalLight(PALETTE.sun, 2.4);
   sun.name = SUN_NAME;
-  sun.position.copy(DAY_SUN_DIRECTION).multiplyScalar(sunDistance(reach));
+  sun.position.copy(DAY_SUN_DIRECTION);
   sun.target.position.set(0, 0, 0);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  const camera = sun.shadow.camera;
-  camera.left = -reach;
-  camera.right = reach;
-  camera.top = reach;
-  camera.bottom = -reach;
-  camera.near = 0.1;
-  camera.far = sun.position.length() + reach * 2;
-  camera.updateProjectionMatrix();
+  sun.shadow.camera.near = 0.1;
   sun.shadow.bias = -0.0005;
   sun.shadow.normalBias = 0.02;
+  fitSun(sun, size);
 
   return [hemisphere, sun];
 }

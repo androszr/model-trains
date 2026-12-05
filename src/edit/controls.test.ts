@@ -3,13 +3,14 @@
  * pieces it touches (the suite runs in plain Node with no DOM).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { type BoardSize, MAX_BOARD_SIZE, MIN_BOARD_SIZE } from './boardSize';
 import { attachEditControls } from './controls';
 import type { Layer, Tool } from './edit';
 
 type Listener = (event: unknown) => void;
 
 /** Which `data-*` key a `[data-…]` selector asks for. */
-const dataKey = (selector: string): string => (selector.includes('confirm') ? 'confirm' : selector.includes('history') ? 'history' : selector.includes('layer') ? 'layer' : 'tool');
+const dataKey = (selector: string): string => (selector.includes('data-size') ? 'size' : selector.includes('confirm') ? 'confirm' : selector.includes('history') ? 'history' : selector.includes('layer') ? 'layer' : 'tool');
 
 class FakeElement {
   readonly listeners = new Map<string, Listener>();
@@ -68,7 +69,7 @@ class FakeElement {
   }
 }
 
-const noClear = { onClear: () => undefined, onConfirmClear: () => undefined, onCancelClear: () => undefined };
+const noClear = { onClear: () => undefined, onConfirmClear: () => undefined, onCancelClear: () => undefined, onSizeStep: () => undefined };
 const windowListeners = new Map<string, Listener>();
 
 beforeEach(() => {
@@ -180,21 +181,21 @@ describe('attachEditControls', () => {
   it('window key T flips the layer from the last rendered view, and only while editing', () => {
     const { layers, ui } = setup();
     windowListeners.get('keydown')?.(key('T'));
-    ui.render({ editing: false, tool: 'straight', layer: 'track', problems: '', note: null, canUndo: false, canRedo: false, hillHeight: null, confirming: false });
+    ui.render({ editing: false, tool: 'straight', layer: 'track', problems: '', note: null, canUndo: false, canRedo: false, hillHeight: null, confirming: false, boardSize: null });
     windowListeners.get('keydown')?.(key('T'));
     expect(layers).toEqual([]);
-    ui.render({ editing: true, tool: 'straight', layer: 'track', problems: '', note: null, canUndo: false, canRedo: false, hillHeight: null, confirming: false });
+    ui.render({ editing: true, tool: 'straight', layer: 'track', problems: '', note: null, canUndo: false, canRedo: false, hillHeight: null, confirming: false, boardSize: null });
     windowListeners.get('keydown')?.(key('t'));
-    ui.render({ editing: true, tool: 'straight', layer: 'road', problems: '', note: null, canUndo: false, canRedo: false, hillHeight: null, confirming: false });
+    ui.render({ editing: true, tool: 'straight', layer: 'road', problems: '', note: null, canUndo: false, canRedo: false, hillHeight: null, confirming: false, boardSize: null });
     windowListeners.get('keydown')?.(key('t'));
     expect(layers).toEqual(['road', 'track']);
   });
 
   it('render marks the chosen layer button pressed', () => {
     const { layerButtons, ui } = setup();
-    ui.render({ editing: true, tool: 'straight', layer: 'road', problems: '', note: null, canUndo: false, canRedo: false, hillHeight: null, confirming: false });
+    ui.render({ editing: true, tool: 'straight', layer: 'road', problems: '', note: null, canUndo: false, canRedo: false, hillHeight: null, confirming: false, boardSize: null });
     expect(layerButtons.map((b) => b.attributes['aria-pressed'])).toEqual(['false', 'true']);
-    ui.render({ editing: true, tool: 'straight', layer: 'track', problems: '', note: null, canUndo: false, canRedo: false, hillHeight: null, confirming: false });
+    ui.render({ editing: true, tool: 'straight', layer: 'track', problems: '', note: null, canUndo: false, canRedo: false, hillHeight: null, confirming: false, boardSize: null });
     expect(layerButtons.map((b) => b.attributes['aria-pressed'])).toEqual(['true', 'false']);
   });
 
@@ -207,11 +208,11 @@ describe('attachEditControls', () => {
 
   it('render writes the toggle, hides the panel when not editing, and marks the chosen tool', () => {
     const { panel, toggle, buttons, ui } = setup();
-    ui.render({ editing: false, tool: 'curve', layer: 'track', problems: '', note: null, canUndo: false, canRedo: false, hillHeight: null, confirming: false });
+    ui.render({ editing: false, tool: 'curve', layer: 'track', problems: '', note: null, canUndo: false, canRedo: false, hillHeight: null, confirming: false, boardSize: null });
     expect(toggle.textContent).toBe('Edit layout');
     expect(toggle.attributes['aria-pressed']).toBe('false');
     expect(panel.hidden).toBe(true);
-    ui.render({ editing: true, tool: 'curve', layer: 'track', problems: '', note: null, canUndo: false, canRedo: false, hillHeight: null, confirming: false });
+    ui.render({ editing: true, tool: 'curve', layer: 'track', problems: '', note: null, canUndo: false, canRedo: false, hillHeight: null, confirming: false, boardSize: null });
     expect(toggle.textContent).toBe('Done editing');
     expect(toggle.attributes['aria-pressed']).toBe('true');
     expect(panel.hidden).toBe(false);
@@ -220,12 +221,12 @@ describe('attachEditControls', () => {
 
   it('render puts the note before the problems and hides the output when there is no text', () => {
     const { problems, ui } = setup();
-    ui.render({ editing: true, tool: 'straight', layer: 'track', problems: '', note: null, canUndo: false, canRedo: false, hillHeight: null, confirming: false });
+    ui.render({ editing: true, tool: 'straight', layer: 'track', problems: '', note: null, canUndo: false, canRedo: false, hillHeight: null, confirming: false, boardSize: null });
     expect(problems.hidden).toBe(true);
-    ui.render({ editing: true, tool: 'straight', layer: 'track', problems: '1 problem:\n- Bad.', note: 'Careful.', canUndo: false, canRedo: false, hillHeight: null, confirming: false });
+    ui.render({ editing: true, tool: 'straight', layer: 'track', problems: '1 problem:\n- Bad.', note: 'Careful.', canUndo: false, canRedo: false, hillHeight: null, confirming: false, boardSize: null });
     expect(problems.textContent).toBe('Careful.\n1 problem:\n- Bad.');
     expect(problems.hidden).toBe(false);
-    ui.render({ editing: true, tool: 'straight', layer: 'track', problems: '', note: 'Only a note.', canUndo: false, canRedo: false, hillHeight: null, confirming: false });
+    ui.render({ editing: true, tool: 'straight', layer: 'track', problems: '', note: 'Only a note.', canUndo: false, canRedo: false, hillHeight: null, confirming: false, boardSize: null });
     expect(problems.textContent).toBe('Only a note.');
   });
 
@@ -242,7 +243,7 @@ describe('attachEditControls', () => {
     const ui = attachEditControls(undefined, { onToggle: () => toggles.push(1), onTool: () => undefined, onLayer: () => undefined, onHistory: () => undefined, onHillHeight: () => undefined, onHillStep: () => undefined, ...noClear });
     windowListeners.get('keydown')?.(key('b'));
     expect(toggles).toHaveLength(1);
-    expect(() => ui.render({ editing: true, tool: 'tree', layer: 'track', problems: 'x', note: 'y', canUndo: false, canRedo: false, hillHeight: null, confirming: false })).not.toThrow();
+    expect(() => ui.render({ editing: true, tool: 'tree', layer: 'track', problems: 'x', note: 'y', canUndo: false, canRedo: false, hillHeight: null, confirming: false, boardSize: null })).not.toThrow();
     ui.dispose();
   });
 
@@ -257,7 +258,7 @@ describe('attachEditControls', () => {
 
   it('Cmd+Z while editing undoes and is kept from the browser', () => {
     const { ui, stepped } = setup();
-    ui.render({ editing: true, tool: 'straight', layer: 'track', problems: '', note: null, canUndo: true, canRedo: false, hillHeight: null, confirming: false });
+    ui.render({ editing: true, tool: 'straight', layer: 'track', problems: '', note: null, canUndo: true, canRedo: false, hillHeight: null, confirming: false, boardSize: null });
     let prevented = 0;
     windowListeners.get('keydown')?.(key('z', { metaKey: true, preventDefault: () => (prevented += 1) }));
     windowListeners.get('keydown')?.(key('Z', { metaKey: true, shiftKey: true, preventDefault: () => (prevented += 1) }));
@@ -270,7 +271,7 @@ describe('attachEditControls', () => {
     let prevented = 0;
     const press = () => windowListeners.get('keydown')?.(key('z', { metaKey: true, preventDefault: () => (prevented += 1) }));
     press();
-    ui.render({ editing: false, tool: 'straight', layer: 'track', problems: '', note: null, canUndo: true, canRedo: false, hillHeight: null, confirming: false });
+    ui.render({ editing: false, tool: 'straight', layer: 'track', problems: '', note: null, canUndo: true, canRedo: false, hillHeight: null, confirming: false, boardSize: null });
     press();
     expect(stepped).toEqual([]);
     expect(prevented).toBe(0);
@@ -278,7 +279,7 @@ describe('attachEditControls', () => {
 
   it('render sets the undo and redo buttons disabled from canUndo and canRedo, writing only on change', () => {
     const { ui, undoButton, redoButton } = setup();
-    ui.render({ editing: true, tool: 'straight', layer: 'track', problems: '', note: null, canUndo: false, canRedo: true, hillHeight: null, confirming: false });
+    ui.render({ editing: true, tool: 'straight', layer: 'track', problems: '', note: null, canUndo: false, canRedo: true, hillHeight: null, confirming: false, boardSize: null });
     expect(undoButton.disabled).toBe(true);
     expect(redoButton.disabled).toBe(false);
     let writes = 0;
@@ -292,16 +293,16 @@ describe('attachEditControls', () => {
         },
       });
     }
-    ui.render({ editing: true, tool: 'straight', layer: 'track', problems: '', note: null, canUndo: false, canRedo: true, hillHeight: null, confirming: false });
+    ui.render({ editing: true, tool: 'straight', layer: 'track', problems: '', note: null, canUndo: false, canRedo: true, hillHeight: null, confirming: false, boardSize: null });
     expect(writes).toBe(0);
-    ui.render({ editing: true, tool: 'straight', layer: 'track', problems: '', note: null, canUndo: true, canRedo: true, hillHeight: null, confirming: false });
+    ui.render({ editing: true, tool: 'straight', layer: 'track', problems: '', note: null, canUndo: true, canRedo: true, hillHeight: null, confirming: false, boardSize: null });
     expect(undoButton.disabled).toBe(false);
   });
 
   it('with no elements the chords still dispatch while editing and nothing throws', () => {
     const stepped: string[] = [];
     const ui = attachEditControls(undefined, { onToggle: () => undefined, onTool: () => undefined, onLayer: () => undefined, onHistory: (a) => stepped.push(a), onHillHeight: () => undefined, onHillStep: () => undefined, ...noClear });
-    ui.render({ editing: true, tool: 'tree', layer: 'track', problems: '', note: null, canUndo: false, canRedo: false, hillHeight: null, confirming: false });
+    ui.render({ editing: true, tool: 'tree', layer: 'track', problems: '', note: null, canUndo: false, canRedo: false, hillHeight: null, confirming: false, boardSize: null });
     windowListeners.get('keydown')?.(key('y', { ctrlKey: true }));
     expect(stepped).toEqual(['redo']);
   });
@@ -335,9 +336,9 @@ describe('attachEditControls', () => {
   it('shows the hill row with the height only when there is a hill, writing only on change', () => {
     const { hill, hillHeight, hillValue, ui } = setup();
     const base = { editing: true, tool: 'straight', layer: 'track', problems: '', note: null, canUndo: false, canRedo: false } as const;
-    ui.render({ ...base, hillHeight: null, confirming: false });
+    ui.render({ ...base, hillHeight: null, confirming: false, boardSize: null });
     expect(hill.hidden).toBe(true);
-    ui.render({ ...base, hillHeight: 1.2, confirming: false });
+    ui.render({ ...base, hillHeight: 1.2, confirming: false, boardSize: null });
     expect(hill.hidden).toBe(false);
     expect(hillHeight.value).toBe('1.2');
     expect(hillValue.textContent).toBe('1.2');
@@ -354,29 +355,41 @@ describe('attachEditControls', () => {
         });
       }
     }
-    ui.render({ ...base, hillHeight: 1.2, confirming: false });
+    ui.render({ ...base, hillHeight: 1.2, confirming: false, boardSize: null });
     expect(writes).toBe(0);
   });
 
   it('while the Clear board question is open the hill slider is disabled and [ and ] ask for nothing', () => {
     const { hillHeight, hillSteps, ui } = setup();
     const base = { editing: true, tool: 'straight', layer: 'track', problems: '', note: null, canUndo: false, canRedo: false, hillHeight: 1.2 } as const;
-    ui.render({ ...base, confirming: true });
+    ui.render({ ...base, confirming: true, boardSize: null });
     expect(hillHeight.disabled).toBe(true);
     windowListeners.get('keydown')?.(key(']'));
     windowListeners.get('keydown')?.(key('['));
     expect(hillSteps).toEqual([]);
-    ui.render({ ...base, confirming: false });
+    ui.render({ ...base, confirming: false, boardSize: null });
     expect(hillHeight.disabled).toBe(false);
     windowListeners.get('keydown')?.(key(']'));
     expect(hillSteps).toEqual([1]);
   });
 
   describe('Clear board', () => {
-    const view = (confirming: boolean) => ({ editing: true, tool: 'straight' as const, layer: 'track' as const, problems: '', note: null, canUndo: false, canRedo: false, hillHeight: null, confirming });
+    const view = (confirming: boolean, boardSize: BoardSize | null = null) => ({ editing: true, tool: 'straight' as const, layer: 'track' as const, problems: '', note: null, canUndo: false, canRedo: false, hillHeight: null, confirming, boardSize });
     function withPrompt() {
       const clear = new FakeElement('BUTTON');
       const confirm = new FakeElement('DIV');
+      const sizeCols = new FakeElement('OUTPUT');
+      const sizeRows = new FakeElement('OUTPUT');
+      const steppers = (['cols', 'rows'] as const).flatMap((axis) =>
+        (['-1', '1'] as const).map((step) => {
+          const button = new FakeElement('BUTTON');
+          button.dataset.size = axis;
+          button.dataset.step = step;
+          button.parent = confirm;
+          confirm.children.push(button);
+          return button;
+        }),
+      );
       const [yes, no, other] = ['yes', 'no', 'maybe'].map((answer) => {
         const button = new FakeElement('BUTTON', undefined, undefined, undefined, answer);
         button.parent = confirm;
@@ -386,7 +399,8 @@ describe('attachEditControls', () => {
       confirm.yes = yes;
       const calls: string[] = [];
       const picked: string[] = [];
-      const ui = attachEditControls({ clear, confirm } as unknown as Parameters<typeof attachEditControls>[0], {
+      const steps: string[] = [];
+      const ui = attachEditControls({ clear, confirm, sizeCols, sizeRows } as unknown as Parameters<typeof attachEditControls>[0], {
         onToggle: () => undefined,
         onTool: (t) => picked.push(t),
         onLayer: () => undefined,
@@ -396,8 +410,9 @@ describe('attachEditControls', () => {
         onClear: () => calls.push('clear'),
         onConfirmClear: () => calls.push('yes'),
         onCancelClear: () => calls.push('no'),
+        onSizeStep: (axis, delta) => steps.push(`${axis}${delta}`),
       });
-      return { clear, confirm, yes, no, other, calls, picked, ui };
+      return { clear, confirm, yes, no, other, calls, picked, steps, steppers, sizeCols, sizeRows, ui };
     }
 
     it('a click on Clear board asks to clear', () => {
@@ -453,6 +468,64 @@ describe('attachEditControls', () => {
       clear.listeners.get('click')?.({});
       expect(picked).toEqual([]);
       expect(calls).toEqual([]);
+    });
+
+    it('a click on a stepper reports its axis and direction; a bad step reports nothing', () => {
+      const { confirm, steppers, steps } = withPrompt();
+      const [colsDown, colsUp, rowsDown] = steppers as [FakeElement, FakeElement, FakeElement];
+      confirm.listeners.get('click')?.({ target: colsUp });
+      confirm.listeners.get('click')?.({ target: rowsDown });
+      confirm.listeners.get('click')?.({ target: colsDown });
+      expect(steps).toEqual(['cols1', 'rows-1', 'cols-1']);
+      const bad = new FakeElement('BUTTON');
+      bad.dataset.size = 'cols';
+      bad.dataset.step = '2';
+      bad.parent = confirm;
+      confirm.children.push(bad);
+      confirm.listeners.get('click')?.({ target: bad });
+      expect(steps).toHaveLength(3);
+    });
+
+    it('render writes the size into the readouts and leaves every stepper enabled inside the range', () => {
+      const { steppers, sizeCols, sizeRows, ui } = withPrompt();
+      ui.render(view(true, { cols: 40, rows: 24 }));
+      expect(sizeCols.textContent).toBe('40');
+      expect(sizeRows.textContent).toBe('24');
+      expect(steppers.every((button) => !button.disabled)).toBe(true);
+    });
+
+    it('greys the minus buttons at the smallest size and the plus buttons at the largest', () => {
+      const { steppers, ui } = withPrompt();
+      ui.render(view(true, MIN_BOARD_SIZE));
+      expect(steppers.map((button) => button.disabled)).toEqual([true, false, true, false]);
+      ui.render(view(true, MAX_BOARD_SIZE));
+      expect(steppers.map((button) => button.disabled)).toEqual([false, true, false, true]);
+    });
+
+    it('moves focus to the partner stepper when the focused one greys out at its limit', () => {
+      const { steppers, ui } = withPrompt();
+      const [colsDown, colsUp] = steppers as [FakeElement, FakeElement];
+      ui.render(view(true, { cols: 9, rows: 24 }));
+      vi.stubGlobal('document', { activeElement: colsDown });
+      const before = colsUp.focused;
+      ui.render(view(true, MIN_BOARD_SIZE));
+      expect(colsDown.disabled).toBe(true);
+      expect(colsUp.focused).toBe(before + 1);
+    });
+
+    it('writes the same size once, and nothing for a null size', () => {
+      const { sizeCols, ui } = withPrompt();
+      ui.render(view(true, { cols: 12, rows: 9 }));
+      sizeCols.textContent = 'changed elsewhere';
+      ui.render(view(true, { cols: 12, rows: 9 }));
+      expect(sizeCols.textContent).toBe('changed elsewhere');
+      ui.render(view(false, null));
+      expect(sizeCols.textContent).toBe('changed elsewhere');
+    });
+
+    it('missing readouts throw nothing', () => {
+      const ui = attachEditControls({ clear: null, confirm: null, sizeCols: null, sizeRows: null } as unknown as Parameters<typeof attachEditControls>[0], { onToggle: () => undefined, onTool: () => undefined, onLayer: () => undefined, onHistory: () => undefined, onHillHeight: () => undefined, onHillStep: () => undefined, ...noClear });
+      expect(() => ui.render(view(true, { cols: 40, rows: 24 }))).not.toThrow();
     });
 
     it('dispose removes the new listeners', () => {

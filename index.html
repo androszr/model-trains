@@ -122,8 +122,23 @@
       <div class="edit-hill" hidden><label for="hill-height">Hill height</label><input type="range" id="hill-height" aria-keyshortcuts="[ ]"><output id="hill-height-value" for="hill-height" aria-live="polite"></output><p class="edit-hint">Drag the top of the hill to move it; drag its edge to stretch it. A very small hill is stretched first, then moved.</p></div>
       <div class="edit-actions"><button type="button" id="edit-clear"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-erase"></use></svg><span class="label">Clear board</span></button></div>
       <div id="edit-confirm" role="alertdialog" aria-labelledby="edit-confirm-text" hidden>
-        <p id="edit-confirm-text">Clear the board? Everything on the table goes — track, trees, buildings, road, station and hill.</p>
-        <div class="edit-confirm-buttons"><button type="button" data-confirm="yes"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-erase"></use></svg><span class="label">Yes, clear it</span></button><button type="button" data-confirm="no"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-undo"></use></svg><span class="label">No, keep it</span></button></div>
+        <p id="edit-confirm-text">Clear the board? Everything on the table goes — track, trees, buildings, road, station and hill. Choose how many squares wide and deep the bare table is.</p>
+        <div class="edit-size" role="group" aria-label="Board size">
+        <div class="edit-size-row"><span class="edit-size-name">Wide</span>
+        <button type="button" data-size="cols" data-step="-1" aria-label="One square narrower"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-minus"></use></svg></button>
+        <output id="edit-size-cols" aria-live="polite"></output>
+        <button type="button" data-size="cols" data-step="1" aria-label="One square wider"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-plus"></use></svg></button>
+        </div>
+        <div class="edit-size-row"><span class="edit-size-name">Deep</span>
+        <button type="button" data-size="rows" data-step="-1" aria-label="One square shallower"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-minus"></use></svg></button>
+        <output id="edit-size-rows" aria-live="polite"></output>
+        <button type="button" data-size="rows" data-step="1" aria-label="One square deeper"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-plus"></use></svg></button>
+        </div>
+        </div>
+        <div class="edit-confirm-buttons">
+        <button type="button" data-confirm="yes"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-erase"></use></svg><span class="label">Yes, clear it</span></button>
+        <button type="button" data-confirm="no"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-undo"></use></svg><span class="label">No, keep it</span></button>
+        </div>
       </div>
       <output id="edit-problems" aria-live="polite" hidden></output>
     </section>

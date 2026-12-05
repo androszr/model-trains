@@ -314,6 +314,14 @@ describe('the editor panel', () => {
     expect(count(/id="edit-problems"/g)).toBe(1);
   });
 
+  it('has one Wide and one Deep stepper row inside the question, and still one Yes and one No', () => {
+    expect(count(/data-size="cols"/g)).toBe(2);
+    expect(count(/data-size="rows"/g)).toBe(2);
+    expect(count(/id="edit-size-cols"/g)).toBe(1);
+    expect(count(/id="edit-size-rows"/g)).toBe(1);
+    expect(count(/data-confirm=/g)).toBe(2);
+  });
+
   it('starts hidden, so the page opens as a driving page', () => {
     expect(html).toMatch(/<section id="edit"[^>]*\bhidden\b/);
   });

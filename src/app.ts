@@ -1,4 +1,4 @@
-import { Color, Group, PCFShadowMap, type Object3D, PerspectiveCamera, Scene, Timer, Vector3, WebGLRenderer } from 'three';
+import { Color, DirectionalLight, Group, PCFShadowMap, type Object3D, PerspectiveCamera, Scene, Timer, Vector3, WebGLRenderer } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { canChangeWagons, changeWagons } from './drive/consist';
 import { attachThrottleControls, attachTrainControls, attachWagonControls } from './drive/controls';
@@ -7,6 +7,7 @@ import { attachDrag } from './edit/dragListener';
 import { dragHill, HILL_HEIGHT_STEP, type HillDrag, sameHill, setHillHeight, shapeHill, startHillDrag } from './edit/hill';
 import { type EditHistory, resumeHistory, pushEdit, undo, redo, canUndo, canRedo } from './edit/history';
 import { applyTool, canLeaveEditing, checkLayout, describeProblems, type Layer, type LayoutCheck, leaveRefusal, type Tool } from './edit/edit';
+import { type BoardSize, clampBoardSize, sameBoardSize, stepBoardSize } from './edit/boardSize';
 import { emptyLayout, isBare, isWholeSwap } from './edit/empty';
 import { attachPanelControls, type PanelElements } from './drive/panelControls';
 import type { PanelId } from './drive/panels';
@@ -84,7 +85,7 @@ import {
   releaseRadius,
   rideTarget,
 } from './render/follow';
-import { createLights } from './render/lights';
+import { createLights, fitSun, SUN_NAME } from './render/lights';
 import { setTrainLamps } from './render/lamps';
 import { chimneyTop, findLocomotive, LOCOMOTIVE_LENGTH, LOCOMOTIVE_WHEEL_RADIUS, placeLocomotive, placeMainRods, placeRods, placeValveGear } from './render/locomotive';
 import { PALETTE } from './render/palette';
@@ -104,7 +105,7 @@ import { clampCameraPose, closeLimits, closestZoom, computeViewport, farPlane, f
 import { buildCoaches } from './render/coaches';
 import { buildWagons, placeWagons, setConsistLength, showCrates, WAGON_WHEEL_RADIUS } from './render/wagons';
 import { spinWheels } from './render/wheels';
-import { buildWorld, disposeTree, rebuildAll, rebuildEditable } from './render/world';
+import { buildWorld, disposeTree, rebuildAll, rebuildEditable, rebuildTable } from './render/world';
 import { barriersWanted, createCrossingState, crossingSpan, levelCrossings, stepCrossing, trainExtent } from './track/crossings';
 import { boardSize, type Cell } from './track/geometry';
 import { issueCells } from './track/issues';
@@ -227,7 +228,7 @@ export function startApp(
 
   const scene = new Scene();
   scene.background = new Color(PALETTE.sky);
-  const size = boardSize(layout);
+  let size = boardSize(layout);
   const path = buildLoopPath(layout);
   const platforms = stationsOf(layout)
     .map((s) => stationSpan(layout, s))
@@ -301,15 +302,16 @@ export function startApp(
   const waitingFigures = buildWaiting(layout, DEFAULT_TIMETABLE_CONFIG.platformCapacity, { yardIds });
   world.add(waitingFigures.group);
   // The room is a sibling of the world, in world space: the board keeps its place on the table.
-  const room = buildRoom(size);
-  scene.add(world, room, ...createLights(size));
+  let room = buildRoom(size);
+  const lights = createLights(size);
+  scene.add(world, room, ...lights);
   // Every glow part (the room's laptop screen and lamp included) and sky pane, found once:
   // the running day relights them every frame without searching the scene.
   let glow = collectGlow(scene);
-  const skyPanes = collectSkyPanes(room);
-  const roomSurfaces = collectRoomSurfaces(room);
-  const person = room.getObjectByName(PERSON_NAME);
-  const bounds = roomBox(size);
+  let skyPanes = collectSkyPanes(room);
+  let roomSurfaces = collectRoomSurfaces(room);
+  let person = room.getObjectByName(PERSON_NAME);
+  let bounds = roomBox(size);
 
   const camera = new PerspectiveCamera(FOV_DEGREES, 1, 0.05, 200);
   const controls = new OrbitControls(camera, canvas);
@@ -328,7 +330,7 @@ export function startApp(
   controls.cursor.set(0, 0, 0);
   controls.maxTargetRadius = panLimit(size.width, size.depth);
 
-  const boardRadius = Math.hypot(size.width, size.depth) / 2;
+  let boardRadius = Math.hypot(size.width, size.depth) / 2;
   // Just over the hill's peak, or 0. The camera's own floor (`clearance`,
   // set in `resize`) adds the near clip's reach on top, which depends on the
   // window's aspect.
@@ -920,6 +922,8 @@ export function startApp(
   let note: string | null = null;
   // The Clear board question is open: taps, tools and Done editing wait for the answer.
   let confirming = false;
+  // The size the open Clear board question will make the bare table; reset from the draft each time it opens.
+  let pendingSize: BoardSize = layout.board;
   // Set once a whole layout has been swapped in place (clear, or its undo): the crossings, turnouts and people this app holds are then stale, so leaving restarts the app even when the layout is the original one again.
   let rebuiltWhole = false;
   let highlights: Group | null = null;
@@ -943,7 +947,7 @@ export function startApp(
     if (ui.throttle) ui.throttle.hidden = !shown;
   };
   const renderEdit = (problems: string): void =>
-    editUi?.render({ editing, tool, layer, problems, note, canUndo: canUndo(history), canRedo: canRedo(history), hillHeight: editing && draft.hill ? draft.hill.height : null, confirming });
+    editUi?.render({ editing, tool, layer, problems, note, canUndo: canUndo(history), canRedo: canRedo(history), hillHeight: editing && draft.hill ? draft.hill.height : null, confirming, boardSize: confirming ? pendingSize : null });
   const refreshProblems = (): LayoutCheck => {
     const check = checkLayout(draft);
     const lit = new Map<string, Cell>();
@@ -990,9 +994,29 @@ export function startApp(
     carsGroup.visible = true;
     renderEdit('');
   };
+  // The table changed size: redraw it, rebuild the room around it, refit the sun and the camera's limits.
+  const retable = (): void => {
+    size = boardSize(draft);
+    rebuildTable(world, draft);
+    scene.remove(room);
+    disposeTree(room);
+    room = buildRoom(size);
+    scene.add(room);
+    skyPanes = collectSkyPanes(room);
+    roomSurfaces = collectRoomSurfaces(room);
+    person = room.getObjectByName(PERSON_NAME);
+    bounds = roomBox(size);
+    boardRadius = Math.hypot(size.width, size.depth) / 2;
+    const sun = lights.find((light) => light.name === SUN_NAME);
+    if (sun instanceof DirectionalLight) fitSun(sun, size);
+    controls.maxTargetRadius = deskMode ? roomReach(bounds) : panLimit(size.width, size.depth);
+    resize();
+  };
   const showDraft = (next: Layout): void => {
     const whole = isWholeSwap(draft, next);
+    const resized = !sameBoardSize(draft.board, next.board);
     draft = next;
+    if (resized) retable();
     heightRun = false;
     if (hillClearance(draft) !== hillTop) {
       hillTop = hillClearance(draft);
@@ -1069,6 +1093,7 @@ export function startApp(
         },
         onClear: () => {
           if (!editing || confirming || hillDrag) return;
+          pendingSize = clampBoardSize(draft.board);
           confirming = true;
           note = null;
           refreshProblems();
@@ -1077,12 +1102,19 @@ export function startApp(
           confirming = false;
           refreshProblems();
         },
+        onSizeStep: (axis, delta) => {
+          if (!confirming) return;
+          const next = stepBoardSize(pendingSize, axis, delta);
+          if (next === pendingSize) return;
+          pendingSize = next;
+          refreshProblems();
+        },
         onConfirmClear: () => {
           if (!confirming) return;
           confirming = false;
           note = null;
           // A clear is one undoable step, like any edit; clearing a bare table changes nothing.
-          if (!isBare(draft)) history = pushEdit(history, emptyLayout(draft));
+          if (!(isBare(draft) && sameBoardSize(draft.board, pendingSize))) history = pushEdit(history, emptyLayout(draft, pendingSize));
           showDraft(history.present);
         },
         onHistory: (action) => {

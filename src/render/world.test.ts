@@ -8,14 +8,14 @@ import { buildLoopPath } from '../track/path';
 import { circle, junction, makeLayout, must, oval } from '../track/testLayouts';
 import type { Layout } from '../track/types';
 import { validateLayout } from '../track/validate';
-import { createLights } from './lights';
+import { createLights, fitSun, SUN_NAME } from './lights';
 import { findLocomotive, LOCOMOTIVE_NAME } from './locomotive';
 import { buildRoad } from './road';
 import { RAIL_TOP } from './track';
 import { applyTool } from '../edit/edit';
 import { setHillHeight, shapeHill } from '../edit/hill';
 import { emptyLayout } from '../edit/empty';
-import { buildWorld, disposeTree, rebuildAll, rebuildEditable } from './world';
+import { buildWorld, disposeTree, rebuildAll, rebuildEditable, rebuildTable } from './world';
 
 const size = boardSize(sampleLayout);
 
@@ -491,5 +491,74 @@ describe('rebuildAll', () => {
     rebuildAll(world, sampleLayout);
     expect(find(world, 'hill').children.length).toBeGreaterThan(0);
     expect(find(world, 'stations').children.length).toBeGreaterThan(0);
+  });
+});
+
+describe('rebuildTable', () => {
+  const small = emptyLayout(sampleLayout, { cols: 12, rows: 9 });
+
+  it('re-centres the world and draws the board at the new size in its own place', () => {
+    const world = buildWorld(sampleLayout);
+    const before = world.getObjectByName('board');
+    const index = world.children.indexOf(before as Object3D);
+    rebuildTable(world, small);
+    expect(world.position.toArray()).toEqual([-6, 0, -4.5]);
+    const board = world.getObjectByName('board');
+    expect(board).not.toBe(before);
+    expect(world.children.indexOf(board as Object3D)).toBe(index);
+    expect(board?.children.map((c) => c.name)).toEqual(before?.children.map((c) => c.name));
+    const grass = board?.getObjectByName('grass') as Mesh;
+    const parameters = (grass.geometry as BoxGeometry).parameters;
+    expect(parameters.width).toBe(12);
+    expect(parameters.depth).toBe(9);
+  });
+
+  it('frees the old board and leaves every other child alone', () => {
+    const world = buildWorld(sampleLayout);
+    const others = new Map(world.children.filter((c) => c.name !== 'board').map((c) => [c.name, c]));
+    const dropped: Mesh[] = [];
+    world.getObjectByName('board')?.traverse((n) => (n as Mesh).isMesh && dropped.push(n as Mesh));
+    const freed = new Set<unknown>();
+    for (const mesh of dropped) mesh.geometry.addEventListener('dispose', () => freed.add(mesh.geometry));
+    rebuildTable(world, small);
+    expect(dropped.length).toBeGreaterThan(0);
+    for (const mesh of dropped) expect(freed.has(mesh.geometry)).toBe(true);
+    for (const [name, child] of others) expect(world.getObjectByName(name)).toBe(child);
+  });
+
+  it('puts the shipped size back exactly', () => {
+    const world = buildWorld(sampleLayout);
+    rebuildTable(world, small);
+    rebuildTable(world, sampleLayout);
+    expect(world.position.toArray()).toEqual([-20, 0, -12]);
+  });
+});
+
+describe('fitSun', () => {
+  const sunOf = (): DirectionalLight => {
+    const sun = createLights(size).find((l): l is DirectionalLight => l instanceof DirectionalLight);
+    if (!sun) throw new Error('no sun');
+    return sun;
+  };
+
+  it('widens the shadow camera to the new half-diagonal and keeps the far plane past the sun', () => {
+    const sun = sunOf();
+    fitSun(sun, { width: 80, depth: 48 });
+    const camera = sun.shadow.camera as OrthographicCamera;
+    const half = Math.hypot(80, 48) / 2;
+    expect(camera.right - camera.left).toBeGreaterThanOrEqual(2 * half);
+    expect(camera.top - camera.bottom).toBeGreaterThanOrEqual(2 * half);
+    expect(camera.far).toBeGreaterThan(sun.position.length());
+    expect(sun.name).toBe(SUN_NAME);
+  });
+
+  it('keeps the sun on its current direction while changing its distance', () => {
+    const sun = sunOf();
+    sun.position.set(30, 5, -10);
+    const direction = sun.position.clone().normalize();
+    const length = sun.position.length();
+    fitSun(sun, { width: 80, depth: 48 });
+    expect(sun.position.clone().normalize().distanceTo(direction)).toBeLessThan(1e-9);
+    expect(sun.position.length()).not.toBeCloseTo(length, 3);
   });
 });

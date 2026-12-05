@@ -5,6 +5,7 @@
  * click both arrive as `click`. Every text write is `textContent`.
  */
 import { MAX_HILL_HEIGHT, MIN_HILL_HEIGHT } from '../track/constants';
+import { type BoardAxis, type BoardSize, sameBoardSize, stepBoardSize } from './boardSize';
 import { type Layer, LAYERS, type Tool, TOOLS } from './edit';
 import { HILL_HEIGHT_STEP } from './hill';
 import { editActionForKey } from './keys';
@@ -23,6 +24,9 @@ export interface EditElements {
   clear?: HTMLElement | null;
   /** The in-page Yes / No question; its buttons carry `data-confirm="yes"` and `"no"`. */
   confirm?: HTMLElement | null;
+  /** The Wide and Deep readouts inside the question; numbers only. */
+  sizeCols?: HTMLElement | null;
+  sizeRows?: HTMLElement | null;
 }
 
 export interface EditHandlers {
@@ -35,6 +39,8 @@ export interface EditHandlers {
   onClear(): void;
   onConfirmClear(): void;
   onCancelClear(): void;
+  /** A − or + under Wide or Deep inside the question. */
+  onSizeStep(axis: BoardAxis, delta: -1 | 1): void;
 }
 
 export interface EditView {
@@ -49,6 +55,8 @@ export interface EditView {
   hillHeight: number | null;
   /** The Clear board question is open: everything else in the editor waits for the answer. */
   confirming: boolean;
+  /** The size shown in the question while it is open, `null` otherwise. */
+  boardSize: BoardSize | null;
 }
 
 export interface EditControls {
@@ -62,6 +70,14 @@ function asHistory(value: string | undefined): HistoryAction | null {
 
 function asTool(value: string | undefined): Tool | null {
   return TOOLS.find((tool) => tool === value) ?? null;
+}
+
+function asAxis(value: string | undefined): BoardAxis | null {
+  return value === 'cols' || value === 'rows' ? value : null;
+}
+
+function asDelta(value: string | undefined): -1 | 1 | null {
+  return value === '-1' ? -1 : value === '1' ? 1 : null;
 }
 
 function asLayer(value: string | undefined): Layer | null {
@@ -82,7 +98,7 @@ function keepFocusOff(target: HTMLElement | null): (event: MouseEvent) => void {
 
 /** Every element may be `null`: the keyboard still works and nothing is painted. */
 export function attachEditControls(elements: EditElements | undefined, handlers: EditHandlers): EditControls {
-  const { panel = null, toggle = null, tools = null, problems = null, hill = null, hillHeight = null, hillValue = null, clear = null, confirm = null } = elements ?? {};
+  const { panel = null, toggle = null, tools = null, problems = null, hill = null, hillHeight = null, hillValue = null, clear = null, confirm = null, sizeCols = null, sizeRows = null } = elements ?? {};
   if (hillHeight) {
     // The page carries no number of its own: the range is the checker's.
     hillHeight.min = String(MIN_HILL_HEIGHT);
@@ -117,6 +133,13 @@ export function attachEditControls(elements: EditElements | undefined, handlers:
   };
   const onConfirmClick = (event: MouseEvent): void => {
     if (!(event.target instanceof Element)) return;
+    const stepper = event.target.closest<HTMLElement>('[data-size]');
+    if (stepper && confirm?.contains(stepper)) {
+      const axis = asAxis(stepper.dataset.size);
+      const delta = asDelta(stepper.dataset.step);
+      if (axis && delta) handlers.onSizeStep(axis, delta);
+      return;
+    }
     const button = event.target.closest<HTMLElement>('[data-confirm]');
     if (!button || !confirm?.contains(button)) return;
     if (button.dataset.confirm === 'yes') handlers.onConfirmClear();
@@ -173,6 +196,7 @@ export function attachEditControls(elements: EditElements | undefined, handlers:
   let lastCanRedo: boolean | undefined;
   let lastHill: number | null | undefined;
   let lastConfirming = false;
+  let lastSize: BoardSize | null | undefined;
   return {
     render(view) {
       lastView = view;
@@ -187,6 +211,25 @@ export function attachEditControls(elements: EditElements | undefined, handlers:
         if (hillHeight) hillHeight.disabled = view.confirming;
       }
       lastConfirming = view.confirming;
+      const size = view.boardSize;
+      if (size !== null && (lastSize === undefined || lastSize === null || !sameBoardSize(size, lastSize))) {
+        if (sizeCols) sizeCols.textContent = String(size.cols);
+        if (sizeRows) sizeRows.textContent = String(size.rows);
+        const steppers = [...(confirm?.querySelectorAll<HTMLButtonElement>('[data-size]') ?? [])];
+        for (const button of steppers) {
+          const axis = asAxis(button.dataset.size);
+          const delta = asDelta(button.dataset.step);
+          if (!axis || !delta) continue;
+          const atLimit = stepBoardSize(size, axis, delta) === size;
+          if (atLimit && document.activeElement === button) {
+            // A button about to grey out must not take the keyboard's place with it: hand focus to its partner on the row, or to Yes.
+            const partner = steppers.find((other) => other.dataset.size === axis && other.dataset.step !== button.dataset.step);
+            (partner ?? confirm?.querySelector<HTMLElement>('[data-confirm="yes"]'))?.focus?.();
+          }
+          button.disabled = atLimit;
+        }
+      }
+      lastSize = size;
       // Written only on change: nothing here is worth a layout pass it does not need.
       if (view.editing !== lastEditing) {
         if (toggle) {
