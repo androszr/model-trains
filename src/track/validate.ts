@@ -388,7 +388,7 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
     }
   }
 
-  // Platform squares of every station that could be laid out, for the hill's check.
+  // Platform squares of every station that could be laid out: the road may not run across them, and the hill's check reads them too.
   const platformCells = new Map<string, string>();
   for (const structure of structures) {
     const id = String(structure.id);
@@ -438,6 +438,14 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
       const row = piece.row + step.drow;
       const key = cellKey(col, row);
       platformCells.set(key, id);
+      const roadId = roadCells.get(key);
+      if (roadId !== undefined) {
+        issues.push({
+          code: 'road-on-platform',
+          id: roadId,
+          message: `Road piece "${roadId}" at column ${col}, row ${row} runs across the platform of station "${id}".`,
+        });
+      }
       const sceneryItem = sceneryCells.get(key);
       if (boardOk && !inBoard(col, row)) {
         issues.push({
