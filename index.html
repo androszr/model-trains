@@ -120,7 +120,7 @@
           <button type="button" data-history="redo" title="Redo (Ctrl/Cmd+Shift+Z or Ctrl+Y)" disabled><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-redo"></use></svg><span class="label">Redo</span></button>
       </div>
       <div class="edit-hill" hidden><label for="hill-height">Hill height</label><input type="range" id="hill-height" aria-keyshortcuts="[ ]"><output id="hill-height-value" for="hill-height" aria-live="polite"></output><p class="edit-hint">Drag the top of the hill to move it; drag its edge to stretch it. A very small hill is stretched first, then moved.</p></div>
-      <div class="edit-actions"><button type="button" id="edit-clear"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-erase"></use></svg><span class="label">Clear board</span></button></div>
+      <div class="edit-actions"><button type="button" id="edit-clear"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-erase"></use></svg><span class="label">Clear board</span></button><button type="button" id="edit-resize"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-focus"></use></svg><span class="label">Resize table</span></button></div>
       <div id="edit-confirm" role="alertdialog" aria-labelledby="edit-confirm-text" hidden>
         <p id="edit-confirm-text">Clear the board? Everything on the table goes — track, trees, buildings, road, station and hill. Choose how many squares wide and deep the bare table is.</p>
         <div class="edit-size" role="group" aria-label="Board size">
@@ -138,6 +138,37 @@
         <div class="edit-confirm-buttons">
         <button type="button" data-confirm="yes"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-erase"></use></svg><span class="label">Yes, clear it</span></button>
         <button type="button" data-confirm="no"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-undo"></use></svg><span class="label">No, keep it</span></button>
+        </div>
+      </div>
+      <div id="edit-resize-confirm" role="alertdialog" aria-labelledby="edit-resize-text" hidden>
+        <p id="edit-resize-text">Resize the table? Use − and + to add squares to a side or take them off it. Anything that no longer fits on the table is removed.</p>
+        <div class="edit-resize-rows" role="group" aria-label="Squares added or removed on each side">
+        <div class="edit-size-row"><span class="edit-size-name">North</span>
+        <button type="button" data-edge="north" data-step="-1" aria-label="One row fewer on the north side"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-minus"></use></svg></button>
+        <output data-edge-value="north" aria-live="off">0</output>
+        <button type="button" data-edge="north" data-step="1" aria-label="One row more on the north side"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-plus"></use></svg></button>
+        </div>
+        <div class="edit-size-row"><span class="edit-size-name">South</span>
+        <button type="button" data-edge="south" data-step="-1" aria-label="One row fewer on the south side"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-minus"></use></svg></button>
+        <output data-edge-value="south" aria-live="off">0</output>
+        <button type="button" data-edge="south" data-step="1" aria-label="One row more on the south side"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-plus"></use></svg></button>
+        </div>
+        <div class="edit-size-row"><span class="edit-size-name">East</span>
+        <button type="button" data-edge="east" data-step="-1" aria-label="One column fewer on the east side"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-minus"></use></svg></button>
+        <output data-edge-value="east" aria-live="off">0</output>
+        <button type="button" data-edge="east" data-step="1" aria-label="One column more on the east side"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-plus"></use></svg></button>
+        </div>
+        <div class="edit-size-row"><span class="edit-size-name">West</span>
+        <button type="button" data-edge="west" data-step="-1" aria-label="One column fewer on the west side"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-minus"></use></svg></button>
+        <output data-edge-value="west" aria-live="off">0</output>
+        <button type="button" data-edge="west" data-step="1" aria-label="One column more on the west side"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-plus"></use></svg></button>
+        </div>
+        </div>
+        <output id="edit-resize-size" aria-live="polite"></output>
+        <output id="edit-resize-removal" aria-live="polite"></output>
+        <div class="edit-confirm-buttons">
+        <button type="button" data-resize="yes"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-focus"></use></svg><span class="label">Yes, resize it</span></button>
+        <button type="button" data-resize="no"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-undo"></use></svg><span class="label">No, keep it</span></button>
         </div>
       </div>
       <output id="edit-problems" aria-live="polite" hidden></output>
