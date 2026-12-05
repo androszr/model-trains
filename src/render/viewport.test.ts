@@ -309,7 +309,7 @@ describe('the camera at its closest and flattest over the sample hill', () => {
       expect(checked).toBeGreaterThan(1000);
     }
     expect(below).toEqual([]);
-  });
+  }, 30_000); // the sweep runs 5–10 s on a busy machine; the 5 s default failed it on load, not on a wrong answer
 });
 
 describe('closestZoom', () => {
