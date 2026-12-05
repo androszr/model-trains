@@ -49,7 +49,7 @@ import { type SoundPlacement, soundPlacement } from './sound/spatial';
 import { cameraPoseSlot, type CameraPose, createSaveTimer, readSetting, trackPose, stepSaveTimer, writeSetting } from './drive/session';
 import { type KeyValueStore, safeStore } from './drive/storage';
 import { cameToRest, describeStop, leadingEdge, scoreStop } from './drive/stopScore';
-import { createDelivery, cratesAboard, stepDelivery } from './drive/delivery';
+import { createDelivery, loadAboard, stepDelivery } from './drive/delivery';
 import { loadedConfig, type TrainLoad, travelGradient } from './drive/load';
 import { DEFAULT_TIMETABLE_CONFIG, createTimetable, stepTimetable } from './drive/timetable';
 import { attachTimetablePanel, NO_TIMETABLE_ELEMENTS, type TimetableElements } from './drive/timetablePanel';
@@ -103,7 +103,7 @@ import { RAIL_TOP } from './render/track';
 import { findTurnout, setTurnoutIndicator } from './render/turnout';
 import { clampCameraPose, closeLimits, closestZoom, computeViewport, farPlane, fitDistance, liftOffset, MAX_POLAR_ANGLE, panLimit, pointerToNdc, polarLimit } from './render/viewport';
 import { buildCoaches } from './render/coaches';
-import { buildWagons, placeWagons, setConsistLength, showCrates, WAGON_WHEEL_RADIUS } from './render/wagons';
+import { buildWagons, placeWagons, setConsistLength, showLoad, WAGON_WHEEL_RADIUS } from './render/wagons';
 import { spinWheels } from './render/wheels';
 import { buildWorld, disposeTree, rebuildAll, rebuildEditable, rebuildTable } from './render/world';
 import { barriersWanted, createCrossingState, crossingSpan, levelCrossings, stepCrossing, trainExtent } from './track/crossings';
@@ -187,7 +187,7 @@ export function startApp(
     /** The goods job line; hidden when there is no goods run. */
     deliveryReadout?: HTMLElement | null;
     /** Which two stations the delivery jobs run between; the yard is left out of the passenger timetable. */
-    goods?: { depotId: string; yardId: string };
+    goods?: { stopIds: readonly string[]; yardId: string };
     resetView?: HTMLElement | null;
     timeOfDay?: HTMLElement | null;
     runDay?: HTMLElement | null;
@@ -897,9 +897,9 @@ export function startApp(
   let targetId: string | undefined = firstTarget(passengerStops.map((s) => s.station.id));
   const toStop = (s: (typeof stops)[number] | undefined) =>
     s ? { id: s.station.id, name: s.station.name, start: s.span.start, end: s.span.end, length: s.span.length } : undefined;
-  let delivery = ui.goods && path ? createDelivery(toStop(stopById.get(ui.goods.depotId)), toStop(stopById.get(ui.goods.yardId)), path.length) : null;
+  let delivery = ui.goods && path ? createDelivery(ui.goods.stopIds.map((id) => toStop(stopById.get(id))), path.length) : null;
   let lastDeliveryText = '';
-  let shownCrates = 0;
+  let shownLoad = '';
   let timetable = createTimetable(DEFAULT_TIMETABLE_CONFIG);
   const timetableUi = attachTimetablePanel(ui.timetable ?? NO_TIMETABLE_ELEMENTS);
   let shownWaiting = -1;
@@ -1237,11 +1237,12 @@ export function startApp(
       const reachNow = trainSpanNow();
       const wholeOnLoop = trainOnLoop(route, path, reachNow.rear, reachNow.front);
       if (delivery && trainKind === 'freight') delivery = stepDelivery(delivery, { dt, loopDistance, speed: throttle.speed, onLoop: wholeOnLoop });
-      // The first wagon shows the job's crates while they are aboard; dressed only when the number changes.
-      const aboard = cratesAboard(delivery);
-      if (aboard !== shownCrates) {
-        showCrates(wagons, aboard);
-        shownCrates = aboard;
+      // The first wagon shows the job's goods while they are aboard; dressed only when the kind or number changes.
+      const aboard = loadAboard(delivery);
+      const aboardKey = aboard ? `${aboard.kind}:${aboard.units}` : '';
+      if (aboardKey !== shownLoad) {
+        showLoad(wagons, aboard);
+        shownLoad = aboardKey;
       }
       if (wholeOnLoop && cameToRest(wasMoving, throttle.speed)) {
         // Judged on the main loop, where the platforms are, against the way the train was going,

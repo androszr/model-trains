@@ -343,8 +343,12 @@ export const passingLoop: Readonly<{ turnoutIds: readonly string[]; sidingIds: r
 };
 
 /**
- * The goods run: which two stations the delivery jobs run between. Kept beside
- * the layout, like `passingLoop`, so the stored `Layout` shape does not grow;
- * the yard is also the one station the passenger timetable leaves out.
+ * The goods run: the stations the delivery jobs run between, in job order (job
+ * 0 starts at the first). Kept beside the layout, like `passingLoop`, so the
+ * stored `Layout` shape does not grow; the yard is also the one station the
+ * passenger timetable leaves out.
  */
-export const goodsRun: Readonly<{ depotId: string; yardId: string }> = { depotId: 'station-1', yardId: 'station-4' };
+export const goodsRun: Readonly<{ stopIds: readonly string[]; yardId: string }> = {
+  stopIds: ['station-1', 'station-4', 'station-2'],
+  yardId: 'station-4',
+};

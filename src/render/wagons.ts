@@ -1,5 +1,6 @@
 import { BoxGeometry, CylinderGeometry, Group, Mesh, MeshStandardMaterial } from 'three';
 import { TRACK_GAUGE } from '../track/constants';
+import { isGoodsKind, type GoodsKind, type Load } from '../track/goods';
 import { BOGIE_SPAN, consistKinds, WAGON_COUNT, WAGON_LENGTH, WAGON_WIDTH, type WagonKind, type WagonPose } from '../track/wagons';
 import { buildLamp, LAMP_PROUD } from './lamps';
 import { PALETTE } from './palette';
@@ -48,6 +49,12 @@ interface Parts extends UnderframeParts {
   crate: BoxGeometry;
   crateBed: BoxGeometry;
   crateMat: MeshStandardMaterial;
+  sack: BoxGeometry;
+  log: CylinderGeometry;
+  churn: CylinderGeometry;
+  sackMat: MeshStandardMaterial;
+  timberMat: MeshStandardMaterial;
+  churnMat: MeshStandardMaterial;
 }
 
 /** A named mesh at a position, casting and receiving shadows. */
@@ -148,19 +155,43 @@ function brakeVanBody(parts: Parts): Group {
   return body;
 }
 
-/** The most crates one job carries; matches the largest of the delivery's crate cycle. */
-export const MAX_CRATES = 4;
+/** The most pieces one job carries, of any kind; matches the largest of the delivery's unit cycle. */
+export const MAX_UNITS = 4;
 /** A crate's edge, the gap between crates in the row, and how far the packed bed stops short of the wall tops. */
 export const CRATE = { size: 0.08, gap: 0.015, bedDrop: 0.02 };
+/** A sack's box, a log's radius and the gap-free pitch of logs across, a churn's radius and height, and the row pitch of sacks and churns. */
+export const SACK = { length: 0.07, height: 0.05, width: 0.1, pitch: 0.085 };
+export const LOG = { radius: 0.03, pitch: 0.065, shorten: 0.08 };
+export const CHURN = { radius: 0.028, height: 0.1, pitch: 0.085 };
 
-/** An open wagon with a packed bed and `crates` crates standing proud of the walls. */
-function cratesBody(parts: Parts, crates: number): Group {
+/** An open wagon with a packed bed and `units` pieces of `kind` standing proud of the walls. */
+function loadBody(parts: Parts, kind: GoodsKind, units: number): Group {
   const body = openBody(parts);
-  body.add(mesh('crate-bed', parts.crateBed, parts.body, 0, FLOOR_TOP + (WALL_TOP - CRATE.bedDrop - FLOOR_TOP) / 2, 0));
-  for (let i = 0; i < crates; i += 1) {
-    body.add(
-      mesh(`crate-${i + 1}`, parts.crate, parts.crateMat, (i - (crates - 1) / 2) * (CRATE.size + CRATE.gap), WALL_TOP - CRATE.bedDrop + CRATE.size / 2, 0),
-    );
+  const bedTop = WALL_TOP - CRATE.bedDrop;
+  body.add(mesh('load-bed', parts.crateBed, parts.body, 0, FLOOR_TOP + (bedTop - FLOOR_TOP) / 2, 0));
+  const rowX = (i: number, pitch: number): number => (i - (units - 1) / 2) * pitch;
+  for (let i = 0; i < units; i += 1) {
+    switch (kind) {
+      case 'crates':
+        body.add(mesh(`crate-${i + 1}`, parts.crate, parts.crateMat, rowX(i, CRATE.size + CRATE.gap), bedTop + CRATE.size / 2, 0));
+        break;
+      case 'sacks':
+        body.add(mesh(`sack-${i + 1}`, parts.sack, parts.sackMat, rowX(i, SACK.pitch), bedTop + SACK.height / 2, 0));
+        break;
+      case 'timber': {
+        // The first three lie side by side across the wagon; a fourth rests on the middle one.
+        const onTop = i === 3;
+        const z = onTop ? 0 : (i - (Math.min(units, 3) - 1) / 2) * LOG.pitch;
+        const y = bedTop + LOG.radius + (onTop ? 2 * LOG.radius : 0);
+        const log = mesh(`log-${i + 1}`, parts.log, parts.timberMat, 0, y, z);
+        log.rotation.z = Math.PI / 2;
+        body.add(log);
+        break;
+      }
+      case 'milk':
+        body.add(mesh(`churn-${i + 1}`, parts.churn, parts.churnMat, rowX(i, CHURN.pitch), bedTop + CHURN.height / 2, 0));
+        break;
+    }
   }
   return body;
 }
@@ -230,6 +261,12 @@ export function buildWagons(count = WAGON_COUNT, kinds: readonly WagonKind[] = c
     crate: new BoxGeometry(CRATE.size, CRATE.size, CRATE.size),
     crateBed: new BoxGeometry(INNER_LENGTH - 0.04, WALL_TOP - FLOOR_TOP - CRATE.bedDrop, INNER_WIDTH - 0.04),
     crateMat: new MeshStandardMaterial({ color: PALETTE.crate, roughness: 0.9 }),
+    sack: new BoxGeometry(SACK.length, SACK.height, SACK.width),
+    log: new CylinderGeometry(LOG.radius, LOG.radius, INNER_LENGTH - LOG.shorten, 10),
+    churn: new CylinderGeometry(CHURN.radius, CHURN.radius, CHURN.height, 10),
+    sackMat: new MeshStandardMaterial({ color: PALETTE.sack, roughness: 1 }),
+    timberMat: new MeshStandardMaterial({ color: PALETTE.timber, roughness: 0.95 }),
+    churnMat: new MeshStandardMaterial({ color: PALETTE.churn, roughness: 0.4, metalness: 0.4 }),
   };
   for (let i = 1; i <= count; i += 1) group.add(buildWagon(i, kinds[i - 1] ?? 'open', parts));
   group.userData.parts = parts;
@@ -249,28 +286,28 @@ export function setConsistLength(group: Group, count: number): void {
   dress(group);
 }
 
-const clampCrates = (n: unknown): number => (typeof n === 'number' && Number.isFinite(n) ? Math.min(MAX_CRATES, Math.max(0, Math.floor(n))) : 0);
+const clampUnits = (n: unknown): number => (typeof n === 'number' && Number.isFinite(n) ? Math.min(MAX_UNITS, Math.max(0, Math.floor(n))) : 0);
 
-/** Gives each wagon the body it should wear: the first shows crates while any are aboard; a body is swapped only when what it wears changes. */
+/** Gives each wagon the body it should wear: the first shows the load while any is aboard; a body is swapped only when what it wears changes. */
 function dress(group: Group): void {
   const parts = group.userData.parts as Parts | undefined;
   if (!parts) return;
-  const crates = clampCrates(group.userData.crates);
+  const load = group.userData.load as Load | null | undefined;
   group.children.forEach((wagon, i) => {
     const kind = wagon.userData.kind as WagonKind;
-    const loaded = i === 0 && crates > 0;
-    const wanted = loaded ? `crates:${crates}` : kind;
+    const loaded = i === 0 && !!load && load.units > 0;
+    const wanted = loaded ? `${load.kind}:${load.units}` : kind;
     if (wagon.userData.dressed === wanted) return;
     const old = wagon.getObjectByName('body');
     if (old) wagon.remove(old);
-    wagon.add(loaded ? cratesBody(parts, crates) : bodyFor(kind, parts));
+    wagon.add(loaded ? loadBody(parts, load.kind, load.units) : bodyFor(kind, parts));
     wagon.userData.dressed = wanted;
   });
 }
 
-/** Shows `crates` (0 to `MAX_CRATES`) crates in the first wagon, an open wagon while any are aboard; 0 puts its usual body back. Freight wagons only. */
-export function showCrates(group: Group, crates: number): void {
-  group.userData.crates = clampCrates(crates);
+/** Shows the load (up to `MAX_UNITS` pieces of a goods kind) in the first wagon, an open wagon while any is aboard; `null` or none puts its usual body back. Freight wagons only. */
+export function showLoad(group: Group, load: Load | null): void {
+  group.userData.load = load && isGoodsKind(load.kind) ? { kind: load.kind, units: clampUnits(load.units) } : null;
   dress(group);
 }
 
