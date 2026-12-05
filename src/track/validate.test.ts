@@ -384,6 +384,53 @@ describe('validateLayout', () => {
       expect(validateLayout(makeLayout(ring(4, 3), 4, 4, [], [station(['n-1', 'n-2'], 'S')]))).toEqual([]);
     });
 
+    it('reports a road joined up across a platform, once per square, and nothing else', () => {
+      const layout = makeLayout(
+        ring(4, 3),
+        4,
+        4,
+        [],
+        [station(['n-1', 'n-2'], 'S')],
+        [road('ra', 'straight', 1, 1, 0), road('rb', 'straight', 2, 1, 0)],
+      );
+      const issues = validateLayout(layout);
+      expect(issues).toEqual([
+        expect.objectContaining({ code: 'road-on-platform', id: 'ra' }),
+        expect.objectContaining({ code: 'road-on-platform', id: 'rb' }),
+      ]);
+      expect(issues[0]?.message).toContain('"st"');
+      expect(issues[0]?.message).toContain('column 1, row 1');
+      expect(issues[1]?.message).toContain('column 2, row 1');
+    });
+
+    it('reports a single road piece on a platform square once', () => {
+      const layout = makeLayout(ring(4, 3), 4, 4, [], [station(['n-1', 'n-2'], 'S')], [road('ra', 'straight', 1, 1, 0)]);
+      expect(validateLayout(layout)).toEqual([expect.objectContaining({ code: 'road-on-platform', id: 'ra' })]);
+    });
+
+    it('accepts a road beside the platform', () => {
+      const layout = makeLayout(
+        ring(5, 4),
+        5,
+        5,
+        [],
+        [station(['n-1', 'n-2'], 'S')],
+        [road('ra', 'straight', 1, 2, 0), road('rb', 'straight', 2, 2, 0)],
+      );
+      expect(validateLayout(layout)).toEqual([]);
+    });
+
+    it('(success criterion) names the shipped platform square under a stray road piece, and the shipped layout stays clean', () => {
+      const probe: Layout = { ...sampleLayout, road: [...(sampleLayout.road ?? []), road('probe', 'straight', 17, 7, 0)] };
+      const issues = validateLayout(probe);
+      expect(issues.map((issue) => issue.code)).toEqual(expect.arrayContaining(['road-disconnected', 'road-on-platform']));
+      const onPlatform = issues.filter((issue) => issue.code === 'road-on-platform');
+      expect(onPlatform).toEqual([expect.objectContaining({ id: 'probe' })]);
+      expect(onPlatform[0]?.message).toContain('"station-1"');
+      expect(onPlatform[0]?.message).toContain('column 17, row 7');
+      expect(validateLayout(sampleLayout)).toEqual([]);
+    });
+
     it('accepts a layout with no structures key at all', () => {
       const layout = makeLayout(ring(4, 3), 4, 4);
       expect('structures' in layout).toBe(false);
