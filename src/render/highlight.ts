@@ -13,21 +13,40 @@ export const HIGHLIGHT_Y = RAIL_TOP + 0.01;
 /** The group's name; the app finds it by this to take it away again. */
 export const HIGHLIGHTS_NAME = 'highlights';
 
-/** One flat translucent pad per cell, named by `cellKey`, lighting the squares the layout checker complains about. */
-export function buildHighlights(cells: readonly Cell[], lift: (cell: Cell) => number = () => 0): Group {
+/** The name prefix of a pad lighting a square the paint stroke under way could not lay. */
+export const REFUSED_PREFIX = 'refused:';
+
+/**
+ * One flat translucent pad per cell, named by `cellKey`, lighting the squares the layout checker complains about;
+ * then one more, named `refused:<key>`, for each square in `refused` (the squares a paint stroke could not lay)
+ * not already lit. Both are the same problem glow.
+ */
+export function buildHighlights(cells: readonly Cell[], lift: (cell: Cell) => number = () => 0, refused: readonly Cell[] = []): Group {
   const group = new Group();
   group.name = HIGHLIGHTS_NAME;
   const material = new MeshBasicMaterial({ color: PALETTE.problem, transparent: true, opacity: 0.55, depthWrite: false });
   const geometry = new PlaneGeometry(CELL_SIZE * 0.92, CELL_SIZE * 0.92);
-  for (const cell of cells) {
+  const lit = new Set<string>();
+  const addPad = (cell: Cell, name: string): void => {
     const pad = new Mesh(geometry, material);
-    pad.name = cellKey(cell.col, cell.row);
+    pad.name = name;
     pad.rotation.x = -Math.PI / 2;
     const centre = cellCenter(cell.col, cell.row);
     pad.position.set(centre.x, HIGHLIGHT_Y + lift(cell), centre.z);
     pad.castShadow = false;
     pad.receiveShadow = false;
     group.add(pad);
+  };
+  for (const cell of cells) {
+    const key = cellKey(cell.col, cell.row);
+    lit.add(key);
+    addPad(cell, key);
+  }
+  for (const cell of refused) {
+    const key = cellKey(cell.col, cell.row);
+    if (lit.has(key)) continue;
+    lit.add(key);
+    addPad(cell, `${REFUSED_PREFIX}${key}`);
   }
   return group;
 }

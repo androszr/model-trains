@@ -5,7 +5,8 @@ import { traceLoops } from '../track/connectivity';
 import { makeLayout, oval } from '../track/testLayouts';
 import { decodeSavedLayout, encodeSavedLayout } from '../track/savedLayout';
 import type { Layout, RoadPiece, TrackPiece } from '../track/types';
-import { applyTool, canLeaveEditing, checkLayout, describeProblems, EMPTY_BOARD_LINE, LAYERS, leaveRefusal, loopLine, nextId, NO_LOOP_LINE, TOOLS } from './edit';
+import { applyTool, canLeaveEditing, checkLayout, describeProblems, EMPTY_BOARD_LINE, LAYERS, leaveRefusal, loopLine, nextId, NO_LOOP_LINE, STROKE_TOOLS, TOOLS } from './edit';
+import { divergingPort, portsOf } from '../track/pieces';
 
 const empty = makeLayout([], 6, 6);
 const loop = (): Layout => makeLayout(oval(1, 1, 2), 6, 6);
@@ -39,6 +40,11 @@ function plainPiece(): TrackPiece {
 describe('TOOLS', () => {
   it('lists the six tools in key order', () => {
     expect(TOOLS).toEqual(['straight', 'curve', 'tree', 'building', 'rotate', 'remove']);
+  });
+
+  it('lists Paint and Erase after them, apart from the keys 1 to 6', () => {
+    expect(STROKE_TOOLS).toEqual(['paint', 'erase']);
+    expect(STROKE_TOOLS.some((tool) => TOOLS.includes(tool))).toBe(false);
   });
 });
 
@@ -131,14 +137,54 @@ describe('applyTool', () => {
     expect(result.note).toBe('That square has road on it — switch to Road to lift it.');
   });
 
-  it('leaves a turnout alone', () => {
+  it('leaves a turnout alone with every tap tool but Turn', () => {
     const turnout = sampleLayout.pieces.find((p) => p.kind.startsWith('turnout'));
     if (!turnout) throw new Error('the sample has turnouts');
-    for (const tool of TOOLS) {
+    for (const tool of TOOLS.filter((t) => t !== 'rotate')) {
       const result = applyTool(sampleLayout, tool, { col: turnout.col, row: turnout.row });
       expect(result.layout).toBe(sampleLayout);
       expect(result.note).toMatch(/Turnouts/);
     }
+  });
+
+  it('Turn on a turnout flips which side its branch leaves, keeping its toe, its name and its square', () => {
+    const turnout = sampleLayout.pieces.find((p) => p.kind.startsWith('turnout'));
+    if (!turnout) throw new Error('the sample has turnouts');
+    const once = applyTool(sampleLayout, 'rotate', { col: turnout.col, row: turnout.row });
+    const flipped = once.layout.pieces.find((p) => p.id === turnout.id) as TrackPiece;
+    expect(flipped.kind).toBe(turnout.kind === 'turnout-left' ? 'turnout-right' : 'turnout-left');
+    expect(portsOf(flipped)).toEqual(portsOf(turnout));
+    expect(divergingPort(flipped)).not.toBe(divergingPort(turnout));
+    expect(once.note).toBeNull();
+    const twice = applyTool(once.layout, 'rotate', { col: turnout.col, row: turnout.row });
+    expect(twice.layout.pieces.find((p) => p.id === turnout.id)).toEqual(turnout);
+  });
+
+  it('a tap with Paint changes nothing, on both layers, on a square with track and with road', () => {
+    const crossing = sampleLayout.pieces.find((p) => (sampleLayout.road ?? []).some((r) => r.col === p.col && r.row === p.row));
+    if (!crossing) throw new Error('the sample has a level crossing');
+    const turnout = sampleLayout.pieces.find((p) => p.kind.startsWith('turnout')) as TrackPiece;
+    for (const layer of LAYERS) {
+      for (const piece of [crossing, turnout]) {
+        const result = applyTool(sampleLayout, 'paint', { col: piece.col, row: piece.row }, sampleLayout, layer);
+        expect(result.layout).toBe(sampleLayout);
+        expect(result.note).toBeNull();
+      }
+    }
+  });
+
+  it('a tap with Erase lifts that one piece of the chosen layer, turnouts included', () => {
+    const crossing = sampleLayout.pieces.find((p) => (sampleLayout.road ?? []).some((r) => r.col === p.col && r.row === p.row)) as TrackPiece;
+    const cell = { col: crossing.col, row: crossing.row };
+    const track = applyTool(sampleLayout, 'erase', cell, sampleLayout, 'track');
+    expect(track.layout.pieces).toHaveLength(sampleLayout.pieces.length - 1);
+    expect(track.layout.road).toBe(sampleLayout.road);
+    const road = applyTool(sampleLayout, 'erase', cell, sampleLayout, 'road');
+    expect(road.layout.road).toHaveLength((sampleLayout.road ?? []).length - 1);
+    expect(road.layout.pieces).toBe(sampleLayout.pieces);
+    const turnout = sampleLayout.pieces.find((p) => p.kind.startsWith('turnout')) as TrackPiece;
+    expect(applyTool(sampleLayout, 'erase', { col: turnout.col, row: turnout.row }).layout.pieces.some((p) => p.id === turnout.id)).toBe(false);
+    expect(applyTool(empty, 'erase', { col: 0, row: 0 }).layout).toBe(empty);
   });
 
   it('never alters its input, and passes the road, structures and hill through by reference', () => {

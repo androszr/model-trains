@@ -1,6 +1,6 @@
 import { type Camera, type Object3D, Plane, Raycaster, Vector2, Vector3 } from 'three';
 import { type Cell, cellAt } from '../track/geometry';
-import type { Layout } from '../track/types';
+import type { Layout, Point2 } from '../track/types';
 import { TURNOUT_NAME_PREFIX } from './turnout';
 
 const raycaster = new Raycaster();
@@ -28,6 +28,19 @@ export function pickTurnout(camera: Camera, ndc: { x: number; y: number }, world
 const GRASS = new Plane(new Vector3(0, 1, 0), 0);
 
 /**
+ * The board-space point on the grass plane (`y = 0`) under `ndc`, or `null` above the horizon. The
+ * paint stroke reads it to tell how far inside a square the pointer is. `worldOffset` is the world
+ * group's position; subtracting it moves the hit back into board space.
+ */
+export function pickBoardPoint(camera: Camera, ndc: { x: number; y: number }, worldOffset: { x: number; z: number }): Point2 | null {
+  camera.updateMatrixWorld();
+  raycaster.setFromCamera(new Vector2(ndc.x, ndc.y), camera);
+  const hit = raycaster.ray.intersectPlane(GRASS, new Vector3());
+  if (!hit) return null;
+  return { x: hit.x - worldOffset.x, z: hit.z - worldOffset.z };
+}
+
+/**
  * The board square under `ndc`, or `null` off the board or above the horizon.
  * The ray meets the flat grass plane (`y = 0`) on purpose: a tap over the hill
  * lands on the ground under the ray, and a tree's crown never hides its square.
@@ -35,11 +48,8 @@ const GRASS = new Plane(new Vector3(0, 1, 0), 0);
  * back into board space.
  */
 export function pickCell(camera: Camera, ndc: { x: number; y: number }, layout: Pick<Layout, 'board'>, worldOffset: { x: number; z: number }): Cell | null {
-  camera.updateMatrixWorld();
-  raycaster.setFromCamera(new Vector2(ndc.x, ndc.y), camera);
-  const hit = raycaster.ray.intersectPlane(GRASS, new Vector3());
-  if (!hit) return null;
-  return cellAt({ x: hit.x - worldOffset.x, z: hit.z - worldOffset.z }, layout.board);
+  const point = pickBoardPoint(camera, ndc, worldOffset);
+  return point ? cellAt(point, layout.board) : null;
 }
 
 /**
