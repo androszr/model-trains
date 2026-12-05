@@ -328,11 +328,13 @@ describe('sampleLayout', () => {
     });
   });
 
-  it('names two distinct existing stations for the goods run', () => {
+  it('names three distinct existing stations for the goods run, never Southmoor', () => {
     const ids = stationsOf(sampleLayout).map((s) => s.id);
-    expect(goodsRun.depotId).not.toBe(goodsRun.yardId);
-    expect(ids).toContain(goodsRun.depotId);
-    expect(ids).toContain(goodsRun.yardId);
+    expect(goodsRun.stopIds).toHaveLength(3);
+    expect(new Set(goodsRun.stopIds).size).toBe(3);
+    for (const id of goodsRun.stopIds) expect(ids).toContain(id);
+    expect(goodsRun.stopIds).toContain(goodsRun.yardId);
+    expect(goodsRun.stopIds).not.toContain('station-3');
   });
 
   it("keeps the station's street side free for a road", () => {

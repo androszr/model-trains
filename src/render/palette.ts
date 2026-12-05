@@ -28,6 +28,8 @@ export const PALETTE = {
   bench: 0x7a5232,
   crate: 0xb5874a,
   sack: 0xcfc2a0,
+  timber: 0x9c6b3c,
+  churn: 0xc8ccd2,
   lampPost: 0x2e3338,
   sky: 0xbfd9ec,
   /** The pad that lights a square the layout checker complains about. */

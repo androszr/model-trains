@@ -80,6 +80,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   (`buildLoopPath`: the loop as one continuous path, `poseAt(distance)`),
   `motion.ts` (`advanceDistance`, `LOCOMOTIVE_SPEED`, `MAX_STEP_SECONDS`,
   `signedStep`),
+  `goods.ts` (`GoodsKind`, `GOODS_KINDS`, `GOODS`, `Load`, `describeLoad`, `isGoodsKind`: the goods table the delivery rules and the wagon dresser share, so render needs no drive import),
   `wagons.ts` (`WagonKind` and `consistKinds`, which kind stands where in a goods train, then wagon placement over the track-path sampler, pure; optional
   per-coupling `extraGaps` and per-vehicle `sizes` (`VehicleSize`; coaches are `COACH_SIZE`, 0.8 long on a 0.56 bogie span; a missing entry is a wagon); `WAGON_COUNT` opens the game, `MAX_WAGON_COUNT` caps the row),
   `wheels.ts` (`advanceWheelAngle`: rolling without slipping, wrapped to a
@@ -136,7 +137,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   export); its `reservedZones`
   export names the station, tunnel and level-crossing cells the follow-up
   cards build on, plus `stationEast` and `stationSouth` for Eastgate and
-  Southmoor and `yard` for the Goods Yard (board coordinates, not shifted). The sample has a fourth station, `station-4` the Goods Yard, on `s-west-link-3..6` just past the tunnel (platform row 13, side `'N'`); `goodsRun` (`{ depotId: 'station-1', yardId: 'station-4' }`) sits beside the layout, like `passingLoop`, naming the delivery run's two stations and the one station the passenger timetable leaves out.
+  Southmoor and `yard` for the Goods Yard (board coordinates, not shifted). The sample has a fourth station, `station-4` the Goods Yard, on `s-west-link-3..6` just past the tunnel (platform row 13, side `'N'`); `goodsRun` (`{ stopIds: ['station-1', 'station-4', 'station-2'], yardId: 'station-4' }`) sits beside the layout, like `passingLoop`, naming the goods stops in job order (Northfield, the Goods Yard, Eastgate) and the one station the passenger timetable leaves out.
   `Layout.structures` (optional, default none) holds stations:
   `src/track/stations.ts` orders a station's pieces, lists its platform cells
   and measures its span along the loop; `src/render/station.ts` draws it
@@ -211,7 +212,7 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   touches `WebGLRenderer` and `OrbitControls`, and no test imports it.
   `trackpad.ts` (touchpad and touch-screen gestures, pure: `classifyWheel` tells a mouse wheel, a touchpad scroll and a pinch apart; `touchpadStep`/`gestureStep` turn a two-finger scroll, Shift/Option-scroll and a Safari pinch-twist into a camera-key step, and `twoFingerStep` does the same for two fingers on a touch screen (pinch, twist, slide, as on a phone; the orbit controls keep only one finger); `app.ts` adds them to the held keys' step each frame).
   `glyphs.ts` (plan `plans/2026-11-15-letter-station-name-sign.md`: the 5×7 block-letter glyph table and pure text-layout maths, no `three` import; `station.ts` letters the sign from it, one `InstancedMesh` per face).
-  `station.ts` takes `StationOptions.yardIds`: a station whose id is listed is drawn as a goods yard (no `canopy`, no `bench-*`; a `crane` of `mast`/`jib`/`cable`/`hook` and `goods-1..3` stacks), `buildWorld` forwards the option, and `people.ts`/`waiting.ts` build nothing for those ids; `wagons.ts` has `showCrates(group, n)`, which dresses the first wagon as an open wagon with a `crate-bed` and `crate-1..N` (visual only; the mass table still reads `consistKinds`).
+  `station.ts` takes `StationOptions.yardIds`: a station whose id is listed is drawn as a goods yard (no `canopy`, no `bench-*`; a `crane` of `mast`/`jib`/`cable`/`hook` and `goods-1..3` stacks), `buildWorld` forwards the option, and `people.ts`/`waiting.ts` build nothing for those ids; `wagons.ts` has `showLoad(group, load)`, which dresses the first wagon as an open wagon with a `load-bed` and `crate-1..N`, `sack-1..N`, `log-1..N` (the fourth on top) or `churn-1..N` by the load's kind (visual only; the mass table still reads `consistKinds`).
   `station.ts` also stands a stop board at each of the station's two marks, read from `src/drive/stopScore.ts`'s `stopMark` (the one home of the mark) and placed by `besidePath` in `src/track/path.ts`.
   `follow.ts` (follow-the-train target maths and the F key; imports `isTypingTarget` from `src/drive/keys.ts`, pure, as `cameraKeys.ts` does; with `station.ts`'s `stopMark` import these are the only render → drive imports).
 - `src/drive/` — pure driving logic (`tap.ts`: `classifyTap` tells a tap from a drag or a pinch, pointer type never read, and `tapListener.ts`
@@ -226,14 +227,14 @@ from `src/render/world.ts`. When `WebGLRenderer` cannot be created (no WebGL),
   rates account for the wagons and gradient (`WAGON_MASS_BY_KIND`: open 0.25, brake van 0.30, tanker 0.40, coal 0.55; `trainMass` sums the optional `TrainLoad.kinds` from `consistKinds`, and a missing or unknown kind weighs as an open wagon); `travelGradient` signs the slope
   by direction; the gradient input is 0 until a sloped stretch exists.
   `stopScore.ts` (plan `plans/2026-11-15-station-stop-challenge.md`) judges a halt alongside a platform against a mark half a square before its far end (`cameToRest`, `leadingEdge`, `scoreStop`, `describeStop`); the best score is per visit, in memory, shown in `#stop-readout`.
-  `delivery.ts` (plan `plans/2026-11-21-first-game-rules-goods-delivery.md`): the goods delivery rules, pure — jobs (`makeJob`), the dwell, the clock, `latePay`, `stepDelivery`, `describeDelivery`, `cratesAboard` (the crates aboard, from the end of loading to the end of unloading); `src/app.ts` steps it once per frame after `trainOnLoop` (beside the timetable) and paints `#delivery-readout`.
+  `delivery.ts` (plan `plans/2026-11-21-first-game-rules-goods-delivery.md`): the goods delivery rules, pure — jobs (`makeJob`), the dwell, the clock, `latePay`, `stepDelivery`, `describeDelivery`, `pairCycle` (every ordered pair of the goods stops, chained), `PAY_PER_UNIT`, `UNIT_CYCLE`, `loadAboard` (the load aboard, from the end of loading to the end of unloading); `src/app.ts` steps it once per frame after `trainOnLoop` (beside the timetable) and paints `#delivery-readout`.
   `throttle.ts` also has `throttleEffort` (how hard the engine works, 0 to 1).
   `consist.ts` is the train's length (`clampWagonCount`, `canChangeWagons`,
   `changeWagons`, `describeWagons`); `controls.ts` also holds
   `attachWagonControls`. `TrainLoad.wagonCount` is the length chosen on screen.
   Per frame, `startApp` runs: `Timer` `dt` → `stepThrottle` →
   `route.advance(distance, advanceAlong(…) − distance, settings, …)` (the route, not the loop path, places the engine and the wagons; the
-  step is what really moved; a loop distance is kept for the crossings and the station) → dress the lead wagon's crates on change (`cratesAboard` → `showCrates`, after the delivery step) → wheel
+  step is what really moved; a loop distance is kept for the crossings and the station) → dress the lead wagon's load on change (`loadAboard` → `showLoad`, after the delivery step) → wheel
   angles and `stepSlack(slack, step, dt)` → `stepSoundCues` → `player.play` → step and place the crossings, place engine, `stepSmoke` → `placeSmoke`, place wagons, spin
   their wheels (only the chosen consist, wagons or coaches, is placed and spun) → step and place both streams of cars (they read this frame's crossing state), then `stepCarSounds` for each stream → paint the readout and gauge → `controls.update()` → `player.place(soundPlacement(…))` then `player.playCars(…)` after the camera lift → render. The orbit controls'
   own keyboard handling is never enabled; the camera keys are `cameraKeys.ts`,
@@ -435,6 +436,10 @@ four gates on every push and pull request.
 **Decisions** (2026-11-30, plan `2026-11-21-first-game-rules-goods-delivery`):
 
 - The game clock runs on the same capped `dt` as the throttle. Pay is whole coins (20 a crate), a coin per late second off, floored at a quarter. The Goods Yard is a plain `Station`, so the stored shape did not grow; it is kept out of the timetable by id through `goodsRun`, not by a field on `Station`. Jobs alternate Northfield and the yard, crates 3, 4, 2; loading needs 2 s stopped wholly on the main loop.
+
+**Decisions** (2026-12-04, plan `2026-12-04-more-goods-kinds-and-a-third-stop`):
+
+- Jobs chain through every ordered pair of the listed goods stops by `pairCycle` (an Eulerian circuit of every ordered stop pair, nearest step forward first, so each job starts where the last ended), with the kind and the count cycling in lockstep; no randomness, no choice. The goods table lives in `src/track/goods.ts` so render and rules share it without a render → drive import; pay per unit is a drive rule (`PAY_PER_UNIT`). Coal is not a goods kind: the empty consist's first wagon is already a coal wagon. The goods stops are `goodsRun.stopIds` beside the layout, never a field on `Station`, and a stop the layout lacks drops out of the run (fewer than two: no goods jobs).
 
 **Decisions** (2026-12-01, plan `2026-12-01-goods-yard-look-and-wagon-crates`):
 

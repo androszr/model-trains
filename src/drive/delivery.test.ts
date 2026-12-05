@@ -4,13 +4,14 @@ import { buildLoopPath } from '../track/path';
 import { stationSpan, stationsOf } from '../track/stations';
 import {
   createDelivery,
-  cratesAboard,
   DWELL_SECONDS,
   describeDelivery,
   type DeliveryFrame,
   type DeliveryState,
   latePay,
+  loadAboard,
   makeJob,
+  pairCycle,
   shortestBetween,
   stepDelivery,
   type Stop,
@@ -19,7 +20,9 @@ import {
 const LOOP = 20;
 const a: Stop = { id: 'a', name: 'A', start: 0, end: 4, length: 4 };
 const b: Stop = { id: 'b', name: 'B', start: 10, end: 12, length: 2 };
-const fixture = (): DeliveryState => createDelivery(a, b, LOOP) as DeliveryState;
+const c: Stop = { id: 'c', name: 'C', start: 16, end: 18, length: 2 };
+const fixture = (): DeliveryState => createDelivery([a, b], LOOP) as DeliveryState;
+const three = (): DeliveryState => createDelivery([a, b, c], LOOP) as DeliveryState;
 
 const frame = (over: Partial<DeliveryFrame>): DeliveryFrame => ({ dt: 0.25, loopDistance: 2, speed: 0, onLoop: true, ...over });
 const run = (s: DeliveryState, seconds: number, over: Partial<DeliveryFrame>): DeliveryState => {
@@ -31,13 +34,44 @@ const run = (s: DeliveryState, seconds: number, over: Partial<DeliveryFrame>): D
 
 const loaded = (): DeliveryState => run(fixture(), 2.1, { loopDistance: 2 });
 
+describe('pairCycle', () => {
+  it('is the plain alternation for two and the chained six pairs for three', () => {
+    expect(pairCycle(2)).toEqual([[0, 1], [1, 0]]);
+    expect(pairCycle(3)).toEqual([[0, 1], [1, 2], [2, 0], [0, 2], [2, 1], [1, 0]]);
+  });
+
+  it('lists every ordered pair of four exactly once', () => {
+    const pairs = pairCycle(4);
+    expect(pairs).toHaveLength(12);
+    expect(new Set(pairs.map(([x, y]) => `${x}>${y}`)).size).toBe(12);
+  });
+
+  it('is empty for fewer than two', () => {
+    expect(pairCycle(1)).toEqual([]);
+    expect(pairCycle(0)).toEqual([]);
+  });
+
+  it('chains: every pair ends where the next begins, and the last returns to the first', () => {
+    for (const n of [2, 3, 4]) {
+      const pairs = pairCycle(n);
+      pairs.forEach((pair, i) => expect(pair[1], `n=${n} i=${i}`).toBe((pairs[(i + 1) % pairs.length] as readonly [number, number])[0]));
+    }
+  });
+});
+
 describe('createDelivery and makeJob', () => {
-  it('is null for a missing stop, the same stop twice, or a bad loop length', () => {
-    expect(createDelivery(undefined, b, LOOP)).toBeNull();
-    expect(createDelivery(a, undefined, LOOP)).toBeNull();
-    expect(createDelivery(a, a, LOOP)).toBeNull();
-    expect(createDelivery(a, b, 0)).toBeNull();
-    expect(createDelivery(a, b, Number.NaN)).toBeNull();
+  it('is null for fewer than two distinct stops or a bad loop length', () => {
+    expect(createDelivery([a], LOOP)).toBeNull();
+    expect(createDelivery([a, a], LOOP)).toBeNull();
+    expect(createDelivery([a, undefined], LOOP)).toBeNull();
+    expect(createDelivery([], LOOP)).toBeNull();
+    expect(createDelivery([a, b], 0)).toBeNull();
+    expect(createDelivery([a, b], Number.NaN)).toBeNull();
+  });
+
+  it('drops a missing or repeated stop and keeps the rest in order', () => {
+    expect(createDelivery([a, undefined, b], LOOP)?.run.stops.map((s) => s.id)).toEqual(['a', 'b']);
+    expect(createDelivery([a, b, a, c], LOOP)?.run.stops.map((s) => s.id)).toEqual(['a', 'b', 'c']);
   });
 
   it('takes the short way across the seam and is symmetric', () => {
@@ -47,14 +81,31 @@ describe('createDelivery and makeJob', () => {
     expect(shortestBetween(seam, a, LOOP)).toBe(3);
   });
 
-  it('alternates direction and cycles crates 3, 4, 2 with pay 60, 80, 40', () => {
-    const run0 = fixture().run;
-    const jobs = [0, 1, 2, 3].map((i) => makeJob(i, run0));
+  it('alternates direction between two stops and cycles units 3, 4, 2', () => {
+    const jobs = [0, 1, 2, 3].map((i) => makeJob(i, fixture().run));
     expect(jobs.map((j) => j.fromId)).toEqual(['a', 'b', 'a', 'b']);
     expect(jobs.map((j) => j.toId)).toEqual(['b', 'a', 'b', 'a']);
-    expect(jobs.map((j) => j.crates)).toEqual([3, 4, 2, 3]);
-    expect(jobs.map((j) => j.fullPay)).toEqual([60, 80, 40, 60]);
+    expect(jobs.map((j) => j.units)).toEqual([3, 4, 2, 3]);
     expect(jobs[0]?.allowedSeconds).toBe(24);
+  });
+
+  it('walks the six pairs of three stops, cycling kind, count and pay', () => {
+    const jobs = [0, 1, 2, 3, 4, 5].map((i) => makeJob(i, three().run));
+    expect(jobs.map((j) => `${j.fromId}${j.toId}`)).toEqual(['ab', 'bc', 'ca', 'ac', 'cb', 'ba']);
+    expect(jobs.map((j) => j.kind)).toEqual(['crates', 'sacks', 'timber', 'milk', 'crates', 'sacks']);
+    expect(jobs.map((j) => j.units)).toEqual([3, 4, 2, 3, 4, 2]);
+    expect(jobs.map((j) => j.fullPay)).toEqual([60, 40, 60, 75, 80, 20]);
+  });
+
+  it('starts every job where the last one ended, across 13 jobs and the wrap', () => {
+    const r = three().run;
+    for (let i = 0; i < 13; i += 1) expect(makeJob(i + 1, r).fromId, `job ${i + 1}`).toBe(makeJob(i, r).toId);
+    expect(makeJob(6, r).fromId).toBe('a');
+  });
+
+  it('pays late deliveries per kind down to a quarter', () => {
+    expect(latePay(40, 1000)).toBe(10);
+    expect(latePay(75, 1000)).toBe(19);
   });
 });
 
@@ -65,7 +116,7 @@ const sample = (): DeliveryState => {
     const sp = st && stationSpan(sampleLayout, st);
     return { id, name: st?.name ?? '', start: sp?.start ?? 0, end: sp?.end ?? 0, length: sp?.length ?? 0 };
   };
-  return createDelivery(span(goodsRun.depotId), span(goodsRun.yardId), path?.length ?? 0) as DeliveryState;
+  return createDelivery(goodsRun.stopIds.map(span), path?.length ?? 0) as DeliveryState;
 };
 
 describe('the sample map', () => {
@@ -77,10 +128,17 @@ describe('the sample map', () => {
     expect(describeDelivery(s)).toBe('Job 1 · 3 crates Northfield → Goods Yard · stop at Northfield to load · earned 0');
   });
 
-  it('success criterion: stop at Northfield loads, stop at the yard delivers, pays, raises the total and starts the next job', () => {
+  it('runs the yard to Eastgate in 69 s and Eastgate to Northfield in 35 s, never touching Southmoor', () => {
+    const jobs = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((i) => makeJob(i, sample().run));
+    expect(jobs[1]).toMatchObject({ fromId: 'station-4', toId: 'station-2', allowedSeconds: 69 });
+    expect(jobs[2]).toMatchObject({ fromId: 'station-2', toId: 'station-1', allowedSeconds: 35 });
+    expect(jobs.some((j) => j.fromId === 'station-3' || j.toId === 'station-3')).toBe(false);
+    expect(jobs[6]).toMatchObject({ kind: 'timber', units: 3 });
+  });
+
+  it('success criterion: three legs on the sample map chain Northfield, the yard, Eastgate, with pay by kind', () => {
     let s = sample();
-    const north = s.run.depot;
-    const yard = s.run.yard;
+    const [north, yard, east] = s.run.stops as [Stop, Stop, Stop];
     s = run(s, 2.1, { loopDistance: north.start + 4 });
     expect(s.phase).toBe('carrying');
     s = run(s, 10, { loopDistance: north.start + 4 + 20, speed: 2 });
@@ -88,9 +146,19 @@ describe('the sample map', () => {
     expect(s.delivered).toBe(1);
     expect(s.total).toBe(60);
     expect(s.lastOutcome?.pay).toBe(60);
-    expect(s.job.index).toBe(1);
-    expect(s.job.fromId).toBe('station-4');
-    expect(describeDelivery(s).startsWith('Delivered on time, +60 · Job 2 · 4 crates Goods Yard → Northfield')).toBe(true);
+    expect(s.job).toMatchObject({ index: 1, fromId: 'station-4', toId: 'station-2', kind: 'sacks', units: 4 });
+    expect(describeDelivery(s).startsWith('Delivered on time, +60 · Job 2 · 4 sacks Goods Yard → Eastgate')).toBe(true);
+    s = run(s, 2.1, { loopDistance: yard.start + 2 });
+    expect(s.phase).toBe('carrying');
+    expect(loadAboard(s)).toEqual({ kind: 'sacks', units: 4 });
+    s = run(s, 20, { loopDistance: yard.start + 20, speed: 2 });
+    s = run(s, 2.1, { loopDistance: east.start + 4 });
+    expect(s.delivered).toBe(2);
+    expect(s.total).toBe(100);
+    expect(s.job).toMatchObject({ index: 2, fromId: 'station-2', toId: 'station-1', kind: 'timber', units: 2, allowedSeconds: 35 });
+    s = run(s, 2.1, { loopDistance: east.start + 4 });
+    expect(s.phase).toBe('carrying');
+    expect(loadAboard(s)).toEqual({ kind: 'timber', units: 2 });
   });
 });
 
@@ -156,6 +224,15 @@ describe('describeDelivery', () => {
     expect(describeDelivery({ ...s, phase: 'unloading' })).toBe('Unloading at B…');
   });
 
+  it('names the goods by kind in the awaiting, loading and carrying phases', () => {
+    const job = (i: number) => makeJob(i, three().run);
+    const at = (i: number, phase: DeliveryState['phase']) => describeDelivery({ ...three(), job: job(i), phase });
+    expect(at(1, 'awaiting-pickup')).toContain('4 sacks B → C');
+    expect(at(2, 'loading')).toBe('Loading 2 logs at C…');
+    expect(at(3, 'carrying')).toContain('3 churns to C');
+    expect(describeDelivery({ ...three(), job: { ...job(2), units: 1 }, phase: 'loading' })).toBe('Loading 1 log at C…');
+  });
+
   it('switches to late only once the clock passes the allowance', () => {
     const s = fixture();
     expect(describeDelivery({ ...s, phase: 'carrying', clock: 24 })).toBe('3 crates to B · 0 s left · earned 0');
@@ -169,7 +246,7 @@ describe('describeDelivery', () => {
   });
 
   it('falls back to the id for an empty name', () => {
-    const s = createDelivery({ ...a, name: '' }, b, LOOP) as DeliveryState;
+    const s = createDelivery([{ ...a, name: '' }, b], LOOP) as DeliveryState;
     expect(describeDelivery(s)).toContain('a → B');
   });
 });
@@ -206,23 +283,24 @@ describe('more rules', () => {
   });
 });
 
-describe('cratesAboard', () => {
+describe('loadAboard', () => {
   const base = sample();
   const phased = (phase: DeliveryState['phase']): DeliveryState => ({ ...base, phase });
 
-  it('counts the job\'s crates only between the end of loading and the end of unloading', () => {
-    expect(cratesAboard(null)).toBe(0);
-    expect(cratesAboard(phased('awaiting-pickup'))).toBe(0);
-    expect(cratesAboard(phased('loading'))).toBe(0);
-    expect(cratesAboard(phased('carrying'))).toBe(base.job.crates);
-    expect(cratesAboard(phased('unloading'))).toBe(base.job.crates);
+  it("is the job's load only between the end of loading and the end of unloading", () => {
+    expect(loadAboard(null)).toBeNull();
+    expect(loadAboard(phased('awaiting-pickup'))).toBeNull();
+    expect(loadAboard(phased('loading'))).toBeNull();
+    expect(loadAboard(phased('carrying'))).toEqual({ kind: 'crates', units: 3 });
+    expect(loadAboard(phased('unloading'))).toEqual({ kind: 'crates', units: 3 });
   });
 
-  it('is zero again for the next job after a delivery', () => {
-    let s = run(sample(), 2.1, { loopDistance: sample().run.depot.start + 4 });
-    expect(cratesAboard(s)).toBe(3);
-    s = run(s, 2.1, { loopDistance: s.run.yard.start + 2 });
+  it('is nothing again for the next job after a delivery', () => {
+    const [north, yard] = sample().run.stops as [Stop, Stop];
+    let s = run(sample(), 2.1, { loopDistance: north.start + 4 });
+    expect(loadAboard(s)).toEqual({ kind: 'crates', units: 3 });
+    s = run(s, 2.1, { loopDistance: yard.start + 2 });
     expect(s.phase).toBe('awaiting-pickup');
-    expect(cratesAboard(s)).toBe(0);
+    expect(loadAboard(s)).toBeNull();
   });
 });
