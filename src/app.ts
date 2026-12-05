@@ -10,6 +10,7 @@ import { type EditHistory, resumeHistory, pushEdit, undo, redo, canUndo, canRedo
 import { applyTool, canLeaveEditing, checkLayout, describeProblems, type Layer, type LayoutCheck, leaveRefusal, type Tool } from './edit/edit';
 import { type BoardSize, clampBoardSize, sameBoardSize, stepBoardSize } from './edit/boardSize';
 import { emptyLayout, isBare, isWholeSwap } from './edit/empty';
+import { describeRemoval, NO_TRIM, resizeLayout, sameStationSquares, stepTrim, type Trim, trimmedBoard } from './edit/resize';
 import { attachPanelControls, type PanelElements } from './drive/panelControls';
 import type { PanelId } from './drive/panels';
 import { attachTap, isPrimaryPress } from './drive/tapListener';
@@ -926,6 +927,12 @@ export function startApp(
   let confirming = false;
   // The size the open Clear board question will make the bare table; reset from the draft each time it opens.
   let pendingSize: BoardSize = layout.board;
+  // The Resize table question is open; one question at a time, and while either is open the editor waits.
+  let resizing = false;
+  const prompting = (): boolean => confirming || resizing;
+  // The trim the open Resize table question has so far, and the layout it would give (recomputed on every press, so the removal sentence is live).
+  let pendingTrim: Trim = NO_TRIM;
+  let pendingResize = resizeLayout(draft, NO_TRIM);
   // Set once a whole layout has been swapped in place (clear, or its undo): the crossings, turnouts and people this app holds are then stale, so leaving restarts the app even when the layout is the original one again.
   let rebuiltWhole = false;
   let highlights: Group | null = null;
@@ -953,7 +960,20 @@ export function startApp(
     if (ui.throttle) ui.throttle.hidden = !shown;
   };
   const renderEdit = (problems: string): void =>
-    editUi?.render({ editing, tool, layer, problems, note, canUndo: canUndo(history), canRedo: canRedo(history), hillHeight: editing && draft.hill ? draft.hill.height : null, confirming, boardSize: confirming ? pendingSize : null });
+    editUi?.render({
+      editing,
+      tool,
+      layer,
+      problems,
+      note,
+      canUndo: canUndo(history),
+      canRedo: canRedo(history),
+      hillHeight: editing && draft.hill ? draft.hill.height : null,
+      confirming,
+      boardSize: confirming ? pendingSize : null,
+      resizing,
+      resize: resizing ? { trim: pendingTrim, board: draft.board, size: trimmedBoard(draft.board, pendingTrim), removal: describeRemoval(pendingResize.removed) } : null,
+    });
   const refreshProblems = (): LayoutCheck => {
     const check = checkLayout(draft);
     const lit = new Map<string, Cell>();
@@ -967,6 +987,7 @@ export function startApp(
   const enterEditing = (): void => {
     editing = true;
     confirming = false;
+    resizing = false;
     tool = 'paint';
     setFollowing(false);
     throttle = createThrottle();
@@ -996,6 +1017,7 @@ export function startApp(
     }
     editing = false;
     confirming = false;
+    resizing = false;
     note = null;
     dropHighlights();
     setTrainShown(true);
@@ -1034,8 +1056,9 @@ export function startApp(
       // Nothing of the old layout stays drawn.
       rebuildAll(world, draft, { yardIds });
       rebuiltWhole = true;
-      // The people drawn at start-up belong to the old stations: none on a table without any.
-      people.group.visible = waitingFigures.group.visible = stationsOf(draft).length > 0;
+      // The people drawn at start-up belong to the start-up stations: shown only while those stand where they did
+      // (a resize can shift or drop them), and none on a table without any.
+      people.group.visible = waitingFigures.group.visible = stationsOf(draft).length > 0 && sameStationSquares(layout, draft);
     } else rebuildEditable(world, draft);
     // New windows are new materials: gather the glow parts again and relight once.
     glow = collectGlow(scene);
@@ -1091,7 +1114,7 @@ export function startApp(
   };
   const setHeight = (height: number): void => {
     // Ignored while a hill drag is held, so one drag stays one undo step, and while the Clear board question is open.
-    if (hillDrag || stroke || confirming) return;
+    if (hillDrag || stroke || prompting()) return;
     const next = setHillHeight(draft, height);
     if (next === draft) return;
     const before = history.past[history.past.length - 1];
@@ -1116,12 +1139,12 @@ export function startApp(
   const editUi = ui.edit
     ? attachEditControls(ui.edit, {
         onToggle: () => {
-          if (confirming) return;
+          if (prompting()) return;
           if (editing) leaveEditing();
           else enterEditing();
         },
         onClear: () => {
-          if (!editing || confirming || hillDrag || stroke) return;
+          if (!editing || prompting() || hillDrag || stroke) return;
           pendingSize = clampBoardSize(draft.board);
           confirming = true;
           note = null;
@@ -1146,11 +1169,43 @@ export function startApp(
           if (!(isBare(draft) && sameBoardSize(draft.board, pendingSize))) history = pushEdit(history, emptyLayout(draft, pendingSize));
           showDraft(history.present);
         },
+        onResize: () => {
+          if (!editing || prompting() || hillDrag) return;
+          pendingTrim = NO_TRIM;
+          pendingResize = resizeLayout(draft, NO_TRIM);
+          resizing = true;
+          note = null;
+          refreshProblems();
+        },
+        onResizeStep: (side, delta) => {
+          if (!resizing) return;
+          const next = stepTrim(draft.board, pendingTrim, side, delta);
+          if (next === pendingTrim) return;
+          pendingTrim = next;
+          pendingResize = resizeLayout(draft, next);
+          refreshProblems();
+        },
+        onCancelResize: () => {
+          resizing = false;
+          refreshProblems();
+        },
+        onConfirmResize: () => {
+          if (!resizing) return;
+          resizing = false;
+          note = null;
+          // A resize is one undoable step; the redraw of the table, the room and every part follows from the size change.
+          const next = pendingResize.layout;
+          if (next !== draft) {
+            heightRun = false;
+            history = pushEdit(history, next);
+          }
+          showDraft(history.present);
+        },
         onHistory: (action) => {
           // Ignored while a hill drag is held, as the height is: undoing under a live drag would let the
           // drag's next move lay its stale starting hill over the undone layout and drop the redo steps.
           // The Clear board question waits for its answer too.
-          if (!editing || hillDrag || stroke || confirming) return;
+          if (!editing || hillDrag || stroke || prompting()) return;
           const next = action === 'undo' ? undo(history) : redo(history);
           if (next === history) return;
           history = next;
@@ -1158,7 +1213,7 @@ export function startApp(
           showDraft(history.present);
         },
         onTool: (next) => {
-          if (confirming || stroke) return;
+          if (prompting() || stroke) return;
           tool = next;
           note = null;
           if (editing) refreshProblems();
@@ -1166,7 +1221,7 @@ export function startApp(
         },
         onLayer: (next) => {
           // A stroke is laid on the layer it began on.
-          if (confirming || stroke) return;
+          if (prompting() || stroke) return;
           layer = next;
           note = null;
           if (editing) refreshProblems();
@@ -1182,7 +1237,7 @@ export function startApp(
     : null;
   renderEdit('');
   const detachEditTap = attachTap(canvas, (clientX, clientY) => {
-    if (!editing || confirming) return;
+    if (!editing || prompting()) return;
     // A press that grabbed the hill and really moved it is a drag, not a tool use; one that moved nothing is a tap.
     if (dragChangedLayout) {
       dragChangedLayout = false;
@@ -1205,7 +1260,7 @@ export function startApp(
   // capture phase, before the orbit controls' own press, and switches them off until the press ends.
   const detachHillDrag = attachDrag(canvas, {
     grab(event) {
-      if (!editing || confirming || !draft.hill || !isPrimaryPress(event)) return false;
+      if (!editing || prompting() || !draft.hill || !isPrimaryPress(event)) return false;
       const ndc = pointerToNdc(event.clientX, event.clientY, canvas.getBoundingClientRect());
       // Which part of the hill comes from the mound under the pointer, how far it moved from the grass plane.
       const handleCell = pickHill(camera, ndc, world, draft.board);

@@ -10,6 +10,7 @@ import { type Layer, LAYERS, STROKE_TOOLS, type Tool, TOOLS } from './edit';
 import { HILL_HEIGHT_STEP } from './hill';
 import { editActionForKey } from './keys';
 import { type HistoryAction, historyActionForKey } from './historyKeys';
+import { isNoTrim, type Side, SIDES, sameTrim, stepTrim, type Trim } from './resize';
 
 export interface EditElements {
   panel: HTMLElement | null;
@@ -27,6 +28,13 @@ export interface EditElements {
   /** The Wide and Deep readouts inside the question; numbers only. */
   sizeCols?: HTMLElement | null;
   sizeRows?: HTMLElement | null;
+  /** The Resize table button. */
+  resize?: HTMLElement | null;
+  /** The in-page resize question: `[data-edge]` steppers, `[data-edge-value]` readouts, `data-resize="yes"` and `"no"`. */
+  resizeConfirm?: HTMLElement | null;
+  /** The size line and the removal sentence inside the resize question. */
+  resizeSize?: HTMLElement | null;
+  resizeRemoval?: HTMLElement | null;
 }
 
 export interface EditHandlers {
@@ -41,6 +49,19 @@ export interface EditHandlers {
   onCancelClear(): void;
   /** A − or + under Wide or Deep inside the question. */
   onSizeStep(axis: BoardAxis, delta: -1 | 1): void;
+  onResize(): void;
+  /** A − or + on one side inside the resize question. */
+  onResizeStep(side: Side, delta: -1 | 1): void;
+  onConfirmResize(): void;
+  onCancelResize(): void;
+}
+
+/** What the open resize question shows: the trim so far, the current table, the table it gives, and what it removes. */
+export interface ResizeView {
+  trim: Trim;
+  board: BoardSize;
+  size: BoardSize;
+  removal: string;
 }
 
 export interface EditView {
@@ -57,6 +78,10 @@ export interface EditView {
   confirming: boolean;
   /** The size shown in the question while it is open, `null` otherwise. */
   boardSize: BoardSize | null;
+  /** The Resize table question is open: everything else in the editor waits for the answer, as it does for Clear board. */
+  resizing: boolean;
+  /** What the resize question shows while it is open, `null` otherwise. */
+  resize: ResizeView | null;
 }
 
 export interface EditControls {
@@ -80,6 +105,20 @@ function asDelta(value: string | undefined): -1 | 1 | null {
   return value === '-1' ? -1 : value === '1' ? 1 : null;
 }
 
+function asSide(value: string | undefined): Side | null {
+  return SIDES.find((side) => side === value) ?? null;
+}
+
+/** A side's count as shown: `+2`, `0`, `−3` (a true minus sign). */
+function signed(n: number): string {
+  return n > 0 ? `+${n}` : n < 0 ? `\u2212${-n}` : '0';
+}
+
+function sameResize(a: ResizeView | null | undefined, b: ResizeView | null): boolean {
+  if (!a || !b) return a === b;
+  return sameTrim(a.trim, b.trim) && sameBoardSize(a.board, b.board) && a.removal === b.removal;
+}
+
 function asLayer(value: string | undefined): Layer | null {
   return LAYERS.find((layer) => layer === value) ?? null;
 }
@@ -98,7 +137,7 @@ function keepFocusOff(target: HTMLElement | null): (event: MouseEvent) => void {
 
 /** Every element may be `null`: the keyboard still works and nothing is painted. */
 export function attachEditControls(elements: EditElements | undefined, handlers: EditHandlers): EditControls {
-  const { panel = null, toggle = null, tools = null, problems = null, hill = null, hillHeight = null, hillValue = null, clear = null, confirm = null, sizeCols = null, sizeRows = null } = elements ?? {};
+  const { panel = null, toggle = null, tools = null, problems = null, hill = null, hillHeight = null, hillValue = null, clear = null, confirm = null, sizeCols = null, sizeRows = null, resize = null, resizeConfirm = null, resizeSize = null, resizeRemoval = null } = elements ?? {};
   if (hillHeight) {
     // The page carries no number of its own: the range is the checker's.
     hillHeight.min = String(MIN_HILL_HEIGHT);
@@ -127,9 +166,29 @@ export function attachEditControls(elements: EditElements | undefined, handlers:
     if (tool) handlers.onTool(tool);
   };
   let lastView: EditView | undefined;
+  // One question at a time: neither button opens its question while either is open.
+  const prompting = (): boolean => lastView?.confirming === true || lastView?.resizing === true;
   const onClearClick = (): void => {
-    if (lastView?.confirming) return;
+    if (prompting()) return;
     handlers.onClear();
+  };
+  const onResizeButtonClick = (): void => {
+    if (prompting()) return;
+    handlers.onResize();
+  };
+  const onResizeClick = (event: MouseEvent): void => {
+    if (!(event.target instanceof Element)) return;
+    const stepper = event.target.closest<HTMLElement>('[data-edge]');
+    if (stepper && resizeConfirm?.contains(stepper)) {
+      const side = asSide(stepper.dataset.edge);
+      const delta = asDelta(stepper.dataset.step);
+      if (side && delta) handlers.onResizeStep(side, delta);
+      return;
+    }
+    const button = event.target.closest<HTMLElement>('[data-resize]');
+    if (!button || !resizeConfirm?.contains(button)) return;
+    if (button.dataset.resize === 'yes') handlers.onConfirmResize();
+    else if (button.dataset.resize === 'no') handlers.onCancelResize();
   };
   const onConfirmClick = (event: MouseEvent): void => {
     if (!(event.target instanceof Element)) return;
@@ -149,12 +208,15 @@ export function attachEditControls(elements: EditElements | undefined, handlers:
   const onClearMouseDown = keepFocusOff(clear);
   const onConfirmMouseDown = keepFocusOff(confirm);
   const onToggleMouseDown = keepFocusOff(toggle);
+  const onResizeMouseDown = keepFocusOff(resize);
+  const onResizeConfirmMouseDown = keepFocusOff(resizeConfirm);
   const onKeyDown = (event: KeyboardEvent): void => {
-    if (lastView?.confirming) {
-      // The question is open: Escape answers No and nothing else reaches the editor until it is answered.
+    if (prompting()) {
+      // A question is open: Escape answers No and nothing else reaches the editor until it is answered.
       if (event.key === 'Escape') {
         event.preventDefault();
-        handlers.onCancelClear();
+        if (lastView?.confirming) handlers.onCancelClear();
+        else handlers.onCancelResize();
       }
       return;
     }
@@ -187,6 +249,10 @@ export function attachEditControls(elements: EditElements | undefined, handlers:
   clear?.addEventListener('mousedown', onClearMouseDown);
   confirm?.addEventListener('click', onConfirmClick);
   confirm?.addEventListener('mousedown', onConfirmMouseDown);
+  resize?.addEventListener('click', onResizeButtonClick);
+  resize?.addEventListener('mousedown', onResizeMouseDown);
+  resizeConfirm?.addEventListener('click', onResizeClick);
+  resizeConfirm?.addEventListener('mousedown', onResizeConfirmMouseDown);
 
   let lastEditing: boolean | undefined;
   let lastTool: Tool | undefined;
@@ -196,7 +262,10 @@ export function attachEditControls(elements: EditElements | undefined, handlers:
   let lastCanRedo: boolean | undefined;
   let lastHill: number | null | undefined;
   let lastConfirming = false;
+  let lastResizing = false;
+  let lastPrompting = false;
   let lastSize: BoardSize | null | undefined;
+  let lastResize: ResizeView | null | undefined;
   return {
     render(view) {
       lastView = view;
@@ -206,11 +275,49 @@ export function attachEditControls(elements: EditElements | undefined, handlers:
           if (view.confirming) confirm.querySelector<HTMLElement>('[data-confirm="yes"]')?.focus?.();
           else clear?.focus?.();
         }
-        clear?.setAttribute('aria-disabled', String(view.confirming));
-        // The height slider waits for the answer too, like every other editor control.
-        if (hillHeight) hillHeight.disabled = view.confirming;
       }
       lastConfirming = view.confirming;
+      if (view.resizing !== lastResizing) {
+        if (resizeConfirm) {
+          resizeConfirm.hidden = !view.resizing;
+          // Yes is greyed while nothing has changed, so the first + takes the focus.
+          if (view.resizing) resizeConfirm.querySelector<HTMLElement>('[data-edge][data-step="1"]')?.focus?.();
+          else resize?.focus?.();
+        }
+      }
+      lastResizing = view.resizing;
+      const promptOpen = view.confirming || view.resizing;
+      if (promptOpen !== lastPrompting) {
+        clear?.setAttribute('aria-disabled', String(promptOpen));
+        resize?.setAttribute('aria-disabled', String(promptOpen));
+        // The height slider waits for the answer too, like every other editor control.
+        if (hillHeight) hillHeight.disabled = promptOpen;
+      }
+      lastPrompting = promptOpen;
+      const shown = view.resize;
+      if (shown !== null && !sameResize(lastResize, shown)) {
+        for (const output of resizeConfirm?.querySelectorAll<HTMLElement>('[data-edge-value]') ?? []) {
+          const side = asSide(output.dataset.edgeValue);
+          if (side) output.textContent = signed(shown.trim[side]);
+        }
+        if (resizeSize) resizeSize.textContent = `${shown.size.cols} × ${shown.size.rows} squares`;
+        if (resizeRemoval) resizeRemoval.textContent = shown.removal;
+        const steppers = [...(resizeConfirm?.querySelectorAll<HTMLButtonElement>('[data-edge]') ?? [])];
+        const yes = resizeConfirm?.querySelector<HTMLButtonElement>('[data-resize="yes"]') ?? null;
+        for (const button of steppers) {
+          const side = asSide(button.dataset.edge);
+          const delta = asDelta(button.dataset.step);
+          if (!side || !delta) continue;
+          const atLimit = stepTrim(shown.board, shown.trim, side, delta) === shown.trim;
+          if (atLimit && document.activeElement === button) {
+            // A button about to grey out must not take the keyboard's place with it: hand focus to its partner on the row.
+            steppers.find((other) => other.dataset.edge === side && other.dataset.step !== button.dataset.step)?.focus?.();
+          }
+          button.disabled = atLimit;
+        }
+        if (yes) yes.disabled = isNoTrim(shown.trim);
+      }
+      lastResize = shown;
       const size = view.boardSize;
       if (size !== null && (lastSize === undefined || lastSize === null || !sameBoardSize(size, lastSize))) {
         if (sizeCols) sizeCols.textContent = String(size.cols);
@@ -286,6 +393,10 @@ export function attachEditControls(elements: EditElements | undefined, handlers:
       clear?.removeEventListener('mousedown', onClearMouseDown);
       confirm?.removeEventListener('click', onConfirmClick);
       confirm?.removeEventListener('mousedown', onConfirmMouseDown);
+      resize?.removeEventListener('click', onResizeButtonClick);
+      resize?.removeEventListener('mousedown', onResizeMouseDown);
+      resizeConfirm?.removeEventListener('click', onResizeClick);
+      resizeConfirm?.removeEventListener('mousedown', onResizeConfirmMouseDown);
     },
   };
 }

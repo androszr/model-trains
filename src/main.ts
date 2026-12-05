@@ -119,6 +119,10 @@ function main(): void {
           confirm: document.querySelector<HTMLElement>('#edit-confirm'),
           sizeCols: document.querySelector<HTMLElement>('#edit-size-cols'),
           sizeRows: document.querySelector<HTMLElement>('#edit-size-rows'),
+          resize: document.querySelector<HTMLElement>('#edit-resize'),
+          resizeConfirm: document.querySelector<HTMLElement>('#edit-resize-confirm'),
+          resizeSize: document.querySelector<HTMLElement>('#edit-resize-size'),
+          resizeRemoval: document.querySelector<HTMLElement>('#edit-resize-removal'),
           history,
           onLayout: (next, kept) => {
             dispose?.();

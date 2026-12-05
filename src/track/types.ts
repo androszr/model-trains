@@ -161,6 +161,7 @@ export type IssueCode =
   | 'road-overlap'
   | 'road-on-track'
   | 'road-disconnected'
+  | 'road-on-platform'
   | 'scenery-on-road'
   | 'hill-footprint'
   | 'hill-height'

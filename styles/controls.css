@@ -815,10 +815,13 @@ button[aria-pressed="true"] .cap,
 #edit .edit-actions {
   display: flex;
   justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
   margin-top: 0.5rem;
 }
 
-#edit-confirm {
+#edit-confirm,
+#edit-resize-confirm {
   box-sizing: border-box;
   margin-top: 0.5rem;
   padding: 0.75rem 1rem;
@@ -830,11 +833,13 @@ button[aria-pressed="true"] .cap,
   border-radius: 0.5rem;
 }
 
-#edit-confirm[hidden] {
+#edit-confirm[hidden],
+#edit-resize-confirm[hidden] {
   display: none;
 }
 
-#edit-confirm p {
+#edit-confirm p,
+#edit-resize-confirm p {
   margin: 0 0 0.5rem;
 }
 
@@ -853,6 +858,20 @@ button[aria-pressed="true"] .cap,
   margin: 0 0 0.5rem;
 }
 
+#edit .edit-resize-rows {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem 1.5rem;
+  margin: 0 0 0.5rem;
+}
+
+#edit-resize-size,
+#edit-resize-removal {
+  display: block;
+  margin: 0 0 0.5rem;
+}
+
 #edit .edit-size-row {
   display: flex;
   align-items: center;
@@ -866,6 +885,8 @@ button[aria-pressed="true"] .cap,
 }
 
 #edit #edit-clear,
+#edit #edit-resize,
+#edit .edit-resize-rows button,
 #edit .edit-size-row button,
 #edit .edit-confirm-buttons button {
   min-height: 3rem;
