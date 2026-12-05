@@ -211,21 +211,21 @@ export function describeDelivery(state: DeliveryState): string {
   const { run, job } = state;
   const from = nameOf(stopOf(run, job.fromId));
   const to = nameOf(stopOf(run, job.toId));
-  const crates = describeLoad(job.kind, job.units);
+  const load = describeLoad(job.kind, job.units);
   switch (state.phase) {
     case 'loading':
-      return `Loading ${crates} at ${from}…`;
+      return `Loading ${load} at ${from}…`;
     case 'unloading':
       return `Unloading at ${to}…`;
     case 'carrying': {
       const timing =
         state.clock > job.allowedSeconds ? `${Math.ceil(state.clock - job.allowedSeconds)} s late` : `${Math.ceil(job.allowedSeconds - state.clock)} s left`;
-      return `${crates} to ${to} · ${timing} · earned ${state.total}`;
+      return `${load} to ${to} · ${timing} · earned ${state.total}`;
     }
     case 'awaiting-pickup': {
       const last = state.lastOutcome;
       const prefix = last ? (last.secondsLate === 0 ? `Delivered on time, +${last.pay} · ` : `Delivered ${last.secondsLate} s late, +${last.pay} · `) : '';
-      return `${prefix}Job ${job.index + 1} · ${crates} ${from} → ${to} · stop at ${from} to load · earned ${state.total}`;
+      return `${prefix}Job ${job.index + 1} · ${load} ${from} → ${to} · stop at ${from} to load · earned ${state.total}`;
     }
   }
 }
