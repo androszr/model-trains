@@ -1170,7 +1170,7 @@ export function startApp(
           showDraft(history.present);
         },
         onResize: () => {
-          if (!editing || prompting() || hillDrag) return;
+          if (!editing || prompting() || hillDrag || stroke) return;
           pendingTrim = NO_TRIM;
           pendingResize = resizeLayout(draft, NO_TRIM);
           resizing = true;
@@ -1293,7 +1293,7 @@ export function startApp(
   };
   const detachStrokeDrag = attachDrag(canvas, {
     grab(event) {
-      if (!editing || confirming || hillDrag || (tool !== 'paint' && tool !== 'erase') || !isPrimaryPress(event)) return false;
+      if (!editing || prompting() || hillDrag || (tool !== 'paint' && tool !== 'erase') || !isPrimaryPress(event)) return false;
       // Shift, Control or Command with the left button turns the view, as without a stroke tool.
       if (event.shiftKey || event.metaKey || event.ctrlKey) return false;
       const point = strokePoint(event);

@@ -244,7 +244,7 @@ describe('attachEditControls', () => {
     expect(toggle.attributes['aria-pressed']).toBe('true');
     expect(panel.hidden).toBe(false);
     expect(buttons.map((b) => b.attributes['aria-pressed'])).toEqual(['false', 'true', 'false', 'false', 'false']);
-    ui.render({ editing: true, tool: 'paint', layer: 'track', problems: '', note: null, canUndo: false, canRedo: false, hillHeight: null, confirming: false, boardSize: null });
+    ui.render({ editing: true, tool: 'paint', layer: 'track', problems: '', note: null, canUndo: false, canRedo: false, hillHeight: null, confirming: false, boardSize: null, resizing: false, resize: null });
     expect(buttons.map((b) => b.attributes['aria-pressed'])).toEqual(['false', 'false', 'false', 'true', 'false']);
   });
 
