@@ -37,3 +37,4 @@ user-data/
 .next/
 out/
 .vercel
+/goals/

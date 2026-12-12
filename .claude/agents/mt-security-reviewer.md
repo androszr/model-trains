@@ -1,6 +1,6 @@
 ---
 name: mt-security-reviewer
-model: claude-opus-5-5
+model: opus
 description: Security-focused review of a model-trains diff — auth flows, cookie
   flags, allowlist bypass, CSP and header regressions, secret leakage into the
   client bundle, injection, rate-limit gaps, dependency risk. Returns
