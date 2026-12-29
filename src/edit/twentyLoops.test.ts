@@ -30,6 +30,19 @@ function generator(seed: number): () => number {
   };
 }
 
+/**
+ * Fisher-Yates: one draw for each swap. A sort with a random comparator draws as often as the engine's own sort
+ * compares, so the same seed drew other loops on another version of Node.
+ */
+function shuffled<T>(items: readonly T[], random: () => number): T[] {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(random() * (i + 1));
+    [out[i], out[j]] = [out[j] as T, out[i] as T];
+  }
+  return out;
+}
+
 type Side = { heading: Heading; length: number };
 /** A loop as its sides in order, starting partway along the first. */
 type Shape = { sides: Side[]; col: number; row: number };
@@ -87,7 +100,7 @@ function wobble(moves: readonly Heading[], random: () => number): Heading[] {
   expect(runs.length, 'no side long enough for a wobble').toBeGreaterThan(0);
   const wanted = 1 + Math.floor(random() * 3);
   const jogs: { at: number; k: number }[] = [];
-  for (const run of runs.sort(() => random() - 0.5).slice(0, wanted)) {
+  for (const run of shuffled(runs, random).slice(0, wanted)) {
     const k = 1 + Math.floor(random() * Math.min(3, run.length - 4));
     jogs.push({ at: run.from + 2 + Math.floor(random() * (run.length - 3 - k)), k });
   }

@@ -307,9 +307,12 @@ bundle. The storage use is one remembered setting, which panels are folded (one 
 the key `model-trains:session` in the browser's `localStorage`, read and
 written only through `src/drive/storage.ts`), and the player's railways (one versioned record under `model-trains.railways`, each drawing an envelope `{ format, base?, layout }`; the earlier `model-trains.saved-layout` is read once and never written or deleted). A browser that refuses storage, or
 a note that is missing, damaged or from another version, behaves as nothing
-saved and shows no error. No deployment target chosen yet — `.github/workflows/deploy.yml`
-is a manual (`workflow_dispatch`) build-and-upload stub; `ci.yml` runs the
-four gates on every push and pull request.
+saved and shows no error. The game is hosted on Vercel: `.github/workflows/ci.yml`
+runs the four gates on every pull request and push to main, and after they pass on
+a push to main calls `deploy.yml`, which publishes the `dist/` those gates built,
+signing in with a short-lived pass (no stored key). The public build sets no
+`VITE_POSTHOG_KEY`, so analytics are off there. Set-up and how a finished step
+reaches GitHub: `docs/deploy.md`.
 
 **Decisions** (2026-11-14, plan `2026-11-14-threejs-model-train-map`):
 
@@ -770,7 +773,7 @@ frame. Green proves nothing about these surfaces:
 - **Pointer and touch input** on the orbit controls — drag, wheel, pinch — and a real click or tap on a turnout's pad (the classifier and the ray are tested, the live pointer stream is not).
 - **Frame rate on a real phone.**
 - **The pixel textures and the room as they look**, and the camera gliding and sliding along the ceiling under real input.
-- **The built bundle running from a real static host.**
+- **The built bundle running from a real static host**, and the first push that publishes it.
 - **A real browser's storage surviving a real reload**, and the picture that results (the session record and the saved layout alike).
 - **The editor's real pick**: a click or tap on a drawn frame landing on the square under the finger, and the problem pads and list reading clearly (the ray, the classifier and the rules are tested, the live pointer stream and the picture are not).
 - **The hill drag**: a real press on the drawn mound, the orbit controls staying still while it is held, and the mound following a real finger or mouse.

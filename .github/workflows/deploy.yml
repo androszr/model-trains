@@ -1,34 +1,105 @@
-name: Build site
+name: Deploy
 
-# Hosting is not chosen yet, so nothing is published: this builds the static
-# site on demand and keeps `dist/` as a downloadable artifact. Choosing a host
-# replaces this with a real deploy.
+# Called by ci.yml after the checks pass on a push to main, and by nothing else.
+# It publishes the page those checks built: no source is checked out, nothing is
+# installed from the project and no key is stored. Set-up: docs/deploy.md
 on:
-  workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 jobs:
-  build:
-    name: Build static site
+  publish:
+    name: Publish to Vercel
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v5
+      - name: Is publishing set up?
+        id: gate
+        env:
+          VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$VERCEL_ORG_ID" || -z "$VERCEL_PROJECT_ID" ]]; then
+            why="Vercel is not set up for this repository yet. Steps: docs/deploy.md"
+            echo "Not published: $why" >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice title=Not published::Not published: $why"
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
 
-      - uses: pnpm/action-setup@v4
+      - name: Is this still the newest commit?
+        id: current
+        if: steps.gate.outputs.configured == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          head=$(gh api "repos/${{ github.repository }}/commits/main" --jq .sha)
+          if [[ "$head" != "${{ github.sha }}" ]]; then
+            why="a newer commit is queued"
+            echo "Not published: $why" >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice title=Not published::Not published: $why"
+            echo "stale=true" >> "$GITHUB_OUTPUT"
+          fi
 
-      - uses: actions/setup-node@v5
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-
-      - run: pnpm build
-
-      - uses: actions/upload-artifact@v4
+      - name: Take the page the checks built
+        if: steps.gate.outputs.configured == 'true' && steps.current.outputs.stale != 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: site
-          path: dist/
-          if-no-files-found: error
+          path: .vercel/output/static
+
+      - name: Say it is already built
+        if: steps.gate.outputs.configured == 'true' && steps.current.outputs.stale != 'true'
+        run: echo '{"version":3}' > .vercel/output/config.json
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        if: steps.gate.outputs.configured == 'true' && steps.current.outputs.stale != 'true'
+        with:
+          node-version: 24
+
+      # Installed before the sign-in, with no install scripts, so that nothing
+      # from the download runs while the deploy pass is in the environment.
+      - name: Install the Vercel program
+        if: steps.gate.outputs.configured == 'true' && steps.current.outputs.stale != 'true'
+        run: npm install --global --ignore-scripts vercel@69.10.0
+
+      # A pass that lasts ten minutes, for this one project. No stored key.
+      - name: Sign in to Vercel
+        if: steps.gate.outputs.configured == 'true' && steps.current.outputs.stale != 'true'
+        uses: vercel/authenticate-cli-action@1d60c0e74a487523ecfe0345df7d8045e187d70a # v1.0.0
+        with:
+          team: ${{ vars.VERCEL_ORG_ID }}
+
+      - name: Publish
+        if: steps.gate.outputs.configured == 'true' && steps.current.outputs.stale != 'true'
+        env:
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/deploy.out"
+          if ! vercel deploy --prebuilt --prod --yes --meta githubCommitSha=${{ github.sha }} > "$out"; then
+            cat "$out"
+            exit 1
+          fi
+          cat "$out"
+          # The output is a bare address or a JSON document; either holds it.
+          url=$(grep -oE 'https://[A-Za-z0-9.-]+\.vercel\.app' "$out" | head -n 1 || true)
+          {
+            echo "Published ${{ github.sha }}"
+            if [[ -n "$url" ]]; then
+              echo
+              echo "This deployment: $url (it may ask for a Vercel sign-in)."
+            fi
+            echo
+            echo "The public address is the project's production one, named in docs/deploy.md."
+          } >> "$GITHUB_STEP_SUMMARY"
