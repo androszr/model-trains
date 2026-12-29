@@ -231,13 +231,15 @@ async function startFailures(play, { stored, shown, textOf, pieces, card }) {
   await arm('once');
   await play.refresh();
   await arm('count');
-  await play.evaluate('window.__getContext = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = () => null');
+  // The game keeps one renderer for its canvas, so a second start on this page asks for no context:
+  // the canvas's own listeners are broken instead, which every start adds to. The reload undoes it.
+  await play.evaluate(`document.querySelector('#scene').addEventListener = () => { throw new Error('test: will not start'); }`);
   await card(2);
   await play.wait(3);
   assert.equal(await loads(), 1, 'the press did not reload exactly once');
   assert.ok((await pieces()) > 100, 'the press left a dead page');
   assert.equal(await textOf('#save-note'), WOULD_NOT);
-  play.takeErrors();
+  assert.ok(play.takeErrors().some((error) => error.includes('test: will not start')), 'the press never met its fault');
   await card(2);
   await play.wait(1);
   assert.equal(await pieces(), 7);
