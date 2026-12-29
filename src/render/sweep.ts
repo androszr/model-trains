@@ -25,17 +25,20 @@ export const at = (p: Point2, y: number): Vector3 => new Vector3(p.x, y, p.z);
 /**
  * Sweeps a rectangular profile between two side lines (`left` and `right`
  * of the direction of travel, same point count): a top face from `bottom` to
- * `top` with both sides, open at the ends and underneath.
+ * `top` with both sides, open at the ends and underneath. `lift`, when given,
+ * raises every vertex at point index `i` by `lift[i]` (absent = 0).
  */
-export function sweepBox(soup: Soup, left: Point2[], right: Point2[], bottom: number, top: number): void {
+export function sweepBox(soup: Soup, left: Point2[], right: Point2[], bottom: number, top: number, lift?: readonly number[]): void {
   for (let i = 0; i + 1 < left.length; i += 1) {
     const l0 = left[i];
     const l1 = left[i + 1];
     const r0 = right[i];
     const r1 = right[i + 1];
     if (!l0 || !l1 || !r0 || !r1) continue;
-    soup.quad(at(l0, top), at(r0, top), at(r1, top), at(l1, top));
-    soup.quad(at(r0, bottom), at(r1, bottom), at(r1, top), at(r0, top));
-    soup.quad(at(l1, bottom), at(l0, bottom), at(l0, top), at(l1, top));
+    const a = lift?.[i] ?? 0;
+    const b = lift?.[i + 1] ?? 0;
+    soup.quad(at(l0, top + a), at(r0, top + a), at(r1, top + b), at(l1, top + b));
+    soup.quad(at(r0, bottom + a), at(r1, bottom + b), at(r1, top + b), at(r0, top + a));
+    soup.quad(at(l1, bottom + b), at(l0, bottom + a), at(l0, top + a), at(l1, top + b));
   }
 }

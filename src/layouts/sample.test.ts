@@ -7,8 +7,9 @@ import { carParkBayCentres, pieceCenterline, pieceLength, sidewalkStrips } from 
 import { forecourtCells, forecourtClear, stationCells, stationsOf } from '../track/stations';
 import { roadPortsOf, teeStem } from '../track/pieces';
 import type { Point2, RoadPiece, TrackPiece } from '../track/types';
+import { must } from '../track/testLayouts';
 import { validateLayout } from '../track/validate';
-import { goodsRun, LAYOUT_OFFSET as O, passingLoop, reservedZones, sampleLayout } from './sample';
+import { goodsRun, LAYOUT_OFFSET as O, passingLoop, reservedZones, sampleLayout, southRise } from './sample';
 
 const byId = new Map<string, TrackPiece>(sampleLayout.pieces.map((p) => [p.id, p]));
 const close = (a: Point2, b: Point2): boolean => Math.hypot(a.x - b.x, a.z - b.z) < 1e-9;
@@ -130,6 +131,27 @@ describe('sampleLayout', () => {
     expect(road.length).toBeGreaterThan(0);
     for (const item of sampleLayout.scenery) {
       expect(blocked.has(key(item)), item.id).toBe(false);
+    }
+  });
+
+  it('dresses the back street with seven fences and three lamp posts', () => {
+    const furniture = sampleLayout.furniture ?? [];
+    expect(furniture).toHaveLength(10);
+    expect(furniture.filter((f) => f.kind === 'fence')).toHaveLength(7);
+    expect(furniture.filter((f) => f.kind === 'lamp')).toHaveLength(3);
+    const square = (item: { col: number; row: number }) => `${item.col},${item.row}`;
+    const houses = ['building-4', 'building-10', 'building-11', 'building-12', 'building-13'].map((id) => square(must(sampleLayout.scenery.find((s) => s.id === id))));
+    const pavements = ['r-block-w', 'r-block-e', 'r-town-18'].map((id) => must(sampleLayout.road?.find((p) => p.id === id)));
+    for (const pavement of pavements) expect(pavement.sidewalks).toBe(true);
+    const pavementSquares = pavements.map(square);
+    for (const fence of furniture.filter((f) => f.kind === 'fence')) expect(houses).toContain(square(fence));
+    for (const lamp of furniture.filter((f) => f.kind === 'lamp')) expect(pavementSquares).toContain(square(lamp));
+    expect(new Set(furniture.map((f) => `${f.col},${f.row},${f.side}`)).size).toBe(10);
+    for (const item of furniture) {
+      expect(item.col).toBeGreaterThanOrEqual(17 + O.col);
+      expect(item.col).toBeLessThanOrEqual(20 + O.col);
+      expect(item.row).toBeGreaterThanOrEqual(1 + O.row);
+      expect(item.row).toBeLessThanOrEqual(4 + O.row);
     }
   });
 
@@ -372,5 +394,37 @@ describe('sampleLayout', () => {
 
   it('carries the current layout version', () => {
     expect(sampleLayout.version).toBe(LAYOUT_VERSION);
+  });
+});
+
+describe('the south rise', () => {
+  const ends = (id: string): [number, number] => {
+    const piece = must(byId.get(id));
+    return [piece.level ?? 0, (piece.level ?? 0) + (piece.rise ?? 0)];
+  };
+
+  it('is the six straights east of Southmoor, west to east, with end heights 0-1 1-2 2-3 3-2 2-1 1-0', () => {
+    expect(southRise.pieceIds).toEqual(range(14, 19).map((n) => `s-south-${n}`));
+    expect(southRise.pieceIds.map(ends)).toEqual([[0, 1], [1, 2], [2, 3], [3, 2], [2, 1], [1, 0]]);
+    for (const id of southRise.pieceIds) expect(must(byId.get(id)).kind).toBe('straight');
+  });
+
+  it('leaves every other piece flat, and the hump out of every reserved zone', () => {
+    const hump = new Set(southRise.pieceIds);
+    for (const piece of sampleLayout.pieces) {
+      if (hump.has(piece.id)) continue;
+      expect('level' in piece || 'rise' in piece).toBe(false);
+    }
+    for (const zone of Object.values(reservedZones)) {
+      const ids = (zone as { pieceIds?: readonly string[] }).pieceIds ?? [];
+      for (const id of ids) expect(hump.has(id)).toBe(false);
+    }
+  });
+
+  it('keeps the map valid, the platforms flat and the stations in place', () => {
+    expect(validateLayout(sampleLayout)).toEqual([]);
+    for (const station of stationsOf(sampleLayout)) {
+      for (const id of station.pieceIds) expect(ends(id)).toEqual([0, 0]);
+    }
   });
 });

@@ -28,6 +28,9 @@ export const SOUTH_GAP = 69;
 /** Where the desk, the person and the window sit along the east wall (world z), and how far the person's hips are from that wall. */
 export const DESK_Z = 30;
 export const PERSON_FROM_EAST_WALL = 21.5;
+/** The east wall's window opening: its size and how high its sill stands above the floor. */
+export const WINDOW_SIZE = 30;
+export const WINDOW_SILL = 22;
 /** The laptop's centre, ahead of the person's hips, and how high above the floor its keyboard is. */
 export const LAPTOP_AHEAD = 10.5;
 export const LAPTOP_HEIGHT = 20;
@@ -227,4 +230,10 @@ export function clampViewTarget(target: Vec3, deskMode: boolean, halfWidth: numb
   const lowZ = deskMode ? room.minZ + margin : -halfDepth;
   const highZ = deskMode ? room.maxZ - margin : halfDepth;
   return { x: Math.min(highX, Math.max(lowX, target.x)), y: target.y, z: Math.min(highZ, Math.max(lowZ, target.z)) };
+}
+
+/** The window opening in the east wall: the plane `x`, and its extent in `y` and `z`. */
+export function windowOpening(room: RoomBox): { x: number; minY: number; maxY: number; minZ: number; maxZ: number } {
+  const minY = room.minY + WINDOW_SILL;
+  return { x: room.maxX, minY, maxY: minY + WINDOW_SIZE, minZ: DESK_Z - WINDOW_SIZE / 2, maxZ: DESK_Z + WINDOW_SIZE / 2 };
 }

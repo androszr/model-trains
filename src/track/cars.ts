@@ -42,6 +42,10 @@ export interface CarPose {
   distance: number;
   /** Which car body takes this pose; absent means the pose's own index. */
   id?: number;
+  /** Height above the road's surface where the road climbs, in board units; absent = 0. */
+  y?: number;
+  /** Nose-up tilt in radians along the car's own heading; absent = 0. */
+  pitch?: number;
 }
 
 const EPSILON = 1e-6;
@@ -118,7 +122,7 @@ export function stepCars(cars: CarsState, dt: number, stops: readonly StopLine[]
 export function carPoses(path: RoadPath, cars: CarsState): CarPose[] {
   return cars.map((car) => {
     const pose = path.poseAt(car.distance - CAR_LENGTH / 2, LANE_OFFSET);
-    const placed: CarPose = { position: pose.point, yaw: pose.heading, distance: car.distance - CAR_LENGTH / 2 };
+    const placed: CarPose = { position: pose.point, yaw: pose.heading, distance: car.distance - CAR_LENGTH / 2, y: pose.y ?? 0, pitch: pose.pitch ?? 0 };
     if (car.id !== undefined) placed.id = car.id;
     return placed;
   });
@@ -174,7 +178,8 @@ export function trafficPoses(path: RoadPath, traffic: Traffic): CarPose[] {
   const back = traffic.reverse.map((car) => {
     const centre = path.length - (car.distance - CAR_LENGTH / 2);
     const pose = path.poseAt(centre, -LANE_OFFSET);
-    const placed: CarPose = { position: pose.point, yaw: pose.heading + Math.PI, distance: centre };
+    // These cars face back along the drive, so the nose tilts the other way.
+    const placed: CarPose = { position: pose.point, yaw: pose.heading + Math.PI, distance: centre, y: pose.y ?? 0, pitch: -(pose.pitch ?? 0) || 0 };
     if (car.id !== undefined) placed.id = car.id;
     return placed;
   });

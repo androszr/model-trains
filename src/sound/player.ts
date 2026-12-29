@@ -6,10 +6,13 @@
  */
 import type { CarSound } from './cars';
 import type { SoundCues } from './cues';
+import { ECHO_GLIDE_SECONDS } from './echo';
 import { type SoundPlacement, SPATIAL_GLIDE_SECONDS } from './spatial';
 import {
+  chimeRecipe,
   chuffRecipe,
   clankRecipe,
+  echoRecipe,
   HORN_PEAK,
   hornRecipe,
   HUM_GLIDE_SECONDS,
@@ -64,6 +67,10 @@ export interface StereoPannerLike extends AudioNodeLike {
   readonly pan: AudioParamLike;
 }
 
+export interface DelayNodeLike extends AudioNodeLike {
+  readonly delayTime: AudioParamLike;
+}
+
 export interface AudioContextLike {
   readonly currentTime: number;
   readonly state: string;
@@ -75,6 +82,8 @@ export interface AudioContextLike {
   createGain(): GainNodeLike;
   /** Absent on old browsers: the sounds then keep their distance gain and lose only the pan. */
   createStereoPanner?(): StereoPannerLike;
+  /** Absent on a browser without a delay line: the tunnel echo is then skipped. */
+  createDelay?(maxDelaySeconds: number): DelayNodeLike;
   createOscillator(): OscillatorNodeLike;
   createBiquadFilter(): BiquadFilterNodeLike;
   createBuffer(channels: number, length: number, sampleRate: number): AudioBufferLike;
@@ -93,6 +102,8 @@ export interface SoundPlayer {
   play(cues: SoundCues): void;
   /** Where the engine sits relative to the camera: glides the stereo pan and the gain. */
   place(placement: SoundPlacement): void;
+  /** How far inside the tunnel the engine is, 0 outside to 1 deep inside: glides the echo's level. */
+  setEcho(wet: number): void;
   /** Every car's hum level, toot and placement for this frame; call it every frame the road exists. */
   playCars(sounds: readonly CarSound[]): void;
   /** Starts the held whistle; a no-op while it already sounds or before unlock. */
@@ -101,6 +112,12 @@ export interface SoundPlayer {
   readonly whistling: boolean;
   /** Fades the held whistle out; a no-op when none sounds. */
   stopWhistle(): void;
+  /** The two rising notes of a closed loop, into the master (so mute cuts them); a no-op before unlock. */
+  chime(): void;
+  /** One clank as the wagons couple on; silent while muted or locked. */
+  couple(): void;
+  /** One short whistle by itself; nothing while the held whistle sounds. */
+  toot(): void;
   suspend(): void;
   resume(): void;
   dispose(): void;
@@ -116,6 +133,8 @@ interface CarVoice {
 
 const NOISE_SECONDS = 0.25;
 const SILENCE = 0.0001;
+/** How long a toot holds before it fades. */
+export const TOOT_SECONDS = 0.35;
 
 function swallow(result: Promise<void> | undefined): void {
   // A browser may still refuse (iOS in silent mode); never throw past a frame.
@@ -132,9 +151,35 @@ export function createSoundPlayer(makeContext: () => AudioContextLike): SoundPla
   let squealOsc: OscillatorNodeLike | null = null;
   let squealGain: GainNodeLike | null = null;
   let whistleVoice: { oscillators: OscillatorNodeLike[]; gain: GainNodeLike } | null = null;
+  let echoWet = 0;
+  let echo: { send: GainNodeLike; delay: DelayNodeLike; filter: BiquadFilterNodeLike; feedback: GainNodeLike } | null = null;
   let muted = false;
   let unavailable = false;
   const voices = new Map<number, CarVoice>();
+
+  // The tunnel's echo: built on the first need, so a layout without a tunnel
+  // keeps the plain graph. Tapped from the engine's stage, returned into the
+  // master (so mute cuts it); a car's voice never passes through it.
+  const buildEcho = (): void => {
+    if (!ctx || !spatialGain || !master || !ctx.createDelay || echo) return;
+    const recipe = echoRecipe();
+    const send = ctx.createGain();
+    send.gain.value = 0;
+    const delay = ctx.createDelay(1);
+    delay.delayTime.value = recipe.delaySeconds;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = recipe.filterHz;
+    const feedback = ctx.createGain();
+    feedback.gain.value = recipe.feedback;
+    (panner ?? spatialGain).connect(send);
+    send.connect(delay);
+    delay.connect(filter);
+    filter.connect(feedback);
+    feedback.connect(delay);
+    filter.connect(master);
+    echo = { send, delay, filter, feedback };
+  };
 
   const clank = (soft: boolean): void => {
     if (!ctx || !spatialGain) return;
@@ -270,6 +315,10 @@ export function createSoundPlayer(makeContext: () => AudioContextLike): SoundPla
           spatialGain.gain.setValueAtTime(placement.gain, made.currentTime);
           panner?.pan.setValueAtTime(placement.pan, made.currentTime);
         }
+        if (echoWet > 0) {
+          buildEcho();
+          echo?.send.gain.setValueAtTime(echoWet * echoRecipe().wet, made.currentTime);
+        }
         squealGain.connect(spatialGain);
         squealOsc = made.createOscillator();
         squealOsc.type = 'sawtooth';
@@ -288,6 +337,7 @@ export function createSoundPlayer(makeContext: () => AudioContextLike): SoundPla
         master = null;
         spatialGain = null;
         panner = null;
+        echo = null;
         noise = null;
         squealOsc = null;
         squealGain = null;
@@ -326,6 +376,12 @@ export function createSoundPlayer(makeContext: () => AudioContextLike): SoundPla
       for (let i = 0; i < cues.chuffs; i += 1) chuff(cues.chuffStrength);
       for (let i = 0; i < cues.clanks; i += 1) clank(false);
       for (let i = 0; i < cues.softClanks; i += 1) clank(true);
+    },
+    setEcho(wet) {
+      echoWet = Number.isFinite(wet) ? Math.min(1, Math.max(0, wet)) : 0;
+      if (!ctx) return;
+      if (echoWet > 0 && !echo) buildEcho();
+      echo?.send.gain.setTargetAtTime(echoWet * echoRecipe().wet, ctx.currentTime, ECHO_GLIDE_SECONDS);
     },
     playCars(sounds) {
       if (!ctx || !master) return;
@@ -382,6 +438,53 @@ export function createSoundPlayer(makeContext: () => AudioContextLike): SoundPla
       voice.gain.gain.linearRampToValueAtTime(0, end);
       for (const osc of voice.oscillators) osc.stop(end);
     },
+    toot() {
+      // The held whistle is the louder of the two: a toot never sounds over it.
+      if (!ctx || !master || ctx.state !== 'running' || whistleVoice) return;
+      const now = ctx.currentTime;
+      const recipe = whistleRecipe();
+      const end = now + TOOT_SECONDS + recipe.release;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0, now);
+      gain.gain.linearRampToValueAtTime(WHISTLE_PEAK, now + recipe.attack);
+      gain.gain.setValueAtTime(WHISTLE_PEAK, now + TOOT_SECONDS);
+      gain.gain.linearRampToValueAtTime(0, end);
+      gain.connect(master);
+      for (const partial of recipe.partials) {
+        const osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.value = partial.hz;
+        const partialGain = ctx.createGain();
+        partialGain.gain.value = partial.gain / recipe.partials.length;
+        osc.connect(partialGain);
+        partialGain.connect(gain);
+        osc.start(now);
+        osc.stop(end);
+      }
+    },
+    couple() {
+      if (muted || ctx?.state !== 'running') return;
+      clank(false);
+    },
+    chime() {
+      if (!ctx || !master || ctx.state !== 'running') return;
+      const now = ctx.currentTime;
+      const recipe = chimeRecipe();
+      for (const note of recipe.notes) {
+        const start = now + note.at;
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0, start);
+        gain.gain.linearRampToValueAtTime(recipe.peak, start + recipe.attack);
+        gain.gain.exponentialRampToValueAtTime(SILENCE, start + note.seconds);
+        gain.connect(master);
+        const osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.value = note.hz;
+        osc.connect(gain);
+        osc.start(start);
+        osc.stop(start + note.seconds);
+      }
+    },
     suspend() {
       if (ctx) swallow(ctx.suspend());
     },
@@ -395,6 +498,7 @@ export function createSoundPlayer(makeContext: () => AudioContextLike): SoundPla
       master = null;
       spatialGain = null;
       panner = null;
+      echo = null;
       noise = null;
       squealOsc = null;
       squealGain = null;

@@ -3,6 +3,7 @@
  * optional `structures`, `road` and `hill` keys absent (which every reader takes as none). The
  * input is never mutated and no id is made, so the editor's `nextId` starts again from 1.
  */
+import { stationsOf } from '../track/stations';
 import type { Layout } from '../track/types';
 import { sameBoardSize, type BoardSize } from './boardSize';
 
@@ -34,7 +35,28 @@ export function isWholeSwap(before: Layout, after: Layout): boolean {
     !sameBoardSize(before.board, after.board) ||
     moved(before.pieces, after.pieces) ||
     moved(before.road ?? [], after.road ?? []) ||
-    moved(before.scenery, after.scenery)
+    moved(before.scenery, after.scenery) ||
+    after.furniture !== before.furniture
+  );
+}
+
+/**
+ * True when only the stations differ: the structures list is a new one but names the same station ids in
+ * the same order, and the pieces, road, scenery, hill and board are the very same. A station moved,
+ * flipped or renamed is this; one added or removed is not (its people and hover names need the whole swap).
+ */
+export function onlyStationsChanged(before: Layout, after: Layout): boolean {
+  if (after.structures === before.structures) return false;
+  const was = stationsOf(before).map((s) => s.id);
+  const now = stationsOf(after).map((s) => s.id);
+  return (
+    was.length === now.length &&
+    was.every((id, i) => id === now[i]) &&
+    after.pieces === before.pieces &&
+    after.road === before.road &&
+    after.scenery === before.scenery &&
+    after.hill === before.hill &&
+    sameBoardSize(before.board, after.board)
   );
 }
 

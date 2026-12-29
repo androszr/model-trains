@@ -2,6 +2,7 @@ import { Box3, Mesh, MeshStandardMaterial, type Object3D, Vector3 } from 'three'
 import { describe, expect, it } from 'vitest';
 import {
   COACH_BOGIE_SPAN,
+  COACH_BOGIE_WHEELBASE,
   COACH_LENGTH,
   COACH_SIZE,
   COUPLING_GAP,
@@ -13,13 +14,28 @@ import {
 } from '../track/wagons';
 import { buildCoaches } from './coaches';
 import { PALETTE } from './palette';
-import { buildWagons, placeWagons } from './wagons';
+import { TRACK_GAUGE } from '../track/constants';
+import { spinWheels } from './wheels';
+import { buildWagons, placeWagons, WAGON_WHEEL_RADIUS } from './wagons';
 
 const railTop = 0.075;
 const COACH_SIZES = new Array(WAGON_COUNT).fill(COACH_SIZE);
 
 function lineSampler(length: number): PathSampler {
   return { length, poseAt: (d) => ({ point: { x: d, z: 0 }, tangent: { x: 1, z: 0 } }) };
+}
+
+function circleSampler(radius: number): PathSampler {
+  return {
+    length: 2 * Math.PI * radius,
+    poseAt: (d) => {
+      const a = d / radius;
+      return {
+        point: { x: radius * Math.cos(a), z: radius * Math.sin(a) },
+        tangent: { x: -Math.sin(a), z: Math.cos(a) },
+      };
+    },
+  };
 }
 
 function at<T>(list: readonly T[], i: number): T {
@@ -100,10 +116,10 @@ describe('buildCoaches', () => {
     }
   });
 
-  it('rests four marked wheels per coach at rail height', () => {
+  it('rests eight marked wheels per coach at rail height', () => {
     for (const coach of placed().children) {
       const wheels = named(coach, 'wheel-');
-      expect(wheels).toHaveLength(4);
+      expect(wheels).toHaveLength(8);
       for (const wheel of wheels) {
         expect(new Box3().setFromObject(wheel).min.y).toBeCloseTo(railTop, 9);
         expect(wheel.children.some((c) => c.name === 'mark')).toBe(true);
@@ -172,13 +188,68 @@ describe('buildCoaches', () => {
     expect(size.z).toBeLessThanOrEqual(WAGON_WIDTH + 0.02 + 1e-9);
   });
 
-  it('sets its wheels at the coach bogie span, resting at rail height', () => {
+  it('sets two bogies at the coach bogie span, their wheels at the wheelbase and inside the coach length', () => {
     for (const coach of placed().children) {
+      expect(coach.getObjectByName('bogie-front')?.position.x).toBeCloseTo(COACH_BOGIE_SPAN / 2, 9);
+      expect(coach.getObjectByName('bogie-rear')?.position.x).toBeCloseTo(-COACH_BOGIE_SPAN / 2, 9);
       for (const wheel of named(coach, 'wheel-')) {
-        const front = wheel.name.startsWith('wheel-front');
-        expect(wheel.position.x).toBeCloseTo((front ? 1 : -1) * COACH_BOGIE_SPAN / 2, 9);
-        expect(new Box3().setFromObject(wheel).min.y).toBeCloseTo(railTop, 9);
+        expect(Math.abs(wheel.position.x)).toBeCloseTo(COACH_BOGIE_WHEELBASE / 2, 9);
+        const x = Math.abs(wheel.position.x + (wheel.parent?.position.x ?? 0));
+        expect(x + WAGON_WHEEL_RADIUS).toBeLessThanOrEqual(COACH_LENGTH / 2);
       }
+    }
+  });
+
+  it('keeps every bogie part below the floor', () => {
+    for (const coach of placed().children) {
+      const floorMin = new Box3().setFromObject(one(coach, 'floor')).min.y;
+      const parts = [...named(coach, 'wheel-'), ...named(coach, 'frame-'), ...named(coach, 'bolster')];
+      expect(parts).toHaveLength(8 + 4 + 2);
+      for (const m of parts) expect(new Box3().setFromObject(m).max.y).toBeLessThanOrEqual(floorMin + 1e-9);
+    }
+  });
+
+  it('turns each truck to the rails on every bend while the body rides where it did (success criterion)', () => {
+    for (const start of [0.2, 1.7, 3.0]) {
+      const group = buildCoaches();
+      const poses = wagonPoses(circleSampler(0.5), start, WAGON_COUNT, [], COACH_SIZES);
+      placeWagons(group, poses, railTop);
+      group.updateMatrixWorld(true);
+      group.children.forEach((coach, i) => {
+        const pose = at(poses, i);
+        expect(coach.position.x).toBeCloseTo(pose.position.x, 9);
+        expect(coach.position.z).toBeCloseTo(pose.position.z, 9);
+        expect(coach.rotation.y).toBeCloseTo(pose.yaw, 9);
+        const front = coach.getObjectByName('bogie-front');
+        const rear = coach.getObjectByName('bogie-rear');
+        expect(Math.abs(front?.rotation.y ?? 0)).toBeGreaterThan(0.1);
+        expect(front?.rotation.y).toBeCloseTo(pose.frontBogieTurn, 9);
+        expect(rear?.rotation.y).toBeCloseTo(pose.rearBogieTurn, 9);
+        for (const wheel of named(coach, 'wheel-')) {
+          // The body's bogie points sit on the chord, a little inside the arc the pivots lie on, so a wheel is within 0.015 of its rail.
+          const p = new Vector3().setFromMatrixPosition(wheel.matrixWorld);
+          expect(Math.abs(Math.abs(Math.hypot(p.x, p.z) - 0.5) - TRACK_GAUGE / 2)).toBeLessThan(0.015);
+        }
+      });
+    }
+  });
+
+  it('still spins all eight wheels and leaves the bogies as placed', () => {
+    const coach = at(placed().children, 0);
+    const front = coach.getObjectByName('bogie-front')?.rotation.y;
+    const rear = coach.getObjectByName('bogie-rear')?.rotation.y;
+    spinWheels(coach, 1.2);
+    const wheels = named(coach, 'wheel-');
+    expect(wheels).toHaveLength(8);
+    for (const w of wheels) expect(w.rotation.y).toBeCloseTo(-1.2, 9);
+    expect(coach.getObjectByName('bogie-front')?.rotation.y).toBe(front);
+    expect(coach.getObjectByName('bogie-rear')?.rotation.y).toBe(rear);
+  });
+
+  it('keeps the bogies straight on a straight', () => {
+    for (const coach of placed().children) {
+      expect(coach.getObjectByName('bogie-front')?.rotation.y).toBe(0);
+      expect(coach.getObjectByName('bogie-rear')?.rotation.y).toBe(0);
     }
   });
 

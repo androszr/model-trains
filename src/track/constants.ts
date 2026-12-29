@@ -24,6 +24,16 @@ export const ROAD_WIDTH = 0.5;
 export const ROAD_LINE_WIDTH = 0.03;
 /** Width of the kerb strip outside each edge of a road that has sidewalks. */
 export const SIDEWALK_WIDTH = 0.1;
+/** How far inside its square's edge a garden fence runs. */
+export const FENCE_INSET = 0.03;
+/** How far short of each corner of its edge a garden fence stops. */
+export const FENCE_END_MARGIN = 0.05;
+/** The gap between two fence posts, before it is stretched to fit the edge evenly. */
+export const FENCE_POST_SPACING = 0.12;
+/** How tall a garden fence's posts stand. */
+export const FENCE_HEIGHT = 0.06;
+/** How far a lamp post stands from the road's centreline: the middle of a pavement strip. */
+export const LAMP_ACROSS = ROAD_WIDTH / 2 + SIDEWALK_WIDTH / 2;
 /** Fraction of a cell, on each axis, within which a tree's trunk may wander from the cell centre. */
 export const TREE_SCATTER = 0.6;
 /** The current version of the stored `Layout` shape. */
@@ -69,3 +79,35 @@ export const CAR_PARK_BAY_WIDTH = CELL_SIZE / CAR_PARK_BAYS;
 export const CAR_PARK_BAY_DEPTH = 0.4;
 /** How far inside the far edge of the square the bays' back line stands. */
 export const CAR_PARK_BAY_SETBACK = 0.05;
+
+/** How far in from the end of the rails a buffer stop's beam face stands, measured along the centreline. */
+export const BUFFER_STOP_DEPTH = 0.2;
+/** How far in from the end of the rails the train's leading end comes to rest: a tenth of a square clear of the beam. */
+export const BUFFER_STOP_STAND_OFF = 0.3;
+
+/** One step of track height, in board units: a grade of one step per square is 1 in 20. */
+export const LEVEL_HEIGHT = 0.05;
+/** The highest a track end may stand, in steps. */
+export const MAX_TRACK_LEVEL = 12;
+/** The steepest a piece may climb or fall: one step per square. */
+export const MAX_RISE = 1;
+/** Steps a bridge deck over track must stand: the engine's chimney top is 0.435 above the grass, so a deck underside at 10 steps (0.46) clears it and one at 9 (0.41) would not. */
+export const CLEARANCE_OVER_TRACK = 10;
+/** Steps a bridge deck over a road must stand: cars are at most 0.14 high, so an underside at 5 steps (0.21) clears them. */
+export const CLEARANCE_OVER_ROAD = 5;
+/** Thickness of a bridge deck slab, in board units, hung below the top of the deck's line. */
+export const BRIDGE_DECK_DEPTH = 0.04;
+/** Width of a bridge deck across the line, in board units. */
+export const BRIDGE_DECK_WIDTH = 0.62;
+/** Height of the low wall along each side of a bridge deck. */
+export const PARAPET_HEIGHT = 0.06;
+/** Thickness of a parapet wall. */
+export const PARAPET_THICKNESS = 0.04;
+/** Width of a road bridge deck across the road, in board units: the road, a pavement each side and a parapet outside each pavement, so the parapets' inner faces clear a car in its lane. */
+export const ROAD_BRIDGE_DECK_WIDTH = ROAD_WIDTH + 2 * SIDEWALK_WIDTH + 2 * PARAPET_THICKNESS;
+/** How far in from a deck's end edge its stone end wall stands, thickness along the line. */
+export const ABUTMENT_THICKNESS = 0.08;
+/** How far ahead of the train the route window looks for the end of the rails, in cells: the worst downhill stop plus a frame. */
+export const STOP_LOOKAHEAD = 16;
+/** Horizontal reach of an embankment's side per unit of height (45 degrees). */
+export const BANK_RUN = 1;

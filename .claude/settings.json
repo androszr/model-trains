@@ -35,7 +35,9 @@
       "Bash(pnpm typecheck)",
       "Bash(pnpm test:*)",
       "Bash(pnpm build)",
-      "Bash(pnpm audit:*)"
+      "Bash(pnpm audit:*)",
+      "Bash(pnpm exec playwright test:*)",
+      "Bash(pnpm exec playwright screenshot:*)"
     ],
     "deny": [
       "Bash(git reset:*)",

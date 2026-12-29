@@ -2,6 +2,7 @@ import { BoxGeometry, CylinderGeometry, Group, Mesh, MeshStandardMaterial } from
 import { boardSize } from '../track/geometry';
 import type { Layout } from '../track/types';
 import { PALETTE } from './palette';
+import { stuff } from './look/stuff';
 import { plankTexture, speckleTexture, tiled } from './pixelTexture';
 
 /** Timber frame margin around the grass, in board units. */
@@ -52,7 +53,7 @@ export function buildBoard(layout: Layout): Group {
 
   const grass = new Mesh(
     new BoxGeometry(width, GRASS_THICKNESS, depth),
-    new MeshStandardMaterial({ color: PALETTE.grass, roughness: 1 }),
+    stuff('grass', PALETTE.grass, { roughness: 1 }),
   );
   grass.name = 'grass';
   grass.position.set(width / 2, -GRASS_THICKNESS / 2, depth / 2);

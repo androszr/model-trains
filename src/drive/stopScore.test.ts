@@ -1,11 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { sampleLayout } from '../layouts/sample';
-import { stationSpan, stationsOf } from '../track/stations';
+import { stationAlong } from '../track/mainRoute';
+import { stationsOf } from '../track/stations';
 import { WAGON_COUNT, WAGON_PITCH } from '../track/wagons';
-import { cameToRest, describeStop, gradeFor, leadingEdge, pointsFor, scoreStop, stopMark } from './stopScore';
+import { SELF_DRIVE_OFF, startSelfDrive } from './selfDrive';
+import { cameToRest, describeStop, gradeFor, leadingEdge, playerCameToRest, pointsFor, scoreStop, stopMark } from './stopScore';
 
 const span = { start: 10, end: 18, length: 8 };
 const LOOP = 67.4;
+
+describe('playerCameToRest', () => {
+  it('does not count a halt while the train drives itself, and does once the player has taken over', () => {
+    expect(playerCameToRest(0.5, 0, startSelfDrive().state.on)).toBe(false);
+    expect(playerCameToRest(0.5, 0, SELF_DRIVE_OFF.on)).toBe(true);
+    expect(playerCameToRest(0.5, 0.2, SELF_DRIVE_OFF.on)).toBe(false);
+  });
+});
 
 describe('cameToRest', () => {
   it('is true only when moving then still', () => {
@@ -134,9 +144,38 @@ describe('describeStop', () => {
 describe('the sample station', () => {
   it('fits the whole three-wagon train with the nose on the mark', () => {
     const station = stationsOf(sampleLayout).find((s) => s.id === 'station-1');
-    const real = station ? stationSpan(sampleLayout, station) : undefined;
+    const real = station ? stationAlong(sampleLayout, station) : undefined;
     if (!real) throw new Error('the sample station has no span');
     // The engine is 0.5 long (LOCOMOTIVE_LENGTH in src/render/locomotive.ts); drive code may not import render.
     expect(stopMark(real, 'forward') - (0.5 + WAGON_COUNT * WAGON_PITCH)).toBeGreaterThan(real.start);
+  });
+});
+
+describe('scoreStop with no loop length', () => {
+  const line = { start: 10, end: 18, length: 8 };
+  it('scores a front on the mark perfect and 0.3 short as great', () => {
+    expect(scoreStop(17.5, 'forward', [line])).toMatchObject({ offset: 0, grade: 'perfect', points: 100 });
+    const short = scoreStop(17.2, 'forward', [line]);
+    expect(short?.offset).toBeCloseTo(-0.3, 9);
+    expect(short?.grade).toBe('great');
+  });
+  it('does not score a front more than a square past the end, and does not wrap', () => {
+    expect(scoreStop(19.6, 'forward', [line])).toBeNull();
+    expect(scoreStop(17.5 + 67.4, 'forward', [line])).toBeNull();
+    expect(scoreStop(Number.NaN, 'forward', [line])).toBeNull();
+  });
+  it('mirrors in reverse', () => {
+    expect(scoreStop(10.5, 'reverse', [line])).toMatchObject({ grade: 'perfect', points: 100 });
+    expect(scoreStop(8.4, 'reverse', [line])).toBeNull();
+    expect(scoreStop(10.8, 'reverse', [line])?.offset).toBeCloseTo(-0.3, 9);
+  });
+  it('agrees with the wrapped judge when the span sits clear of the lap\'s end', () => {
+    for (const lead of [10.4, 14, 17.2, 17.5, 18.4]) {
+      const plain = scoreStop(lead, 'forward', [line]);
+      const wrapped = scoreStop(lead, 'forward', [line], LOOP);
+      expect(plain?.grade).toBe(wrapped?.grade);
+      expect(plain?.points).toBe(wrapped?.points);
+      expect(plain?.offset).toBeCloseTo(wrapped?.offset ?? NaN, 9);
+    }
   });
 });

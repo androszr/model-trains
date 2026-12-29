@@ -1,53 +1,61 @@
 /*
- * The one stylesheet for every on-screen control: a model-railway control
- * panel. It reads no scene state. The colour tokens live here (outside src/,
- * so convention 4's grep of src/ stays empty); the contrast test in
- * src/controlPanel.test.ts parses the two token blocks below, so keep every
- * token a plain six-digit hex and avoid light-dark().
+ * The one stylesheet for every on-screen control: painted tin and printed card, parts of the train set. It
+ * reads no scene state. The colour tokens live here (outside src/, so convention 4's grep of src/ stays
+ * empty); the contrast test in src/controlPanel.test.ts parses the token block below, so keep every token a
+ * plain six-digit hex. The controls look the same whether the computer is set to light or dark.
  */
 :root {
-  color-scheme: light dark;
-  --panel-bg: #f3e6cc;
-  --panel-ink: #3b2a1a;
-  --panel-muted: #6b5238;
-  --panel-edge: #8a6a43;
-  --btn-bg: #fbf3e0;
-  --btn-ink: #3b2a1a;
-  --btn-shadow: #b08f5e;
-  --lit-bg: #c9962b;
-  --lit-ink: #2a1c0e;
-  --focus: #7a4a00;
-  --state-running: #2f8f4a;
-  --state-braking: #d18a0c;
-  --state-reversing: #2f6fc4;
-  --state-due: #8c8272;
-  --state-on-time: #2f8f4a;
-  --state-late: #c63b2b;
+  color-scheme: light;
+  --ink: #23272b;
+  --card: #f2efe6;
+  --shade: #cfc2a0;
+  --gold: #ffd23f;
+  --gold-shade: #c9962b;
+  --timber: #8a5a33;
+  --timber-dark: #5b3a24;
+  --panel-bg: #f2efe6;
+  --panel-ink: #23272b;
+  --panel-muted: #4a4f55;
+  --panel-edge: #23272b;
+  --btn-bg: #f2efe6;
+  --btn-ink: #23272b;
+  --btn-shadow: #23272b;
+  --lit-bg: #ffd23f;
+  --lit-ink: #23272b;
+  --focus: #23272b;
+  --state-running: #1f7a3a;
+  --go-bg: #1f7a3a;
+  --go-ink: #ffffff;
+  --go-shade: #145427;
+  --halt-bg: #c2362b;
+  --halt-ink: #ffffff;
+  --halt-shade: #7f1d15;
+  --font: Cabin, system-ui, sans-serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --panel-bg: #2b1f16;
-    --panel-ink: #f3e6cc;
-    --panel-muted: #c9b48f;
-    --panel-edge: #7a5c3a;
-    --btn-bg: #4a3626;
-    --btn-ink: #f7ecd6;
-    --btn-shadow: #140d08;
-    --lit-bg: #d4a23a;
-    --lit-ink: #24180d;
-    --focus: #ffd479;
-    --state-running: #3fae5a;
-    --state-braking: #e0a020;
-    --state-reversing: #4a90e2;
-    --state-due: #9a8f80;
-    --state-on-time: #3fae5a;
-    --state-late: #e04a3a;
-  }
+/* Both shipped with the game under the SIL Open Font License; the texts are beside them, and copies in public/fonts/
+   ship with the built game. */
+@font-face {
+  font-family: Cabin;
+  src: url('../assets/fonts/Cabin-700.woff2') format('woff2');
+  font-weight: 400 800;
+  font-display: block;
+}
+@font-face {
+  font-family: Pixelify;
+  src: url('../assets/fonts/PixelifySans-600.woff2') format('woff2');
+  font-weight: 400 800;
+  font-display: block;
+}
+
+/* An `svg` ignores the HTML `hidden` attribute, so the icon sprite would take 150px above the canvas. */
+svg[hidden] {
+  display: none;
 }
 
 html,
 body {
+  font-family: var(--font);
   margin: 0;
   height: 100%;
   overflow: hidden;
@@ -70,119 +78,11 @@ body {
   border: 2px solid var(--panel-edge);
   border-radius: 0.75rem;
   box-shadow: 0 4px 10px rgb(0 0 0 / 0.35);
-  font: 1rem/1.5 system-ui, sans-serif;
+  font: 1rem/1.5 var(--font);
   pointer-events: auto;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
-}
-
-.panel-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  margin: 0 0 0.35rem;
-}
-
-.panel-head .panel-title {
-  margin: 0;
-}
-
-.panel-toggle {
-  min-width: 1.75rem;
-  min-height: 1.75rem;
-  width: 1.75rem;
-  height: 1.75rem;
-  padding: 0;
-  box-shadow: none;
-  flex: 0 0 auto;
-}
-
-.panel-toggle .icon {
-  transition: transform 120ms;
-}
-
-.panel[data-collapsed="true"] .panel-toggle .icon {
-  transform: rotate(180deg);
-}
-
-/* A folded panel is a slim tab: the head alone, on the panel's own face. */
-.panel[data-collapsed="true"]:not([data-peek="true"]) {
-  padding: 0.2rem 0.5rem;
-}
-
-.panel[data-collapsed="true"]:not([data-peek="true"]) .panel-head {
-  margin: 0;
-}
-
-.panel-body[hidden] {
-  display: none;
-}
-
-.panel-title {
-  margin: 0 0 0.35rem;
-  font-size: 0.75rem;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--panel-muted);
-}
-
-.sub-title {
-  display: block;
-  margin: 0.4rem 0 0.2rem;
-  font-size: 0.7rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--panel-muted);
-}
-
-.readout,
-#wagons-readout {
-  display: inline-block;
-  padding: 0.25rem 0.75rem;
-  background: var(--panel-bg);
-  color: var(--panel-ink);
-  border: 2px solid var(--panel-edge);
-  border-radius: 0.5rem;
-  box-shadow: inset 0 2px 4px rgb(0 0 0 / 0.3);
-  font-variant-numeric: tabular-nums;
-  transition:
-    background 120ms,
-    border-color 120ms;
-}
-
-#wagons-readout {
-  min-width: 6.5rem;
-  text-align: center;
-}
-
-/* The speed block: the readout over the gauge, a fixed width so the buttons never jump. */
-.speed {
-  flex: 0 0 8.5rem;
-}
-
-.speed > .readout {
-  display: block;
-  margin-bottom: 0.3rem;
-  text-align: center;
-}
-
-#stop-readout {
-  flex: 1 0 100%;
-  box-sizing: border-box;
-  max-width: 100%;
-  font-size: 0.85rem;
-  text-align: center;
-}
-
-#stop-readout[hidden] {
-  display: none;
-}
-
-#delivery-readout[hidden] {
-  display: none;
 }
 
 .button-row {
@@ -236,11 +136,7 @@ button:active:not(:disabled) {
   box-shadow: 0 0 0 var(--btn-shadow);
 }
 
-button[aria-pressed="true"],
-#throttle[data-phase="stopped"] [data-action="stop"],
-#throttle[data-phase="braking"] [data-action="stop"],
-#throttle[data-phase="reversing"] [data-action="reverse"],
-#throttle[data-direction="reverse"] [data-action="reverse"] {
+button[aria-pressed="true"] {
   background: var(--lit-bg);
   color: var(--lit-ink);
   /* Not colour alone: forced-colors can flatten the fill, so weight and border change too. */
@@ -281,11 +177,7 @@ button:focus-visible {
   box-shadow: 0 2px 0 var(--btn-shadow);
 }
 
-button[aria-pressed="true"] .cap,
-#throttle[data-phase="stopped"] [data-action="stop"] .cap,
-#throttle[data-phase="braking"] [data-action="stop"] .cap,
-#throttle[data-phase="reversing"] [data-action="reverse"] .cap,
-#throttle[data-direction="reverse"] [data-action="reverse"] .cap {
+button[aria-pressed="true"] .cap {
   background: var(--lit-bg);
   color: var(--lit-ink);
   border-color: var(--lit-ink);
@@ -297,54 +189,249 @@ button[aria-pressed="true"] .cap,
   display: none;
 }
 
-#time-of-day .icon-dusk,
-#time-of-day .icon-night {
-  display: none;
-}
-#time-of-day[data-time-of-day="dusk"] .icon-day,
+#time-of-day .icon-night,
 #time-of-day[data-time-of-day="night"] .icon-day {
   display: none;
 }
-#time-of-day[data-time-of-day="dusk"] .icon-dusk,
 #time-of-day[data-time-of-day="night"] .icon-night {
   display: inline-block;
 }
 
-/* ---- Throttle gauge: the notch asked for, and the speed the train has --- */
+/* ---- The driving bar -------------------------------------------------- */
 
-.throttle-gauge {
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
-}
-.gauge-pips {
+/* One fixed overlay holds both strips in normal flow, so they stack and can never overlap. */
+#overlay {
+  position: fixed;
+  inset: 0;
   display: flex;
-  gap: 0.25rem;
-  justify-content: center;
-  margin-bottom: 0.25rem;
-}
-.pip {
-  width: 0.8rem;
-  height: 0.8rem;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.5rem;
   box-sizing: border-box;
-  border: 2px solid var(--panel-edge);
-  border-radius: 0.25rem;
-  background: transparent;
+  padding: calc(15px + env(safe-area-inset-top)) 12px calc(14px + env(safe-area-inset-bottom));
+  pointer-events: none;
+  /* Last-resort safety net: scroll rather than clip, at every window size. The overlay itself
+     ignores the pointer (the canvas keeps its drags); a wheel or drag over a panel scrolls it. */
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
-.throttle-gauge[data-notch="1"] .pip:nth-child(-n + 1),
-.throttle-gauge[data-notch="2"] .pip:nth-child(-n + 2),
-.throttle-gauge[data-notch="3"] .pip:nth-child(-n + 3),
-.throttle-gauge[data-notch="4"] .pip:nth-child(-n + 4),
-.throttle-gauge[data-notch="5"] .pip:nth-child(-n + 5) {
-  background: var(--lit-bg);
+
+/* ---- The kit: one outline for everything ------------------------------ */
+
+/* Square, inked, with the corner pixel missing, and a foot under it. All unblurred shadows: a clip path
+   would cut the foot off. */
+.piece,
+button.piece {
+  --edges: 0 -3px 0 var(--ink), 3px 0 0 var(--ink), -3px 0 0 var(--ink), 0 3px 0 var(--ink);
+  --under: var(--shade);
+  --deep: 4px;
+  position: relative;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: 0;
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: var(--edges), 0 6px 0 var(--ink), inset 0 calc(-1 * var(--deep)) 0 var(--under);
+  font-family: var(--font);
+  transition: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+@media (hover: hover) {
+  button.piece:hover:not(:disabled) {
+    background: var(--card);
+    filter: brightness(1.05);
+  }
+}
+
+/* Pressed: the piece goes down onto its foot. */
+button.piece:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: var(--edges), inset 0 calc(-1 * var(--deep)) 0 var(--under);
+}
+
+/* Chosen: gold, and it stays down. */
+button.piece[aria-pressed="true"] {
+  background: var(--gold);
+  color: var(--ink);
+  border: 0;
+  font-weight: 700;
+  box-shadow: 0 0 0 3px var(--ink), inset 0 4px 0 var(--gold-shade);
+  transform: translateY(3px);
+}
+
+/* Disabled: the picture and the word are faded on a solid piece of card. */
+button.piece:disabled {
+  opacity: 1;
+  box-shadow: var(--edges), 0 6px 0 var(--ink), inset 0 -4px 0 var(--under);
+}
+.piece:disabled > *,
+.piece[data-dim="true"] > * {
+  opacity: 0.45;
+}
+
+/* An ink ring with a card gap, to be seen on gold, green and red alike. */
+button.piece:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 6px;
+  box-shadow: var(--edges), 0 0 0 6px var(--card);
+}
+
+button.tile {
+  flex-direction: column;
+  gap: 2px;
+  width: 62px;
+  height: 58px;
+  min-width: 62px;
+  min-height: 58px;
+  padding: 0;
+  font: 700 14px/1 var(--font);
+}
+
+button.tile .icon {
+  width: 28px;
+  height: 28px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---- The row ----------------------------------------------------------- */
+
+/* Building, driving and the view in one row along the bottom. Only the pieces take the pointer, so a drag
+   between them still moves the view. */
+#throttle {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 10px;
+  pointer-events: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#throttle[hidden] {
+  display: none;
+}
+
+.row-group,
+.speed-pair {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.speed-pair {
+  position: relative;
+}
+
+.drive-bar button {
+  pointer-events: auto;
+}
+
+/* The one big button: green GO, red STOP, told apart by its word and picture too. */
+.drive-bar #go-stop {
+  --under: var(--go-shade);
+  --deep: 6px;
+  gap: 12px;
+  width: 146px;
+  height: 76px;
+  min-width: 146px;
+  min-height: 76px;
+  padding: 0;
+  /* Longhands: beside a `font:` shorthand the minifier moves the ligatures line ahead of it, which resets it. */
+  font-family: Pixelify, system-ui, sans-serif;
+  font-size: 40px;
+  font-weight: 400;
+  line-height: 1;
+  font-variant-ligatures: none;
+  background: var(--go-bg);
+  color: var(--go-ink);
+}
+
+.drive-bar #go-stop .icon {
+  width: 30px;
+  height: 30px;
+}
+
+.drive-bar #go-stop[data-face="stop"] {
+  --under: var(--halt-shade);
+  background: var(--halt-bg);
+  color: var(--halt-ink);
+}
+
+/* With a wish on, STOP waits on plain card and turns red in a gold frame when it is time to press it. */
+.drive-bar #go-stop[data-face="stop"][data-now="false"] {
+  --under: var(--shade);
+  background: var(--card);
+  color: var(--ink);
+}
+
+.drive-bar #go-stop[data-face="stop"][data-now="true"] {
+  box-shadow: var(--edges), 0 6px 0 var(--ink), inset 0 -6px 0 var(--under), 0 0 0 9px var(--gold);
+  animation: stop-now 1s steps(1) infinite;
+}
+
+@keyframes stop-now {
+  50% {
+    box-shadow: var(--edges), 0 6px 0 var(--ink), inset 0 -6px 0 var(--under), 0 0 0 5px var(--gold);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drive-bar #go-stop[data-face="stop"][data-now="true"] {
+    animation: none;
+  }
+}
+
+/* After a cheer GO wears a gold ring: the next wish is loaded. */
+.drive-bar #go-stop[data-face="go"][data-lit="true"] {
+  box-shadow: var(--edges), 0 6px 0 var(--ink), inset 0 -6px 0 var(--under), 0 0 0 6px var(--gold);
+}
+
+#go-stop[data-face="go"] .icon-halt,
+#go-stop[data-face="stop"] .icon-go {
+  display: none;
+}
+
+/* Nothing to carry, or something is asked to be built: Build is the brightest thing, and GO loses its green. */
+.drive-bar #build-mine[data-next] {
+  --under: var(--gold-shade);
+  width: 86px;
+  height: 76px;
+  background: var(--gold);
+}
+
+#throttle:has(#build-mine[data-next]) #go-stop[data-face="go"] {
+  --under: var(--shade);
+  background: var(--card);
+  color: var(--ink);
+}
+
+#throttle:has(#build-mine[data-next]) #go-stop[data-face="go"] .icon-go {
+  filter: brightness(0);
+}
+
+/* The speed bar across the top of Slower and Faster, which says what it is without a word. */
+.throttle-gauge {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 11px);
+  width: 134px;
 }
 .gauge-speed {
   position: relative;
-  height: 0.5rem;
-  box-sizing: border-box;
-  border: 2px solid var(--panel-edge);
-  border-radius: 0.25rem;
-  background: var(--panel-bg);
+  height: 10px;
+  background: var(--card);
+  outline: 3px solid var(--ink);
 }
 /* No transition: the throttle's own easing is the only motion. */
 .gauge-fill {
@@ -356,378 +443,645 @@ button[aria-pressed="true"] .cap,
   background: var(--state-running);
   transition: none;
 }
-.gauge-target {
-  position: absolute;
-  top: -2px;
-  bottom: -2px;
-  left: calc(var(--target, 0) * 100%);
-  width: 2px;
-  margin-left: -1px;
-  background: var(--panel-ink);
+
+/* The keys are in each button's tooltip; readers get them from aria-keyshortcuts. */
+#throttle .cap {
+  display: none;
 }
-@media (max-width: 480px) {
-  .pip {
-    width: 0.75rem;
-    height: 0.75rem;
+
+/* The pencil left the screen: "Build" stands for it (the B key still works). */
+#edit-toggle {
+  display: none;
+}
+
+/* Under 1180 px wide the row becomes two, and GO stays in the first. */
+@media (max-width: 1179px) {
+  #throttle {
+    flex-wrap: wrap;
+    justify-content: center;
+    row-gap: 14px;
+  }
+  .row-drive {
+    order: -1;
+    flex: 0 0 100%;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .row-game {
+    margin-right: auto;
   }
 }
 
-/* ---- Engine state tints --------------------------------------------- */
+/* ---- The top strip: the ticket and the stars --------------------------- */
 
-#throttle {
-  --throttle-tint: var(--panel-edge);
-}
-#throttle[data-phase="running"] {
-  --throttle-tint: var(--state-running);
-}
-#throttle[data-phase="braking"] {
-  --throttle-tint: var(--state-braking);
-}
-#throttle[data-phase="reversing"] {
-  --throttle-tint: var(--state-reversing);
-}
-#throttle[data-phase="stopped"] {
-  --throttle-tint: var(--panel-edge);
-}
-#throttle[data-phase="running"] #throttle-readout {
-  background: color-mix(in srgb, var(--state-running) 25%, var(--panel-bg));
-  border-color: var(--throttle-tint);
-}
-#throttle[data-phase="braking"] #throttle-readout {
-  background: color-mix(in srgb, var(--state-braking) 25%, var(--panel-bg));
-  border-color: var(--throttle-tint);
-  /* The two transient states take weight as well as colour. */
-  font-weight: 600;
-}
-#throttle[data-phase="reversing"] #throttle-readout {
-  background: color-mix(in srgb, var(--state-reversing) 25%, var(--panel-bg));
-  border-color: var(--throttle-tint);
-  font-weight: 600;
-}
-#throttle[data-phase="stopped"] #throttle-readout {
-  background: var(--panel-bg);
-}
-
-/* ---- Timetable ------------------------------------------------------- */
-
-/* One fixed overlay holds both strips in normal flow, so they stack and can never overlap. */
-#overlay {
-  position: fixed;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 0.5rem;
-  box-sizing: border-box;
-  padding: calc(0.75rem + env(safe-area-inset-top)) 0.75rem calc(0.75rem + env(safe-area-inset-bottom));
-  pointer-events: none;
-  /* Last-resort safety net: scroll rather than clip, at every window size. The overlay itself
-     ignores the pointer (the canvas keeps its drags); a wheel or drag over a panel scrolls it. */
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-/* Timetable left, View right, wrapping rather than overlapping. */
+/* The ticket left, the stars right, wrapping rather than overlapping. */
 #top-strip {
   order: -1;
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 0.5rem;
+  gap: 16px;
+  padding: 0 3px;
   pointer-events: none;
 }
 
-/* The objective card: the next stop in its head (still shown when folded), what to do there below. */
-#timetable {
-  max-width: min(30rem, 100%);
-  font-size: 0.875rem;
-  line-height: 1.4;
+/* The one thing to do. It takes no pointer, so a drag under it still moves the view. */
+#wish-card {
+  display: flex;
+  align-items: stretch;
+  min-height: 50px;
+  max-width: 410px;
+  font: 700 22px/1.1 var(--font);
   pointer-events: none;
 }
 
-#timetable .panel-head {
-  justify-content: flex-start;
+#wish-card[data-size="18"] {
+  font-size: 18px;
 }
 
-#timetable .panel-head .panel-toggle {
-  margin-left: auto;
+#wish-card .stub {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 50px;
+  background: var(--gold);
+  border-right: 3px dashed var(--ink);
 }
 
-#timetable .panel-body {
+#wish-card .stub .icon {
+  width: 34px;
+  height: 34px;
+}
+
+.ticket-words {
   display: flex;
   flex-direction: column;
-  align-items: stretch;
-  gap: 0.35rem;
-}
-
-#timetable .objective-line {
-  display: block;
-  font-weight: 600;
+  justify-content: center;
+  min-width: 0;
+  padding: 2px 16px 4px 12px;
   overflow-wrap: anywhere;
 }
 
-#timetable .timetable-stats {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.15rem 0.75rem;
+#wish-card p {
+  margin: 0;
 }
 
-/* A freight run leaves the passenger figures standing still: show only the word saying so. */
-#timetable[data-state="paused"] .passenger-stat {
+/* What the game asks to have built takes the line's place; the small ticket keeps the wish. */
+#wish-card:has(#build-ask:not([hidden])) #wish-line,
+#wish-card:has(#gate-note:not([hidden])) #wish-line,
+#wish-card:has(#gate-note:not([hidden])) #build-ask {
   display: none;
 }
 
-#timetable .panel-body[hidden] {
+#build-ask[hidden],
+#gate-note[hidden] {
   display: none;
 }
 
-#timetable .panel-head {
-  pointer-events: auto;
+/* The other wish, a small ticket beside the big one: picture and a word or two, clicked to swap them. */
+#wish-choices {
+  position: absolute;
+  top: 0;
+  left: calc(100% + 16px);
 }
 
-#timetable[data-peek="true"] .panel-body {
-  pointer-events: auto;
+#wish-choices[data-count="0"] {
+  display: none;
 }
 
-#timetable .label {
-  color: var(--panel-muted);
-}
-
-#timetable .next-stop {
-  flex: 0 1 auto;
-  font-size: 1rem;
-  font-weight: 700;
+.wish-choice.piece {
+  gap: 9px;
+  height: 40px;
+  min-height: 40px;
+  min-width: 56px;
+  padding: 0 12px 0 0;
+  font: 700 18px/1 var(--font);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  pointer-events: auto;
 }
 
-#timetable .sr-only {
+.wish-pic {
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  width: 40px;
+  background: var(--shade);
+  border-right: 3px dashed var(--ink);
+}
+
+.wish-pic .icon {
+  width: 26px;
+  height: 26px;
+}
+
+.wish-choice.piece[data-words="false"] {
+  padding: 0;
+}
+.wish-choice.piece[data-words="false"] .wish-load {
+  display: none;
+}
+.wish-choice.piece[data-words="false"] .wish-pic {
+  width: 56px;
+  border-right: 0;
+}
+
+button.wish-choice {
+  pointer-events: auto;
+}
+
+/* The only wish beside a request: the same card with no foot to press, since there is nothing to swap with. */
+div.wish-choice.piece {
+  display: flex;
+  align-items: center;
+  box-shadow: var(--edges);
+}
+
+/* Too narrow for the small ticket beside the big one and the stars: it goes underneath. */
+@media (max-width: 44rem) {
+  #wish-choices {
+    top: calc(100% + 10px);
+    left: 0;
+  }
+}
+
+.wish-say {
   position: absolute;
   width: 1px;
   height: 1px;
-  margin: -1px;
-  padding: 0;
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-  border: 0;
 }
 
-#timetable .next-stop[hidden] {
+/* The stars and the way to the next prize, at the top right. */
+#prize-bar {
+  height: 40px;
+  min-height: 40px;
+  margin-left: auto;
+  gap: 8px;
+  padding: 0 10px 2px;
+  font: 700 22px/1 var(--font);
+  pointer-events: auto;
+}
+
+#prize-bar .icon {
+  width: 26px;
+  height: 26px;
+}
+
+.prize-track {
+  display: block;
+  width: 84px;
+  height: 12px;
+  overflow: hidden;
+  background: var(--shade);
+  outline: 3px solid var(--ink);
+}
+
+#prize-fill {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--gold);
+}
+
+/* The saving note: a small piece of card under the ticket, in the middle. */
+#save-note {
+  position: absolute;
+  top: 80px;
+  left: 50%;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100% - 2rem);
+  margin: 0;
+  padding: 6px 12px 10px;
+  text-align: center;
+  font: 700 18px/1.3 var(--font);
+  background: var(--card);
+  color: var(--ink);
+  border: 3px solid var(--ink);
+  box-shadow: 0 3px 0 var(--ink);
+}
+
+#save-note[hidden] {
   display: none;
 }
 
-#timetable .dot {
-  display: inline-block;
-  width: 0.7rem;
-  height: 0.7rem;
-  margin-right: 0.35rem;
-  border-radius: 50%;
-  background: var(--state-due);
-  border: 1px solid var(--panel-edge);
-}
-#timetable[data-state="due"] .dot {
-  background: var(--state-due);
-}
-#timetable[data-state="on-time"] .dot {
-  background: var(--state-on-time);
-}
-#timetable[data-state="late"] .dot {
-  background: var(--state-late);
-}
+/* ---- The Ideas book ---------------------------------------------------- */
 
-/* ---- Throttle strip (Driving + Train) -------------------------------- */
-
-/* The cab: Driving and Train as one slim bar along the bottom, always open. */
-#throttle {
-  align-self: center;
+/* Its card opens above the Ideas tile, or above the other side when the train is there. */
+#ideas {
+  position: absolute;
+  left: 15px;
+  right: 15px;
+  bottom: 98px;
   display: flex;
-  justify-content: center;
-  align-items: stretch;
-  max-width: 100%;
-  box-sizing: border-box;
+  flex-direction: column;
+  align-items: flex-start;
   pointer-events: none;
-  font: 1rem/1.5 system-ui, sans-serif;
-  color: var(--panel-ink);
 }
 
-#throttle .cab-section {
-  border-radius: 0;
-  box-shadow: 0 4px 10px rgb(0 0 0 / 0.35);
+@media (max-width: 1179px) {
+  #ideas {
+    bottom: 170px;
+  }
 }
 
-#throttle .cab-section:first-child {
-  border-radius: 0.75rem 0 0 0.75rem;
-}
-
-#throttle .cab-section:last-child {
-  border-left: 0;
-  border-radius: 0 0.75rem 0.75rem 0;
-}
-
-#throttle .panel-title {
-  margin: 0;
-  font-size: 0.65rem;
-}
-
-#driving .panel-body,
-#train-panel .panel-body {
+#ideas-card {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.4rem 0.6rem;
+  gap: 2px 6px;
+  width: min(278px, 100%);
+  padding: 2px 8px 6px;
+  font: 700 14px/1.2 var(--font);
+  pointer-events: auto;
 }
 
-#driving .panel-body[hidden],
-#train-panel .panel-body[hidden] {
+#ideas-card[data-side="right"] {
+  align-self: flex-end;
+}
+
+#ideas-card[hidden],
+#ideas-card [hidden] {
   display: none;
 }
 
-.sound-buttons {
-  padding-left: 0.6rem;
-  border-left: 1px solid var(--panel-edge);
+#ideas-card p {
+  flex: 0 0 100%;
+  margin: 0;
 }
 
-/* The cab's keys are in each button's tooltip and in the help; caps on every button made the cab too
-   wide for one row. Readers still get them from aria-keyshortcuts. */
-#throttle .cap {
+#idea-text {
+  font-size: 18px;
+}
+
+/* The stickers and the two buttons share the last row. */
+.idea-progress {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 4px;
+}
+
+#idea-slots {
+  display: flex;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A square for each sticker, gold once won; its name is for readers and the pointer's tooltip. */
+#idea-slots li {
+  box-sizing: border-box;
+  width: 10px;
+  height: 14px;
+  overflow: hidden;
+  text-indent: 200%;
+  white-space: nowrap;
+  border: 2px dashed var(--ink);
+}
+
+#idea-slots li[data-got="true"] {
+  border-style: solid;
+  background: var(--gold);
+}
+
+#idea-count {
+  flex: none;
+  white-space: nowrap;
+}
+
+.idea-buttons {
+  display: flex;
+  gap: 6px;
+}
+
+.idea-buttons .icon {
   display: none;
 }
 
-#timetable,
-#timetable .panel-body,
-#timetable .panel-head {
+.idea-buttons button.piece {
+  min-width: 56px;
+  min-height: 40px;
+  margin: 0 0 3px;
+  padding: 0 4px;
+  font: 700 14px/1 var(--font);
+}
+
+/* The open card and the ticket stay side by side; the stars piece gives up its bar for the room, and can
+   still be pressed. */
+#overlay:has(#ideas-card:not([hidden])) .prize-track {
+  display: none;
+}
+/* The small ticket keeps its picture and drops its word for that while, for the same room. */
+#overlay:has(#ideas-card:not([hidden])) button.wish-choice.piece {
+  padding: 0;
+}
+#overlay:has(#ideas-card:not([hidden])) .wish-choice .wish-load {
+  display: none;
+}
+#overlay:has(#ideas-card:not([hidden])) .wish-choice .wish-pic {
+  width: 56px;
+  border-right: 0;
+}
+
+/* A new sticker: a few words under the top strip, clear of the cheer it may come with. */
+#idea-note {
+  position: absolute;
+  top: 84px;
+  left: 50%;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100% - 20rem);
+  margin: 0;
+  padding: 8px 20px 12px;
+  font: 700 22px/1.3 var(--font);
+  text-align: center;
+  background: var(--gold);
+  color: var(--ink);
+  border: 3px solid var(--ink);
+  box-shadow: 0 3px 0 var(--ink);
+}
+
+#idea-note[hidden] {
+  display: none;
+}
+
+/* On a computer the sticker's words take the stars' place for a moment: above the table, so over no station,
+   and the tickets stay as they are. */
+@media (min-width: 1180px) {
+  #idea-note {
+    top: 14px;
+    right: 15px;
+    left: auto;
+    transform: none;
+    padding: 8px 14px 10px;
+    font-size: 18px;
+  }
+  #overlay:has(#idea-note:not([hidden])) #prize-bar {
+    visibility: hidden;
+  }
+}
+
+/* A phone on its side has no room above the row: the card takes the top corner. */
+@media (max-height: 30rem) {
+  #ideas {
+    top: 0;
+    bottom: auto;
+  }
+}
+
+/* A phone held upright: the message takes the width. */
+@media (max-width: 40rem) {
+  #idea-note {
+    max-width: calc(100% - 1.5rem);
+    font-size: 18px;
+  }
+}
+
+/* My prizes: over everything, and nothing behind takes a click. */
+#prize-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  box-sizing: border-box;
+  padding: 1rem;
+  overflow: auto;
+  background: rgb(0 0 0 / 0.45);
+  color: var(--panel-ink);
+  font: 1rem/1.4 var(--font);
+  text-align: center;
+}
+
+#prize-screen[hidden],
+#prize-screen [hidden] {
+  display: none;
+}
+
+.prize-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 1.5rem 2rem;
+  background: var(--panel-bg);
+  border: 4px solid var(--panel-edge);
+  border-radius: 1.25rem;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.5);
+}
+
+.prize-box p {
+  margin: 0;
+  font-weight: 800;
+}
+
+#prize-shelf-title {
+  font-size: 2.5rem;
+  line-height: 1.2;
+}
+
+.prize-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.prize-part {
+  min-width: 5rem;
+  font-weight: 700;
+  text-align: right;
+}
+
+.prize-row .prize-swatch {
+  position: relative;
+  width: 4.5rem;
+  min-width: 4.5rem;
+  height: 4.5rem;
+  padding: 0;
+  justify-content: center;
+  border: 3px solid var(--panel-edge);
+}
+
+/* The colour worn: a thick gold ring and a tick. */
+.prize-row .prize-swatch[aria-pressed="true"] {
+  border: 6px solid var(--lit-bg);
+}
+
+.prize-row .prize-swatch[aria-pressed="true"]::after {
+  content: "\2713";
+  padding: 0 0.35rem;
+  font-size: 1.5rem;
+  font-weight: 800;
+  border-radius: 50%;
+  background: var(--panel-bg);
+  color: var(--panel-ink);
+}
+
+/* Not won yet: the colour is there, faded, with the stars it needs. */
+.prize-row .prize-swatch:disabled {
+  opacity: 0.75;
+  cursor: default;
+}
+
+.prize-need {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0 0.3rem;
+  font-weight: 800;
+  border-radius: 0.4rem;
+  background: var(--panel-bg);
+  color: var(--panel-ink);
+}
+
+/* ---- The cheer and the prize banner ----------------------------------- */
+
+/* Both stand where the ticket does, at the top left, and hide it: the same small card. */
+#cheer,
+#prize-message {
+  position: fixed;
+  left: calc(15px + env(safe-area-inset-left));
+  top: calc(15px + env(safe-area-inset-top));
+  width: min(380px, 100% - 30px);
+  box-sizing: border-box;
+  padding: 8px 12px 10px;
+  font: 700 18px/1.15 var(--font);
+  text-align: left;
+}
+
+#cheer p,
+#prize-message p {
+  margin: 0;
+}
+
+body:has(#cheer:not([hidden])) #wish-card,
+body:has(#prize-message:not([hidden])) #wish-card {
+  visibility: hidden;
+}
+
+/* It never takes a click: nothing under it is lost. */
+#cheer {
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  pointer-events: none;
+}
+
+#cheer[hidden],
+#cheer [hidden],
+#prize-message[hidden],
+#prize-message [hidden] {
+  display: none;
+}
+
+#cheer-line,
+#prize-title {
+  font: 600 30px/1 Pixelify, var(--font);
+}
+
+#cheer-line[data-visitor="true"] {
+  font: 700 22px/30px var(--font);
+}
+
+/* Each star beside the few words that say what it is for, earned or not. */
+.cheer-stars {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.cheer-star {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   min-width: 0;
 }
 
-.wagon-row {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
+.cheer-star .why {
+  max-width: 5.6rem;
+  font-size: 14px;
+  line-height: 14px;
 }
 
-/* ---- View ------------------------------------------------------------ */
-
-/* The view toolbar: icon buttons named by their tooltip, the how-to behind the help button. */
-#view {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.35rem 0.45rem;
-  font-size: 0.875rem;
-  line-height: 1.4;
+.cheer-star:not([data-earned="true"]) .why {
+  color: var(--panel-muted);
 }
 
-#view .panel-head {
-  margin: 0;
+.cheer-stars svg {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  transition: transform 150ms;
+  transform: scale(0.85);
 }
 
-#view .panel-title {
-  margin: 0;
-  writing-mode: vertical-rl;
-  transform: rotate(180deg);
-  font-size: 0.6rem;
-}
-
-#view .panel-body {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-}
-
-#shipped-layout[hidden] {
+.cheer-stars .star-on,
+.cheer-stars svg[data-got] .star-off {
   display: none;
 }
 
-#view .button-row {
-  justify-content: flex-end;
-  gap: 0.35rem;
+.cheer-stars svg[data-got] .star-on {
+  display: inline;
 }
 
-#view .label,
-#view .cap {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-  border: 0;
+.cheer-stars svg[data-got] {
+  transform: scale(1);
 }
 
-#view button,
-.view-help summary {
-  padding: 0;
-  width: 2.5rem;
+@media (prefers-reduced-motion: reduce) {
+  .cheer-stars svg {
+    transition: none;
+  }
 }
 
-.view-help {
-  position: relative;
-}
-
-.view-help summary {
-  display: inline-flex;
+/* A new prize: it darkens nothing and stops nothing. */
+#prize-message {
+  z-index: 13;
+  display: grid;
+  grid-template-columns: 1fr 62px;
+  gap: 4px 10px;
   align-items: center;
+  padding-top: 5px;
+  padding-bottom: 7px;
+  width: min(370px, 100% - 30px);
+}
+
+#prize-title {
+  grid-column: 1 / -1;
+}
+
+.prize-words {
+  display: flex;
+  flex-direction: column;
   justify-content: center;
-  box-sizing: border-box;
-  min-height: 2.5rem;
-  list-style: none;
-  background: var(--btn-bg);
-  color: var(--btn-ink);
-  border: 2px solid var(--panel-edge);
-  border-radius: 0.6rem;
-  box-shadow: 0 3px 0 var(--btn-shadow);
-  cursor: pointer;
 }
 
-.view-help summary::-webkit-details-marker {
-  display: none;
+#prize-sample {
+  width: 8rem;
+  height: 2.5rem;
+  border: 3px solid var(--ink);
 }
 
-.view-help[open] summary {
-  background: var(--lit-bg);
-  color: var(--lit-ink);
-}
-
-.view-help summary:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: 2px;
-}
-
-.view-hint {
-  position: absolute;
-  top: calc(100% + 0.5rem);
-  right: 0;
-  width: min(22rem, 80vw);
-  margin: 0;
-  padding: 0.5rem 0.75rem;
-  color: var(--panel-ink);
-  background: var(--panel-bg);
-  border: 2px solid var(--panel-edge);
-  border-radius: 0.6rem;
-  box-shadow: 0 4px 10px rgb(0 0 0 / 0.35);
-}
-
-/* The hint swap and the cap hiding are the same query: keep them adjacent. */
-.view-hint .touch {
-  display: none;
-}
-@media (pointer: coarse) {
-  .view-hint .mouse {
-    display: none;
-  }
-  .view-hint .touch {
-    display: inline;
-  }
-  .cap {
-    display: none;
-  }
+#prize-hooray {
+  --under: var(--gold-shade);
+  background: var(--gold);
+  grid-column: 2;
 }
 
 /* ---- Problem message ------------------------------------------------- */
@@ -740,23 +1094,18 @@ button[aria-pressed="true"] .cap,
   max-width: min(32rem, 90vw);
   margin: 0;
   padding: 1rem 1.25rem;
-  font: 1rem/1.5 system-ui, sans-serif;
+  font: 700 18px/1.4 var(--font);
   white-space: pre-line;
-  background: var(--panel-bg);
-  color: var(--panel-ink);
-  border: 2px solid var(--panel-edge);
-  border-radius: 0.75rem;
-  box-shadow: 0 4px 10px rgb(0 0 0 / 0.35);
+  background: var(--card);
+  color: var(--ink);
+  border: 3px solid var(--ink);
+  box-shadow: 0 6px 0 var(--ink);
 }
 #message[hidden] {
   display: none;
 }
 
 /* ---- Edit layout ------------------------------------------------------ */
-
-#throttle[hidden] {
-  display: none;
-}
 
 #edit {
   align-self: center;
@@ -812,6 +1161,46 @@ button[aria-pressed="true"] .cap,
   opacity: 0.85;
 }
 
+#edit .edit-slope,
+#edit .edit-brush,
+#edit .edit-station {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+#edit .edit-slope[hidden],
+#edit .edit-brush[hidden],
+#edit .edit-station[hidden] {
+  display: none;
+}
+
+#edit .edit-slope .edit-hint,
+#edit .edit-brush .edit-hint {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+#edit .edit-rename {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+#edit #edit-station-rename {
+  min-height: 3rem;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: max(1rem, 16px);
+  width: 12rem;
+  max-width: 60vw;
+  padding: 0 0.75rem;
+}
+
 #edit .edit-actions {
   display: flex;
   justify-content: center;
@@ -819,6 +1208,7 @@ button[aria-pressed="true"] .cap,
   gap: 0.5rem;
   margin-top: 0.5rem;
 }
+
 
 #edit-confirm,
 #edit-resize-confirm {
@@ -886,6 +1276,20 @@ button[aria-pressed="true"] .cap,
 
 #edit #edit-clear,
 #edit #edit-resize,
+#edit #edit-slope-raise,
+#edit #edit-slope-lower,
+#edit #edit-brush-tree,
+#edit #edit-brush-building,
+#edit #edit-brush-erase,
+#edit #edit-brush-small,
+#edit #edit-brush-medium,
+#edit #edit-brush-large,
+#edit #edit-remove-station,
+#edit #edit-move-station,
+#edit #edit-flip-station,
+#edit #edit-platform-shorter,
+#edit #edit-platform-longer,
+#edit .edit-rename button,
 #edit .edit-resize-rows button,
 #edit .edit-size-row button,
 #edit .edit-confirm-buttons button {
@@ -922,6 +1326,7 @@ button[aria-pressed="true"] .cap,
 
 /* ---- Station name on hover ------------------------------------------- */
 
+#edit-hover-tag,
 #station-tag {
   position: fixed;
   top: 0;
@@ -929,50 +1334,562 @@ button[aria-pressed="true"] .cap,
   z-index: 20;
   margin: 0;
   padding: 0.35rem 0.75rem;
-  font: 600 1.05rem/1.3 system-ui, sans-serif;
+  font: 700 18px/1.3 var(--font);
   letter-spacing: 0.02em;
   white-space: nowrap;
   background: var(--panel-bg);
   color: var(--panel-ink);
-  border: 2px solid var(--panel-edge);
-  border-radius: 6px;
-  box-shadow: 0 2px 8px rgb(0 0 0 / 0.35);
+  border: 3px solid var(--ink);
+  box-shadow: 0 3px 0 var(--ink);
   pointer-events: none;
 }
 
+#edit-hover-tag[hidden],
 #station-tag[hidden] {
   display: none;
 }
 
-/* ---- Phones and short screens ----------------------------------------- */
+/* ---- Where to stop --------------------------------------------------- */
 
-@media (max-width: 40rem) {
-  #throttle {
-    flex-direction: column;
-    align-self: stretch;
-  }
-  #throttle .cab-section:first-child {
-    border-radius: 0.75rem 0.75rem 0 0;
-  }
-  #throttle .cab-section:last-child {
-    border-left: 2px solid var(--panel-edge);
-    border-top: 0;
-    border-radius: 0 0 0.75rem 0.75rem;
-  }
-  #timetable {
-    max-width: 100%;
-    flex: 1 1 100%;
-  }
-  #timetable .label {
-    display: none;
-  }
-  .panel-title {
-    font-size: 0.7rem;
+/* By the gold dashes, under the panels, and the pointer goes through. */
+#stop-tag {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 13rem;
+  margin: 0;
+  padding: 0.25rem 0.6rem;
+  font: 700 14px/1.3 var(--font);
+  text-align: center;
+  background: var(--panel-bg);
+  color: var(--panel-ink);
+  border: 3px solid var(--ink);
+  box-shadow: 0 3px 0 var(--ink);
+  pointer-events: none;
+}
+
+#stop-tag[hidden] {
+  display: none;
+}
+
+/* ---- A station that is not joined up ---------------------------------- */
+
+/* Over the canvas and under the panels, and the pointer goes through: drawing is never blocked. */
+.station-bubbles {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.station-bubble {
+  position: absolute;
+  translate: -50% calc(-100% - 10px);
+  padding: 0.35rem 0.75rem;
+  font: 700 18px/1.3 var(--font);
+  white-space: nowrap;
+  background: var(--panel-bg);
+  color: var(--panel-ink);
+  border: 3px solid var(--ink);
+  pointer-events: none;
+}
+
+/* The bubble's tail, pointing down at the station. */
+.station-bubble::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  translate: -50%;
+  border: 8px solid transparent;
+  border-top-color: var(--panel-edge);
+  border-bottom: 0;
+}
+
+/* "Click here" sits on the square itself, so it has no tail; the click goes through it to the table. */
+.station-bubble.build-here {
+  translate: -50% -50%;
+}
+
+.station-bubble.build-here::after {
+  content: none;
+}
+
+/* ---- The building screen ---------------------------------------------- */
+
+:root {
+  --build-row: 88px;
+}
+
+/* The picture ends where the strip begins: nothing lies over the table. */
+body.building #scene {
+  height: calc(100% - var(--build-row));
+}
+
+body.building #overlay,
+body.building #edit {
+  display: none;
+}
+
+/* One strip of timber: the message, the tools in the middle and DRIVE. */
+#build-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--build-row);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 18px 4px;
+  overflow: hidden;
+  background: var(--timber) repeating-linear-gradient(0deg, var(--timber) 0 25px, var(--timber-dark) 25px 28px);
+  border-top: 4px solid var(--ink);
+  color: var(--ink);
+  font: 700 14px/1 var(--font);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* The message's place: the message, the picked station's tag or the saving note. */
+#build-say {
+  flex: 0 0 330px;
+  height: 58px;
+  display: flex;
+}
+
+#build-message {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  padding: 0 10px 2px;
+  font: 700 20px/1.15 var(--font);
+  text-align: left;
+}
+
+#build-message[data-size="18"] {
+  font-size: 18px;
+}
+
+#build-bar[hidden],
+#build-bar [hidden] {
+  display: none;
+}
+
+/* The saving note stands in the message's place: it is the thing to read when it shows. */
+#build-bar #save-note {
+  top: auto;
+  left: 18px;
+  bottom: 14px;
+  z-index: 1;
+  transform: none;
+  width: 330px;
+  min-height: 58px;
+  padding: 4px 8px;
+  font-size: 18px;
+}
+
+#station-card {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+#station-card-name {
+  flex: 1;
+  min-width: 0;
+  height: 58px;
+  padding: 0 8px 2px;
+  font: 700 18px/56px var(--font);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Undo and Redo keep their columns whatever set of pieces stands round them. */
+#build-tools {
+  display: grid;
+  grid-template-columns: repeat(4, 62px) 4px 62px 62px 4px 62px 62px;
+  grid-auto-rows: 58px;
+  column-gap: 8px;
+}
+
+.build-sub {
+  display: contents;
+}
+
+.build-gap {
+  grid-row: 1;
+}
+
+.build-gap[data-gap="a"] {
+  grid-column: 5;
+}
+
+.build-gap[data-gap="b"] {
+  grid-column: 8;
+}
+
+#build-tools [data-row="undo"] {
+  grid-area: 1 / 6;
+}
+
+#build-tools [data-row="redo"] {
+  grid-area: 1 / 7;
+}
+
+#build-bar button.tile {
+  white-space: nowrap;
+}
+
+#build-bar #station-card button.tile {
+  width: auto;
+  padding: 0 4px;
+}
+
+/* Gold DRIVE; it pulses when there is a loop and a station. */
+#build-bar #build-drive {
+  --under: var(--gold-shade);
+  --deep: 5px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 150px;
+  height: 60px;
+  padding: 0;
+  background: var(--gold);
+  font: 600 30px/1 Pixelify, var(--font);
+}
+
+#build-bar #build-drive .icon {
+  width: 34px;
+  height: 34px;
+}
+
+#build-bar #build-drive[data-ready="blocked"] {
+  --under: var(--shade);
+  background: var(--card);
+}
+
+#build-bar #build-drive[data-ready="glow"] {
+  animation: drive-glow 1.2s steps(1) infinite;
+}
+
+@keyframes drive-glow {
+  50% {
+    box-shadow: var(--edges), 0 6px 0 var(--ink), 0 0 0 7px var(--gold), inset 0 -5px 0 var(--gold-shade);
   }
 }
 
-/* Compact: a phone or a short window. The drive and sound buttons keep their picture and lose the
-   visible word (readers still hear it); the train choice keeps both. */
+/* A narrower window: the message and DRIVE above, the tools below, and the table gives them the room. */
+@media (max-width: 1179px) {
+  :root {
+    --build-row: 164px;
+  }
+  #build-bar {
+    flex-wrap: wrap;
+    align-content: center;
+    row-gap: 14px;
+  }
+  #build-say {
+    flex: 1 1 330px;
+    max-width: calc(100% - 170px);
+  }
+  #build-bar #build-drive {
+    order: 1;
+  }
+  #build-tools {
+    order: 2;
+    margin: 0 auto;
+  }
+  #build-bar #save-note {
+    bottom: auto;
+    top: 11px;
+  }
+}
+
+/* A phone held upright: the tools take two rows of four, so that no piece runs off the window. */
+@media (max-width: 620px) {
+  :root {
+    --build-row: 236px;
+  }
+  #build-bar {
+    padding-inline: 8px;
+  }
+  #build-say {
+    flex-basis: 0;
+    min-width: 0;
+    max-width: none;
+  }
+  #build-message,
+  #build-message[data-size="18"],
+  #build-bar #save-note {
+    font-size: 15px;
+  }
+  #build-bar #save-note {
+    left: 8px;
+    width: calc(100% - 136px);
+  }
+  #build-bar #build-drive {
+    width: 110px;
+    font-size: 26px;
+  }
+  #build-bar #build-drive .icon,
+  .build-gap {
+    display: none;
+  }
+  #build-tools {
+    grid-template-columns: repeat(4, 62px);
+    row-gap: 14px;
+  }
+  #build-tools [data-row="undo"] {
+    grid-area: 2 / 3;
+  }
+  #build-tools [data-row="redo"] {
+    grid-area: 2 / 4;
+  }
+}
+
+/* The drawn hand: a picture only, the pointer goes through it. */
+#draw-hint {
+  position: fixed;
+  left: 50%;
+  top: calc((100% - var(--build-row)) / 2);
+  width: min(26rem, 50vw);
+  transform: translate(-50%, -50%);
+  overflow: visible;
+  pointer-events: none;
+  color: var(--btn-bg);
+  filter: drop-shadow(0 1px 3px rgb(0 0 0 / 0.6));
+}
+
+.draw-hint-loop {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  animation: draw-hint-line 4s linear both;
+}
+
+.draw-hint-hand {
+  fill: currentColor;
+  stroke: var(--btn-ink);
+  stroke-width: 2;
+  offset-path: path("M70 25H170C225 25 225 115 170 115H70C15 115 15 25 70 25");
+  offset-rotate: 0deg;
+  offset-anchor: 0 0;
+  animation: draw-hint-hand 4s linear both;
+}
+
+@keyframes draw-hint-line {
+  from {
+    stroke-dashoffset: 100;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes draw-hint-hand {
+  from {
+    offset-distance: 0%;
+  }
+  to {
+    offset-distance: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* A still picture: the whole loop, the hand resting on it, and DRIVE ringed without a pulse. */
+  .draw-hint-loop,
+  .draw-hint-hand,
+  #build-bar #build-drive[data-ready="glow"] {
+    animation: none;
+  }
+  #build-bar #build-drive[data-ready="glow"] {
+    box-shadow: var(--edges), 0 6px 0 var(--ink), 0 0 0 7px var(--gold), inset 0 -5px 0 var(--gold-shade);
+  }
+}
+
+/* ---- My railways ------------------------------------------------------ */
+
+#railways-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  gap: 1rem;
+  box-sizing: border-box;
+  padding: 1rem 1.5rem;
+  overflow: auto;
+  background: var(--panel-bg);
+  color: var(--panel-ink);
+  font: 1rem/1.4 var(--font);
+  text-align: center;
+}
+
+#railways-screen[hidden],
+#railways-screen [hidden] {
+  display: none;
+}
+
+#railways-title,
+#railways-note,
+#railways-question {
+  margin: 0;
+  font-weight: 700;
+}
+
+#railways-note {
+  color: var(--panel-muted);
+}
+
+/* Four across, two down: the ready-made one, six of the player's own and New railway. */
+#railways-list {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
+  width: 100%;
+  max-width: 76rem;
+}
+
+/* A phone held upright: two across, so the pictures can be told apart; the screen scrolls. */
+@media (max-width: 40rem) {
+  #railways-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.railway-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+#railways-screen .railway-card,
+#railways-screen .railway-new {
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
+  min-height: 12rem;
+  padding: 0.6rem;
+}
+
+#railways-screen .railway-new {
+  font-size: 1.4rem;
+}
+
+#railways-screen .railway-card[data-open="true"] {
+  border: 5px solid var(--lit-bg);
+  box-shadow: 0 0 12px 3px var(--lit-bg);
+}
+
+.railway-map {
+  width: 100%;
+  height: 9rem;
+}
+
+.railway-grass {
+  fill: var(--panel-bg);
+  stroke: var(--panel-edge);
+  stroke-width: 0.15;
+}
+
+.railway-line {
+  fill: none;
+  stroke: var(--panel-ink);
+  stroke-width: 2.5px;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.railway-stop {
+  fill: var(--lit-bg);
+  stroke: var(--lit-ink);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+
+.railway-name {
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.railway-mark {
+  padding: 0 0.5rem;
+  border-radius: 0.4rem;
+  background: var(--lit-bg);
+  color: var(--lit-ink);
+  font-weight: 700;
+}
+
+/* A question is one small card in the middle: No first and gold, Yes in red. */
+#railways-ask {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 16px;
+  box-sizing: border-box;
+  width: min(460px, 100% - 24px);
+  padding: 14px 16px 20px;
+}
+
+#railways-question {
+  flex: 0 0 100%;
+  font: 700 22px/1.25 var(--font);
+}
+
+#railways-screen #railways-ask button {
+  --under: var(--gold-shade);
+  height: 62px;
+  padding: 0 14px 4px;
+  gap: 8px;
+  font: 700 18px/1 var(--font);
+  background: var(--gold);
+}
+
+#railways-screen #railways-ask #railways-yes {
+  --under: var(--halt-shade);
+  background: var(--halt-bg);
+  color: var(--halt-ink);
+}
+
+#railways-ask .icon {
+  width: 28px;
+  height: 28px;
+}
+
+/* Asked from the game it stands alone, and the picture stays bright. */
+#railways-screen[data-alone="true"] {
+  background: transparent;
+}
+
+#railways-back {
+  min-width: 12rem;
+}
+
+/* ---- Phones and short screens ----------------------------------------- */
+
+/* Compact: a phone or a short window. */
 @media (max-width: 40rem), (max-height: 30rem) {
   /* The Track / Road switch takes its own row above the tools. */
   #edit .edit-gap {
@@ -991,13 +1908,6 @@ button[aria-pressed="true"] .cap,
     padding: 0.25rem 0.4rem 0.3rem;
     touch-action: pan-y;
   }
-  .panel[data-collapsed="true"]:not([data-peek="true"]) {
-    padding: 0.2rem 0.4rem;
-  }
-  .panel-title {
-    margin-bottom: 0.15rem;
-    font-size: 0.65rem;
-  }
   .button-row {
     gap: 0.25rem;
   }
@@ -1006,105 +1916,46 @@ button[aria-pressed="true"] .cap,
     gap: 0.2rem;
     font-size: 0.8rem;
   }
-  .throttle-buttons .label,
-  .sound-buttons .label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    padding: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-    border: 0;
-  }
-  .speed {
-    flex-basis: 6.5rem;
-  }
-  #top-strip {
-    gap: 0.35rem;
-  }
-  #driving .panel-body,
-  #train-panel .panel-body {
-    gap: 0.25rem 0.4rem;
-  }
-  .sound-buttons {
-    padding-left: 0.4rem;
-  }
-  .view-hint {
-    font-size: 0.75rem;
-    line-height: 1.3;
-  }
-}
-
-/* Short and wide (a phone on its side): the cab stays one row, the help goes. */
-@media (max-height: 30rem) {
-  #throttle {
-    flex-direction: row;
-    align-self: center;
-  }
-  .view-hint {
-    display: none;
-  }
-  .view-help {
-    display: none;
-  }
-  #timetable {
-    max-width: 50vw;
-  }
-  #timetable .label {
-    display: none;
-  }
 }
 
 /* ---- Preferences ----------------------------------------------------- */
 
 @media (pointer: coarse) {
-  button,
-  .view-help summary {
+  .cap {
+    display: none;
+  }
+  button {
     min-width: 3rem;
     min-height: 3rem;
-  }
-  #view button,
-  .view-help summary {
-    width: 3rem;
-  }
-  .panel-toggle {
-    min-width: 2.75rem;
-    min-height: 2.75rem;
-    width: 2.75rem;
-    height: 2.75rem;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .panel-toggle .icon,
-  button,
-  .readout,
-  #wagons-readout {
+  button {
     transition: none;
   }
 }
 
 @media (forced-colors: active) {
+  /* Shadows vanish here, so the pieces get a real border. */
+  .piece,
+  button.piece {
+    border: 2px solid CanvasText;
+  }
   .panel,
-  #message,
-  .readout,
-  #wagons-readout {
+  #message {
     background: Canvas;
     color: CanvasText;
     border-color: CanvasText;
   }
-  button {
+  button,
+  .drive-bar #go-stop {
     background: ButtonFace;
     color: ButtonText;
     border-color: ButtonText;
   }
   button[aria-pressed="true"],
-  #throttle[data-phase="stopped"] [data-action="stop"],
-  #throttle[data-phase="braking"] [data-action="stop"],
-  #throttle[data-phase="reversing"] [data-action="reverse"],
-  #throttle[data-direction="reverse"] [data-action="reverse"] {
+  .drive-bar #go-stop[data-face="stop"] {
     forced-color-adjust: none;
     background: Highlight;
     color: HighlightText;
@@ -1114,41 +1965,27 @@ button[aria-pressed="true"] .cap,
   button:focus-visible {
     outline-color: Highlight;
   }
-  #timetable .dot {
-    background: CanvasText;
-  }
-  .pip,
   .gauge-speed {
     border-color: CanvasText;
   }
-  .throttle-gauge[data-notch="1"] .pip:nth-child(-n + 1),
-  .throttle-gauge[data-notch="2"] .pip:nth-child(-n + 2),
-  .throttle-gauge[data-notch="3"] .pip:nth-child(-n + 3),
-  .throttle-gauge[data-notch="4"] .pip:nth-child(-n + 4),
-  .throttle-gauge[data-notch="5"] .pip:nth-child(-n + 5),
   .gauge-fill {
     forced-color-adjust: none;
     background: Highlight;
   }
-  .gauge-target {
-    forced-color-adjust: none;
-    background: CanvasText;
-  }
 }
 
-/* The one view button that names itself: a curved arrow alone reads as undo, so its words stay visible. */
-#view #shipped-layout {
-  width: auto;
-  min-width: 2.5rem;
-  padding: 0 0.6rem;
-  gap: 0.35rem;
+/* ---- Square corners on the books --------------------------------------- */
+
+.prize-box,
+.prize-row .prize-swatch,
+.prize-row .prize-swatch[aria-pressed="true"]::after,
+.prize-need,
+#railways-screen button,
+#prize-screen button,
+.railway-mark {
+  border-radius: 0;
 }
 
-#view #shipped-layout .label {
-  position: static;
-  width: auto;
-  height: auto;
-  margin: 0;
-  overflow: visible;
-  clip-path: none;
+#prize-shelf-next {
+  font-size: 18px;
 }

@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { sampleLayout } from '../layouts/sample';
 import { forecourtHasStreet } from '../track/stations';
-import { traceLoops } from '../track/connectivity';
-import { makeLayout, oval } from '../track/testLayouts';
+import { deadEnds, traceLoops } from '../track/connectivity';
+import { withEndLevels } from '../track/grade';
+import { bridgeEight, makeLayout, oval, roadOverRoad, roadOverTrack } from '../track/testLayouts';
 import { decodeSavedLayout, encodeSavedLayout } from '../track/savedLayout';
 import type { Layout, RoadPiece, TrackPiece } from '../track/types';
-import { applyTool, canLeaveEditing, checkLayout, describeProblems, EMPTY_BOARD_LINE, LAYERS, leaveRefusal, loopLine, nextId, NO_LOOP_LINE, STROKE_TOOLS, TOOLS } from './edit';
+import { applyTool, AREA_TOOLS, canLeaveEditing, checkLayout, describeProblems, EMPTY_BOARD_LINE, LAYERS, SCENERY_TOOLS, tapNote, SLOPE_TOOLS, leaveRefusal, nextId, NO_START_LINE, startLine, STATION_TOOLS, STROKE_TOOLS, TOOLS } from './edit';
 import { divergingPort, portsOf } from '../track/pieces';
+import { paintStroke, extendStroke } from './paint';
+import { BRIDGE_SQUARE_NOTE, RAISED_NOTE, RAISED_ROAD_NOTE, RAISED_ROAD_PIECE_NOTE, TRACK_ON_RAISED_ROAD_NOTE } from './paint';
+import { ROAD_SLOPE_HINT, SLOPE_HINT } from './slope';
 
 const empty = makeLayout([], 6, 6);
 const loop = (): Layout => makeLayout(oval(1, 1, 2), 6, 6);
@@ -24,14 +28,13 @@ function without(id: string): Layout {
   return applyTool(sampleLayout, 'remove', { col: piece.col, row: piece.row }).layout;
 }
 
-/** A straight of the main loop that no station, the tunnel or a turnout leans on, and whose loss leaves exactly two loose ends. */
+/** A straight of the main loop that no station, the tunnel or a turnout leans on, and whose loss leaves exactly two dead ends. */
 function plainPiece(): TrackPiece {
   const leaned = new Set<string>([...(sampleLayout.structures ?? []).flatMap((s) => s.pieceIds), ...(sampleLayout.hill?.tunnel.pieceIds ?? [])]);
   const mainLoop = new Set(traceLoops(sampleLayout)[0]);
   const found = sampleLayout.pieces.find((p) => {
     if (p.kind !== 'straight' || leaned.has(p.id) || !mainLoop.has(p.id)) return false;
-    const loose = checkLayout(without(p.id)).issues.filter((i) => i.code === 'dangling-port');
-    return loose.length === 2;
+    return deadEnds(without(p.id)).length === 2;
   });
   if (!found) throw new Error('no plain straight on the sample\'s main loop');
   return found;
@@ -45,6 +48,51 @@ describe('TOOLS', () => {
   it('lists Paint and Erase after them, apart from the keys 1 to 6', () => {
     expect(STROKE_TOOLS).toEqual(['paint', 'erase']);
     expect(STROKE_TOOLS.some((tool) => TOOLS.includes(tool))).toBe(false);
+  });
+});
+
+describe('AREA_TOOLS', () => {
+  it('is Bulldoze alone, apart from every other tool', () => {
+    expect(AREA_TOOLS).toEqual(['bulldoze']);
+    expect([...TOOLS, ...STROKE_TOOLS, ...STATION_TOOLS].some((tool) => AREA_TOOLS.includes(tool))).toBe(false);
+  });
+
+  it('a tap clears a square of its track-or-road and scenery whichever layer is chosen, and never falls through to Remove', () => {
+    const layout = makeLayout(
+      [{ id: 't-1', kind: 'straight', col: 3, row: 3, rotation: 0 }],
+      8,
+      8,
+      [{ id: 'tree-1', kind: 'tree', col: 5, row: 5 }],
+      undefined,
+      [{ id: 'r-1', kind: 'straight', col: 3, row: 3, rotation: 1 }],
+    );
+    for (const layer of LAYERS) {
+      const crossing = applyTool(layout, 'bulldoze', { col: 3, row: 3 }, undefined, layer);
+      expect(crossing.layout.pieces).toEqual([]);
+      expect(crossing.layout.road).toEqual([]);
+      expect(crossing.note).toBeNull();
+      expect(applyTool(layout, 'bulldoze', { col: 5, row: 5 }, undefined, layer).layout.scenery).toEqual([]);
+    }
+    const empty = applyTool(layout, 'bulldoze', { col: 0, row: 0 });
+    expect(empty.layout).toBe(layout);
+    expect(empty.note).toBe('Nothing to clear there.');
+  });
+});
+
+describe('STATION_TOOLS', () => {
+  it('is the Station tool alone, apart from every other tool', () => {
+    expect(STATION_TOOLS).toEqual(['station']);
+    expect([...TOOLS, ...STROKE_TOOLS].some((tool) => STATION_TOOLS.includes(tool))).toBe(false);
+  });
+
+  it('a Station tap through applyTool never changes the layout, on a track square, a road square or grass, on both layers', () => {
+    const track = at(sampleLayout, 's-southeast-17');
+    const road = (sampleLayout.road ?? [])[0];
+    if (!road) throw new Error('no road on the sample');
+    const cells = [{ col: track.col, row: track.row }, { col: road.col, row: road.row }, { col: 0, row: 0 }];
+    for (const layer of LAYERS) {
+      for (const cell of cells) expect(applyTool(sampleLayout, 'station', cell, undefined, layer).layout).toBe(sampleLayout);
+    }
   });
 });
 
@@ -201,23 +249,20 @@ describe('applyTool', () => {
 });
 
 describe('checkLayout, canLeaveEditing and describeProblems', () => {
-  it('finds the shipped map clean and a single closed loop', () => {
+  it('finds the shipped map clean and startable', () => {
     const check = checkLayout(sampleLayout);
     expect(check.issues).toEqual([]);
-    expect(check.singleLoop).toBe(true);
+    expect(check.startable).toBe(true);
     expect(canLeaveEditing(check)).toBe(true);
     expect(describeProblems(check)).toBe('');
   });
 
-  it('gives two loose ends for a removed loop piece, and refuses to leave', () => {
+  it('takes a piece out of the loop and still lets the train come back', () => {
     const check = checkLayout(without(plainPiece().id));
-    expect(check.issues.filter((i) => i.code === 'dangling-port')).toHaveLength(2);
-    expect(check.singleLoop).toBe(false);
-    expect(canLeaveEditing(check)).toBe(false);
-    const lines = describeProblems(check).split('\n');
-    expect(lines[0]).toBe(`${check.issues.length + 1} problems:`);
-    expect(lines).toHaveLength(check.issues.length + 2);
-    expect(lines.at(-1)).toMatch(/No closed loop yet/);
+    expect(check.issues).toEqual([]);
+    expect(check.startable).toBe(true);
+    expect(canLeaveEditing(check)).toBe(true);
+    expect(describeProblems(check)).toBe('');
   });
 
   it('puts the piece back and everything clears', () => {
@@ -244,11 +289,12 @@ describe('checkLayout, canLeaveEditing and describeProblems', () => {
     expect(issues.some((i) => i.code === 'tunnel-span' && i.id === hill.id)).toBe(true);
   });
 
-  it('refuses two separate rings and an empty board, though the checker is content', () => {
+  it('refuses two separate rings and an empty board', () => {
     const rings = makeLayout([...oval(0, 0, 1, 'a'), ...oval(0, 4, 1, 'b')], 6, 8);
-    expect(checkLayout(rings).issues).toEqual([]);
-    expect(canLeaveEditing(checkLayout(rings))).toBe(false);
-    expect(describeProblems(checkLayout(rings))).toBe(`1 problem:\n- ${NO_LOOP_LINE}`);
+    const check = checkLayout(rings);
+    expect(check.issues.every((i) => i.code === 'stray-piece')).toBe(true);
+    expect(check.issues).toHaveLength(6);
+    expect(canLeaveEditing(check)).toBe(false);
     expect(canLeaveEditing(checkLayout(empty))).toBe(false);
   });
 
@@ -451,30 +497,223 @@ describe('applyTool on the road layer', () => {
   });
 });
 
-describe('loop wording and the refusal reason', () => {
-  // Two clean rings: no complaint from the checker, yet no single loop.
-  const open = makeLayout([...oval(0, 0, 1, 'a'), ...oval(0, 4, 1, 'b')], 6, 8);
-
-  it('loopLine says empty table, no loop yet, or nothing', () => {
-    expect(loopLine(checkLayout(empty))).toBe(EMPTY_BOARD_LINE);
-    expect(loopLine(checkLayout(open))).toBe(NO_LOOP_LINE);
-    expect(loopLine(checkLayout(sampleLayout))).toBeNull();
+describe('start wording and the refusal reason', () => {
+  it('startLine says empty table, nothing to stand on, or nothing', () => {
+    expect(startLine(checkLayout(empty))).toBe(EMPTY_BOARD_LINE);
+    expect(startLine({ issues: [], startable: false, pieceCount: 3 })).toBe(NO_START_LINE);
+    expect(startLine(checkLayout(sampleLayout))).toBeNull();
+    expect(EMPTY_BOARD_LINE).not.toMatch(/loop/i);
+    expect(NO_START_LINE).not.toMatch(/loop/i);
   });
 
   it('describeProblems on an empty table carries the empty-table line', () => {
     expect(describeProblems(checkLayout(empty))).toBe(`1 problem:\n- ${EMPTY_BOARD_LINE}`);
   });
 
-  it('leaveRefusal is blank when leaving is allowed and the loop reason when that is all that is wrong', () => {
+  it('leaveRefusal is blank when leaving is allowed and the start reason when that is all that is wrong', () => {
     expect(leaveRefusal(checkLayout(sampleLayout))).toBe('');
     expect(leaveRefusal(checkLayout(empty))).toBe(EMPTY_BOARD_LINE);
-    expect(leaveRefusal(checkLayout(open))).toBe(NO_LOOP_LINE);
+    expect(leaveRefusal({ issues: [], startable: false, pieceCount: 3 })).toBe(NO_START_LINE);
   });
 
   it('leaveRefusal points at the list when the checker has complaints', () => {
-    const [, ...rest] = sampleLayout.pieces;
-    const broken = { ...sampleLayout, pieces: rest };
+    // Turn one plain straight a quarter: its neighbours now meet a piece that does not connect back.
+    const piece = plainPiece();
+    const broken = applyTool(sampleLayout, 'rotate', { col: piece.col, row: piece.row }).layout;
     expect(checkLayout(broken).issues.length).toBeGreaterThan(0);
     expect(leaveRefusal(checkLayout(broken))).toBe('Fix these before the train can come back.');
   });
 });
+
+describe('the Slope tool and raised track', () => {
+  const raisedLine = (): Layout => {
+    const pieces: TrackPiece[] = [0, 1, 2].map((i): TrackPiece => ({ id: `r-${i}`, kind: 'straight', col: i + 1, row: 2, rotation: 0 }));
+    return makeLayout(pieces.map((p, i) => (i === 1 ? withEndLevels(p, 1, 1) : p)), 6, 6);
+  };
+
+  it('SLOPE_TOOLS is the one tool and shares no tool with the other lists', () => {
+    expect(SLOPE_TOOLS).toEqual(['slope']);
+    for (const other of [TOOLS, STROKE_TOOLS, AREA_TOOLS, STATION_TOOLS]) expect(other.some((t) => SLOPE_TOOLS.includes(t))).toBe(false);
+  });
+
+  it('a tap with Slope changes nothing on either layer, on track or grass, and never falls through to Remove', () => {
+    const layout = raisedLine();
+    for (const layer of ['track', 'road'] as const) {
+      for (const cell of [{ col: 2, row: 2 }, { col: 4, row: 4 }]) {
+        const out = applyTool(layout, 'slope', cell, undefined, layer);
+        expect(out.layout).toBe(layout);
+        expect(out.note).toBe(layer === 'road' ? ROAD_SLOPE_HINT : SLOPE_HINT);
+      }
+    }
+  });
+
+  it('Straight, Curve and Turn refuse a raised straight and leave its heights', () => {
+    const layout = raisedLine();
+    for (const tool of ['straight', 'curve', 'rotate'] as const) {
+      const out = applyTool(layout, tool, { col: 2, row: 2 });
+      expect(out.layout).toBe(layout);
+      expect(out.note).toBe(RAISED_NOTE);
+    }
+  });
+
+  it('a road tool on a square with raised track is refused', () => {
+    const layout = raisedLine();
+    const out = applyTool(layout, 'straight', { col: 2, row: 2 }, undefined, 'road');
+    expect(out.layout).toBe(layout);
+    expect(out.note).toBe(RAISED_ROAD_NOTE);
+    expect(applyTool(layout, 'straight', { col: 1, row: 2 }, undefined, 'road').layout).not.toBe(layout);
+  });
+
+  it('Remove lifts a raised piece and leaves its neighbours as they are', () => {
+    const layout = raisedLine();
+    const out = applyTool(layout, 'remove', { col: 2, row: 2 });
+    expect(out.layout.pieces.map((p) => p.id)).toEqual(['r-0', 'r-2']);
+    expect(out.layout.pieces[0]).toBe(layout.pieces[0]);
+    expect(out.layout.pieces[1]).toBe(layout.pieces[2]);
+  });
+});
+
+describe('raised road under the tap tools', () => {
+  const raisedRoad = (): Layout => {
+    const road: RoadPiece[] = [0, 1, 2].map((i): RoadPiece => ({ id: `rr-${i}`, kind: 'straight', col: i + 1, row: 2, rotation: 0 }));
+    return makeLayout([], 6, 6, [], undefined, road.map((p, i) => (i === 1 ? withEndLevels(p, 1, 1) : p)));
+  };
+
+  it('road-layer Straight, Curve and Turn on a raised road piece change nothing and say why', () => {
+    const layout = raisedRoad();
+    for (const tool of ['straight', 'curve', 'rotate'] as const) {
+      const out = applyTool(layout, tool, { col: 2, row: 2 }, undefined, 'road');
+      expect(out.layout).toBe(layout);
+      expect(out.note).toBe(RAISED_ROAD_PIECE_NOTE);
+    }
+  });
+
+  it('Turn on a flat road straight still turns it', () => {
+    const layout = raisedRoad();
+    const out = applyTool(layout, 'rotate', { col: 1, row: 2 }, undefined, 'road');
+    expect(out.layout).not.toBe(layout);
+    expect(out.layout.road?.[0]?.rotation).toBe(1);
+  });
+
+  it('track-layer Straight and Curve on a square with raised road are refused', () => {
+    const layout = raisedRoad();
+    for (const tool of ['straight', 'curve'] as const) {
+      const out = applyTool(layout, tool, { col: 2, row: 2 });
+      expect(out.layout).toBe(layout);
+      expect(out.note).toBe(TRACK_ON_RAISED_ROAD_NOTE);
+    }
+  });
+
+  it('road-layer Remove lifts a raised road piece and leaves its neighbours alone', () => {
+    const layout = raisedRoad();
+    const out = applyTool(layout, 'remove', { col: 2, row: 2 }, undefined, 'road');
+    expect(out.layout.road?.map((r) => r.id)).toEqual(['rr-0', 'rr-2']);
+    expect(out.layout.road?.[0]).toBe(layout.road?.[0]);
+  });
+});
+
+describe('the tap tools on a bridge square', () => {
+  const eight = bridgeEight();
+  const square = { col: 11, row: 11 };
+
+  it('refuses Straight, Curve and Turn with one short reason and changes nothing', () => {
+    for (const tool of ['straight', 'curve', 'rotate'] as const) {
+      const out = applyTool(eight, tool, square);
+      expect(out.layout).toBe(eight);
+      expect(out.note).toBe(BRIDGE_SQUARE_NOTE);
+    }
+  });
+
+  it('lifts the upper line with Remove and leaves the line below', () => {
+    const out = applyTool(eight, 'remove', square);
+    expect(out.note).toBeNull();
+    expect(out.layout.pieces.filter((p) => p.col === 11 && p.row === 11).map((p) => p.id)).toEqual(['b8-low-11']);
+    expect(out.layout.pieces).toHaveLength(87);
+  });
+
+  it('lifts the upper line with an Erase tap and clears both with Bulldoze', () => {
+    const erased = applyTool(eight, 'erase', square);
+    expect(erased.layout.pieces.filter((p) => p.col === 11 && p.row === 11).map((p) => p.id)).toEqual(['b8-low-11']);
+    const cleared = applyTool(eight, 'bulldoze', square);
+    expect(cleared.layout.pieces.filter((p) => p.col === 11 && p.row === 11)).toEqual([]);
+  });
+});
+
+describe('the tap tools on a road-bridge square', () => {
+  const eight = roadOverRoad();
+  const square = { col: 6, row: 6 };
+
+  it('Straight, Curve and Turn on the Road layer refuse with the bridge-square reason and change nothing', () => {
+    for (const tool of ['straight', 'curve', 'rotate'] as const) {
+      const out = applyTool(eight, tool, square, undefined, 'road');
+      expect(out.layout).toBe(eight);
+      expect(out.note).toBe(BRIDGE_SQUARE_NOTE);
+    }
+  });
+
+  it('Remove on the Road layer lifts the upper road and leaves the road below', () => {
+    const out = applyTool(eight, 'remove', square, undefined, 'road');
+    expect(out.note).toBeNull();
+    expect((out.layout.road ?? []).filter((p) => p.col === 6 && p.row === 6).map((p) => p.id)).toEqual(['rr-low-6']);
+    expect(out.layout.road).toHaveLength(47);
+  });
+
+  it('an Erase tap on the Road layer lifts the upper road', () => {
+    const out = applyTool(eight, 'erase', square, undefined, 'road');
+    expect((out.layout.road ?? []).filter((p) => p.col === 6 && p.row === 6).map((p) => p.id)).toEqual(['rr-low-6']);
+  });
+
+  it('on the Track layer Turn under a raised road refuses, and Remove lifts the track and leaves the road', () => {
+    const over = roadOverTrack();
+    const deckSquare = { col: 11, row: 10 };
+    const turned = applyTool(over, 'rotate', deckSquare);
+    expect(turned.layout).toBe(over);
+    expect(turned.note).toBe(BRIDGE_SQUARE_NOTE);
+    const removed = applyTool(over, 'remove', deckSquare);
+    expect(removed.layout.pieces.some((p) => p.id === 'rt-top-11')).toBe(false);
+    expect(removed.layout.road).toBe(over.road);
+  });
+});
+
+describe('the Scenery brush tool', () => {
+  it('SCENERY_TOOLS is the one tool and shares no tool with the other lists', () => {
+    expect(SCENERY_TOOLS).toEqual(['scenery']);
+    for (const other of [TOOLS, STROKE_TOOLS, AREA_TOOLS, SLOPE_TOOLS, STATION_TOOLS]) expect(other.some((t) => SCENERY_TOOLS.includes(t))).toBe(false);
+  });
+
+  it('a tap with the brush changes nothing on either layer, on track or grass, with no note, and never falls through to Remove', () => {
+    const layout = makeLayout(oval(1, 1, 2), 6, 6, [{ id: 'tree-1', kind: 'tree', col: 4, row: 4 }]);
+    for (const layer of ['track', 'road'] as const) {
+      for (const cell of [{ col: 1, row: 1 }, { col: 4, row: 4 }, { col: 5, row: 0 }]) {
+        const out = applyTool(layout, 'scenery', cell, undefined, layer);
+        expect(out.layout).toBe(layout);
+        expect(out.note).toBeNull();
+      }
+    }
+  });
+
+  it('tapNote keeps the line the brush release left, and passes every other tool\'s note through', () => {
+    const layout = makeLayout([], 6, 6);
+    const out = applyTool(layout, 'scenery', { col: 1, row: 1 });
+    expect(tapNote('scenery', 'Nothing new to plant here.', out)).toBe('Nothing new to plant here.');
+    expect(tapNote('scenery', null, out)).toBeNull();
+    expect(tapNote('slope', 'old', { layout, note: 'new' })).toBe('new');
+  });
+});
+
+describe('Remove on a junction', () => {
+  it('lifting the first square of the side road turns the junction back into a straight', () => {
+    const road: RoadPiece[] = Array.from({ length: 14 }, (_, i) => ({ id: `m-${i}`, kind: 'straight' as const, col: i, row: 4, rotation: 0 as const }));
+    let stroke: readonly { col: number; row: number }[] = [];
+    for (const row of [7, 6, 5, 4]) stroke = extendStroke(stroke, { col: 6, row });
+    const junction = paintStroke(makeLayout([], 14, 10, [], undefined, road), stroke, 'road').layout;
+    const at = (layout: Layout, col: number, row: number): RoadPiece | undefined => (layout.road ?? []).find((r) => r.col === col && r.row === row);
+    expect(at(junction, 6, 4)?.kind).toBe('tee');
+    const out = applyTool(junction, 'remove', { col: 6, row: 5 }, undefined, 'road');
+    expect(out.note).toBeNull();
+    expect(at(out.layout, 6, 4)?.kind).toBe('straight');
+    expect(at(out.layout, 6, 6)?.kind).toBe('straight');
+    expect(at(out.layout, 6, 7)?.kind).toBe('straight');
+  });
+});
+

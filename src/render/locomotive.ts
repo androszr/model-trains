@@ -4,8 +4,10 @@ import type { Pose } from '../track/path';
 import { markGlow } from './daylight';
 import { CAB_GLOW, CAB_PANE_NAME_PREFIX, FIREBOX_GLOW, FIREBOX_NAME } from './engineGlow';
 import { buildLamp, LAMP_PROUD } from './lamps';
+import { keepPaint } from './look/exactColour';
 import type { Vec3 } from '../track/smoke';
 import { PALETTE } from './palette';
+import { ENGINE_PAINT } from './trainPaint';
 import { RAIL_TOP } from './track';
 import { mainRodPose } from '../track/mainRod';
 import { returnCrankLength, valveGearPose, type ValveGearGeometry } from '../track/valveGear';
@@ -162,6 +164,11 @@ function part(name: string, geometry: BoxGeometry | CylinderGeometry, material: 
 export function buildLocomotive(): Group {
   const body = new MeshStandardMaterial({ color: PALETTE.locoBody, roughness: 0.6 });
   const cabPaint = new MeshStandardMaterial({ color: PALETTE.locoCab, roughness: 0.6 });
+  // The two a prize colour repaints (`trainPaint.ts`).
+  body.name = ENGINE_PAINT;
+  cabPaint.name = ENGINE_PAINT;
+  keepPaint(body);
+  keepPaint(cabPaint);
   const black = new MeshStandardMaterial({ color: PALETTE.locoBoiler, roughness: 0.7 });
   const wheelMetal = new MeshStandardMaterial({ color: PALETTE.locoWheel, roughness: 0.5, metalness: 0.4 });
   const brass = new MeshStandardMaterial({ color: PALETTE.locoBrass, roughness: 0.4, metalness: 0.6 });
@@ -366,10 +373,10 @@ export function placeValveGear(loco: Object3D, angle: number): void {
   }
 }
 
-/** Stands `loco` on the rails at `pose`, nose along the direction of travel; no roll, no pitch. */
+/** Stands `loco` on the rails at `pose`, nose along the direction of travel and tilted with the grade (yaw first, then pitch, so a curve never rolls the body); no roll. */
 export function placeLocomotive(loco: Object3D, pose: Pose): Object3D {
-  loco.position.set(pose.point.x, RAIL_TOP, pose.point.z);
-  loco.rotation.set(0, pose.heading, 0);
+  loco.position.set(pose.point.x, RAIL_TOP + (pose.y ?? 0), pose.point.z);
+  loco.rotation.set(0, pose.heading, pose.pitch ?? 0, 'YZX');
   return loco;
 }
 
@@ -386,7 +393,7 @@ export function findLocomotive(root: Object3D): Object3D | null {
 export function chimneyTop(pose: Pose): Vec3 {
   return {
     x: pose.point.x + CHIMNEY_TOP.x * Math.cos(pose.heading),
-    y: RAIL_TOP + CHIMNEY_TOP.y,
+    y: RAIL_TOP + (pose.y ?? 0) + CHIMNEY_TOP.y,
     z: pose.point.z - CHIMNEY_TOP.x * Math.sin(pose.heading),
   };
 }

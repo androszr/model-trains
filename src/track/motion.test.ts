@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { approachLimit } from './motion';
 import { advanceAlong, advanceDistance, LOCOMOTIVE_SPEED, MAX_STEP_SECONDS, signedStep } from './motion';
 
 describe('advanceDistance', () => {
@@ -96,5 +97,29 @@ describe('advanceAlong', () => {
     expect(advanceAlong(1, 2, -1)).toBe(1);
     expect(advanceAlong(1, Number.POSITIVE_INFINITY, 0.1)).toBe(1);
     expect(advanceAlong(Number.NaN, 2, 0.1)).toBeCloseTo(0.2, 12);
+  });
+});
+
+describe('approachLimit', () => {
+  it('has no limit with no buffer stop in view', () => {
+    expect(approachLimit(Infinity, 1.2, 1 / 60)).toBe(Infinity);
+    expect(approachLimit(Number.NaN, 1.2, 1 / 60)).toBe(Infinity);
+  });
+
+  it('is 0 once the room is used up', () => {
+    expect(approachLimit(0, 1.2, 1 / 60)).toBe(0);
+    expect(approachLimit(-0.1, 1.2, 1 / 60)).toBe(0);
+  });
+
+  it('is the speed the train can stop from', () => {
+    expect(approachLimit(1, 1.2, 1 / 60)).toBeCloseTo(Math.sqrt(2.4), 12);
+  });
+
+  it('lands the last frame on the stand-off', () => {
+    expect(approachLimit(0.0001, 1.2, 1 / 60)).toBeCloseTo(0.006, 12);
+  });
+
+  it('counts a long frame as MAX_STEP_SECONDS, as advanceAlong does', () => {
+    expect(approachLimit(0.001, 1.2, 0.5)).toBeCloseTo(0.001 / MAX_STEP_SECONDS, 12);
   });
 });

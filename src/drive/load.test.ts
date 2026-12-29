@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   effectiveAcceleration,
+  effectiveBraking,
+  gradeSpeedFactor,
   LOCOMOTIVE_MASS,
   loadedConfig,
+  MAX_SPEED_FACTOR,
+  MIN_BRAKING,
   MIN_RATE,
+  MIN_SPEED_FACTOR,
   trainMass,
   travelGradient,
   WAGON_MASS,
@@ -66,7 +71,7 @@ describe('loadedConfig', () => {
     expect(effectiveAcceleration(BASE, { wagonCount: 3, gradient: 1 })).toBe(MIN_RATE);
   });
   it('never drops braking below the floor on a very steep downhill', () => {
-    expect(loadedConfig(BASE, { wagonCount: 3, gradient: -1 }).braking).toBe(MIN_RATE);
+    expect(loadedConfig(BASE, { wagonCount: 3, gradient: -1 }).braking).toBe(MIN_BRAKING);
   });
   it('treats a NaN gradient as level', () => {
     expect(loadedConfig(BASE, { wagonCount: 3, gradient: NaN })).toEqual(loadedConfig(BASE, level(3)));
@@ -244,5 +249,47 @@ describe('the longest goods train, as the game sends it', () => {
     expect(Math.abs(framesToTop(longest)[0] - Math.ceil((BASE.topSpeed / (BASE.acceleration / 4.25)) * 60))).toBeLessThanOrEqual(3);
     expect(Math.abs(framesToStop(longest)[0] - Math.ceil((BASE.topSpeed / (BASE.braking / 4.25)) * 60))).toBeLessThanOrEqual(3);
     expect(framesToTop(longest)[0]).toBeGreaterThan(framesToTop(level(MAX_WAGON_COUNT))[0]);
+  });
+});
+
+describe('gradeSpeedFactor', () => {
+  it('is 0.8 on a 1-in-20 climb and 1.2 on the same descent', () => {
+    expect(gradeSpeedFactor(0.05)).toBeCloseTo(0.8, 12);
+    expect(gradeSpeedFactor(-0.05)).toBe(MAX_SPEED_FACTOR);
+    expect(gradeSpeedFactor(0)).toBe(1);
+  });
+  it('clamps on a very steep slope', () => {
+    expect(gradeSpeedFactor(1)).toBe(MIN_SPEED_FACTOR);
+    expect(gradeSpeedFactor(-1)).toBe(MAX_SPEED_FACTOR);
+  });
+  it('reads a non-finite gradient as level', () => {
+    expect(gradeSpeedFactor(NaN)).toBe(1);
+    expect(gradeSpeedFactor(Infinity)).toBe(1);
+  });
+});
+
+describe('a slope scales the notch speed', () => {
+  it('scales topSpeed with the gradient and leaves it at 2 on the flat', () => {
+    expect(loadedConfig(BASE, level(3)).topSpeed).toBe(2);
+    expect(loadedConfig(BASE, { wagonCount: 3, gradient: 0.05 }).topSpeed).toBeCloseTo(1.6, 12);
+    expect(loadedConfig(BASE, { wagonCount: 3, gradient: -0.05 }).topSpeed).toBeCloseTo(2.4, 12);
+  });
+  it('never lets braking fall below MIN_BRAKING, whatever the load and slope', () => {
+    for (const gradient of [-1, -0.1, -0.05, 0, 0.05]) {
+      for (const count of [0, 3, MAX_WAGON_COUNT]) {
+        expect(effectiveBraking(BASE, { wagonCount: count, kinds: consistKinds(count), gradient })).toBeGreaterThanOrEqual(MIN_BRAKING);
+      }
+    }
+  });
+  it('keeps the level-track braking of the heaviest train above the floor', () => {
+    expect(effectiveBraking(BASE, { wagonCount: MAX_WAGON_COUNT, kinds: consistKinds(MAX_WAGON_COUNT), gradient: 0 })).toBeCloseTo(0.2824, 4);
+  });
+  it('keeps a stopped throttle stopped on a grade, up or down', () => {
+    for (const gradient of [0.05, -0.05]) {
+      let state: ThrottleState = createThrottle();
+      const config = loadedConfig(BASE, { wagonCount: 3, kinds: consistKinds(3), gradient });
+      for (let i = 0; i < 600; i += 1) state = stepThrottle(state, 1 / 60, config);
+      expect(state.speed).toBe(0);
+    }
   });
 });

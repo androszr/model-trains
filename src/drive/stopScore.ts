@@ -42,6 +42,11 @@ export function cameToRest(previousSpeed: number, speed: number): boolean {
   return previousSpeed !== 0 && speed === 0;
 }
 
+/** True when the halt is the player's own, to be scored: the train was not driving itself. */
+export function playerCameToRest(previousSpeed: number, speed: number, selfDriving: boolean): boolean {
+  return !selfDriving && cameToRest(previousSpeed, speed);
+}
+
 /**
  * Where the front of the train is: the nose going forward, the last wagon's
  * rear going backward (stretched couplings included). Not wrapped.
@@ -81,19 +86,20 @@ export function pointsFor(offset: number): number {
 
 /**
  * Judge a stop. `null` when the front is not alongside (or just past) any
- * platform, or the loop has no usable length. The nearest mark wins.
+ * platform, or the loop has no usable length (the default, `Infinity`, is no wrap: all on one line). The nearest mark wins.
  */
 export function scoreStop(
   leading: number,
   direction: Direction,
   spans: readonly PlatformSpan[],
-  loopLength: number,
+  loopLength: number = Number.POSITIVE_INFINITY,
 ): StopResult | null {
-  if (!(loopLength > 0) || !Number.isFinite(loopLength) || !Number.isFinite(leading)) return null;
+  if (!(loopLength > 0) || !Number.isFinite(leading)) return null;
   const sign = direction === 'forward' ? 1 : -1;
   let best: number | null = null;
   for (const span of spans) {
-    const off = sign * signedStep(stopMark(span, direction), leading, loopLength);
+    const mark = stopMark(span, direction);
+    const off = sign * (loopLength === Number.POSITIVE_INFINITY ? leading - mark : signedStep(mark, leading, loopLength));
     if (off < -(span.length - STOP_MARK_INSET) - 1e-9 || off > STOP_MARK_INSET + OVERRUN_ALLOWANCE + 1e-9) continue;
     if (best === null || Math.abs(off) < Math.abs(best)) best = off;
   }

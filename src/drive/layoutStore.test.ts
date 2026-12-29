@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { sampleLayout } from '../layouts/sample';
 import { encodeSavedLayout } from '../track/savedLayout';
-import { circle, makeLayout } from '../track/testLayouts';
+import { circle, junction, makeLayout, oval, passingLoop } from '../track/testLayouts';
 import { clearSavedLayout, loadSavedLayout, saveLayout, SAVED_LAYOUT_KEY } from './layoutStore';
 import type { StorageLike } from './remembered';
 
@@ -45,13 +45,13 @@ describe('the layout store', () => {
 
   it('writes nothing for a layout the checker rejects', () => {
     const storage = mapStorage();
-    const dangling = makeLayout(circle(0, 0).slice(1));
-    expect(saveLayout(storage, dangling)).toBe(false);
+    const refused = makeLayout([...circle(0, 0), ...circle(5, 0, 'r')], 8, 4);
+    expect(saveLayout(storage, refused)).toBe(false);
     expect(storage.map.has(SAVED_LAYOUT_KEY)).toBe(false);
   });
 
   it('ignores a stored layout the checker rejects and leaves it in storage', () => {
-    const text = encodeSavedLayout(makeLayout(circle(0, 0).slice(1)));
+    const text = encodeSavedLayout(makeLayout([...circle(0, 0), ...circle(5, 0, 'r')], 8, 4));
     const storage = mapStorage(text);
     const loaded = loadSavedLayout(storage);
     expect(loaded.kind).toBe('ignored');
@@ -60,6 +60,17 @@ describe('the layout store', () => {
       expect(loaded.detail.length).toBeGreaterThan(0);
     }
     expect(storage.getItem(SAVED_LAYOUT_KEY)).toBe(text);
+  });
+
+  it('still loads every layout the old checker accepted', () => {
+    const mirrored = makeLayout([...passingLoop()].reverse(), 4, 6);
+    for (const layout of [sampleLayout, makeLayout(circle(0, 0)), makeLayout(oval(0, 0, 3), 5, 2), makeLayout(passingLoop(), 4, 6), mirrored, makeLayout(junction(), 5, 4)]) {
+      const storage = mapStorage();
+      expect(saveLayout(storage, layout)).toBe(true);
+      const loaded = loadSavedLayout(storage);
+      expect(loaded.kind).toBe('saved');
+      if (loaded.kind === 'saved') expect(loaded.layout).toEqual(layout);
+    }
   });
 
   it('ignores a newer format and leaves the text untouched', () => {

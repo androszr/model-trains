@@ -96,6 +96,33 @@ export function hornRecipe(): HornRecipe {
   return { seconds: 0.22, attack: 0.015, release: 0.06, partials: HORN_PARTIALS, filterHz: 1800 };
 }
 
+/** The loop-closed chime: two short rising notes, under the whistle. */
+export const CHIME_PEAK = 0.2;
+
+export interface ChimeNote {
+  hz: number;
+  /** Seconds after the chime starts. */
+  at: number;
+  seconds: number;
+}
+
+export interface ChimeRecipe {
+  notes: readonly ChimeNote[];
+  peak: number;
+  attack: number;
+}
+
+export function chimeRecipe(): ChimeRecipe {
+  return {
+    notes: [
+      { hz: 659.25, at: 0, seconds: 0.18 },
+      { hz: 987.77, at: 0.14, seconds: 0.36 },
+    ],
+    peak: CHIME_PEAK,
+    attack: 0.02,
+  };
+}
+
 const CLANK_HZ: readonly number[] = [1870, 2730, 4190];
 
 export interface ClankRecipe {
@@ -106,6 +133,22 @@ export interface ClankRecipe {
 
 export function clankRecipe(soft: boolean): ClankRecipe {
   return { seconds: 0.12, partials: CLANK_HZ, peak: soft ? SOFT_CLANK_PEAK : CLANK_PEAK };
+}
+
+/** The tunnel echo's numbers (assumptions, tuned by ear). */
+export interface EchoRecipe {
+  /** Delay line time in seconds: a short slap. */
+  readonly delaySeconds: number;
+  /** Gain round the loop; under 1 so the repeats die away. */
+  readonly feedback: number;
+  /** Low-pass corner inside the loop, so each repeat is more muffled. */
+  readonly filterHz: number;
+  /** Send level at full tunnel depth; sits under the dry signal. */
+  readonly wet: number;
+}
+
+export function echoRecipe(): EchoRecipe {
+  return { delaySeconds: 0.12, feedback: 0.35, filterHz: 1600, wet: 0.45 };
 }
 
 /** A seeded linear congruential generator filling `[-1, 1)`. */

@@ -166,3 +166,83 @@ describe('encodeSavedLayout and decodeSavedLayout', () => {
     expect(layout?.pieces).not.toBe(parsed.pieces);
   });
 });
+
+describe('track heights in a saved layout', () => {
+  const sloped = makeLayout(
+    [
+      { id: 'a', kind: 'straight', col: 0, row: 0, rotation: 0, rise: 1 },
+      { id: 'b', kind: 'straight', col: 1, row: 0, rotation: 0, level: 1, rise: -1 },
+    ],
+    4,
+    2,
+  );
+
+  it('round-trips level and rise unchanged', () => {
+    const read = decodeSavedLayout(encodeSavedLayout(sloped));
+    expect(read.kind).toBe('layout');
+    expect(read.kind === 'layout' ? read.layout : null).toEqual(sloped);
+  });
+
+  it('decodes a piece without them as it was, with no keys added', () => {
+    const flat = makeLayout([{ id: 'a', kind: 'straight', col: 0, row: 0, rotation: 0 }], 4, 2);
+    const read = decodeSavedLayout(encodeSavedLayout(flat));
+    const piece = read.kind === 'layout' ? read.layout.pieces[0] : null;
+    expect(piece).toEqual({ id: 'a', kind: 'straight', col: 0, row: 0, rotation: 0 });
+    expect(piece && 'level' in piece).toBe(false);
+  });
+
+  it('drops a height that is not a number and still decodes the layout', () => {
+    const raw = { ...sloped, pieces: [{ ...sloped.pieces[0], level: '2' }, sloped.pieces[1]] };
+    const read = decodeSavedLayout(envelope(raw));
+    expect(read.kind).toBe('layout');
+    const piece = read.kind === 'layout' ? read.layout.pieces[0] : null;
+    expect(piece && 'level' in piece).toBe(false);
+    expect(piece?.rise).toBe(1);
+  });
+
+  it('still decodes a road piece carrying unknown keys', () => {
+    const raw = { ...sloped, road: [{ id: 'r', kind: 'straight', col: 0, row: 1, rotation: 0, mystery: 3 }] };
+    expect(decodeSavedLayout(envelope(raw)).kind).toBe('layout');
+  });
+});
+
+describe('road heights in the saved shape', () => {
+  const road = (extra: Record<string, unknown>) => makeLayout([], 6, 4, [], undefined, [{ id: 'r', kind: 'straight', col: 1, row: 1, rotation: 0, ...extra }]);
+
+  it('round-trips level and rise on a road piece', () => {
+    const layout = road({ level: 1, rise: 1 });
+    const back = decodeSavedLayout(encodeSavedLayout(layout));
+    expect(back.kind).toBe('layout');
+    if (back.kind === 'layout') expect(back.layout.road).toEqual(layout.road);
+  });
+
+  it('drops a level that is not a number and still decodes the layout', () => {
+    const text = encodeSavedLayout(road({})).replace('"rotation":0', '"rotation":0,"level":"2"');
+    const back = decodeSavedLayout(text);
+    expect(back.kind).toBe('layout');
+    if (back.kind === 'layout') expect(back.layout.road?.[0]).not.toHaveProperty('level');
+  });
+
+  it('decodes a road piece without the keys without them', () => {
+    const back = decodeSavedLayout(encodeSavedLayout(road({})));
+    expect(back.kind).toBe('layout');
+    if (back.kind === 'layout') {
+      expect(back.layout.road?.[0]).not.toHaveProperty('level');
+      expect(back.layout.road?.[0]).not.toHaveProperty('rise');
+    }
+  });
+});
+
+describe('street furniture in the saved shape', () => {
+  it('round-trips the sample layout with its fences and lamp posts', () => {
+    const back = decodeSavedLayout(encodeSavedLayout(sampleLayout));
+    expect(back.kind).toBe('layout');
+    if (back.kind === 'layout') expect(back.layout.furniture).toEqual(sampleLayout.furniture);
+  });
+
+  it('reads a note without the key as a layout without furniture', () => {
+    const back = decodeSavedLayout(encodeSavedLayout(makeLayout([], 6, 4)));
+    expect(back.kind).toBe('layout');
+    if (back.kind === 'layout') expect(back.layout.furniture).toBeUndefined();
+  });
+});

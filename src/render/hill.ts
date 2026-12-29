@@ -1,4 +1,16 @@
-import { BufferGeometry, DoubleSide, ExtrudeGeometry, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, Shape } from 'three';
+import {
+  BufferGeometry,
+  DoubleSide,
+  ExtrudeGeometry,
+  Float32BufferAttribute,
+  Group,
+  Material,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  type Object3D,
+  Shape,
+} from 'three';
 import { ARCH_TOP, ARCH_WALL, ARCH_WIDTH } from '../track/constants';
 import { portalPlacements, tunnelLiningLines } from '../track/geometry';
 import { footprintAxis, hillBounds, hillHeightAt, orderedTunnelSpan, type TunnelAxis, tunnelAxis } from '../track/hill';
@@ -105,6 +117,34 @@ function buildPortal(hill: Hill, axis: TunnelAxis, placement: PortalPlacement): 
   mesh.position.set(placement.x, 0, placement.z);
   mesh.rotation.y = yaw;
   return mesh;
+}
+
+/** How solid the hill stays while the train is inside it. */
+export const SEE_THROUGH_OPACITY = 0.3;
+
+/**
+ * Makes the drawn hill see-through, or solid again, so the train is never hidden in its tunnel. Each
+ * mesh wears a see-through copy of its own material meanwhile; the copy is freed on the way back.
+ */
+export function setHillSeeThrough(hillGroup: Object3D, seeThrough: boolean): void {
+  hillGroup.traverse((node) => {
+    if (!(node instanceof Mesh) || !(node.material instanceof Material)) return;
+    const solid = node.userData.solidMaterial as Material | undefined;
+    if (seeThrough && !solid) {
+      const thin = node.material.clone();
+      thin.transparent = true;
+      thin.opacity = SEE_THROUGH_OPACITY;
+      thin.depthWrite = false;
+      node.userData.solidMaterial = node.material;
+      node.material = thin;
+    } else if (!seeThrough && solid) {
+      // Day and night write the glow into whatever the mesh wears: keep what was written while faded.
+      if (solid instanceof MeshStandardMaterial && node.material instanceof MeshStandardMaterial) solid.emissiveIntensity = node.material.emissiveIntensity;
+      node.material.dispose();
+      node.material = solid;
+      delete node.userData.solidMaterial;
+    }
+  });
 }
 
 /**

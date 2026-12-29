@@ -1,7 +1,9 @@
 /**
  * Which station the timetable waits for next. Pure: no rendering, no DOM.
  * The stations' order is their order along the main loop; after a completed
- * stop the target moves on in the direction the train was travelling.
+ * stop the target moves on in the direction the train was travelling. On a
+ * closed route the order wraps; on an open one (a line with buffer stops at its
+ * ends) it turns back at either end.
  */
 
 /** Station ids sorted by where their platform starts along the loop (ties by id). */
@@ -9,13 +11,22 @@ export function routeOrder(spans: readonly { id: string; start: number }[]): str
   return [...spans].sort((a, b) => a.start - b.start || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map((s) => s.id);
 }
 
-/** The next station round the loop, wrapping; an unknown `current` gives the first. */
-export function nextStation(order: readonly string[], current: string, heading: 'forward' | 'reverse'): string {
+/**
+ * The next station round the loop, wrapping when `closed`; an unknown
+ * `current` gives the first. On an open order the step past either end turns
+ * back (the last station heading forward gives the one before it).
+ */
+export function nextStation(order: readonly string[], current: string, heading: 'forward' | 'reverse', closed = true): string {
   const first = order[0];
   const at = order.indexOf(current);
   if (first === undefined) return current;
   if (at < 0) return first;
   const step = heading === 'forward' ? 1 : -1;
+  if (!closed) {
+    if (order.length === 1) return current;
+    const to = at + step >= 0 && at + step < order.length ? at + step : at - step;
+    return order[to] ?? first;
+  }
   return order[(at + step + order.length) % order.length] ?? first;
 }
 
@@ -36,9 +47,10 @@ export function advanceTarget(
   before: string,
   after: string,
   heading: 'forward' | 'reverse',
+  closed = true,
 ): string | undefined {
   if (current === undefined || before === 'boarded' || after !== 'boarded') return current;
-  return nextStation(order, current, heading);
+  return nextStation(order, current, heading, closed);
 }
 
 /**

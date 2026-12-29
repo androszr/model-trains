@@ -1,14 +1,15 @@
 /**
- * Track geometry in board space — the one source of every rail, sleeper and
- * scenery position. Origin at the board's north-west corner, `x` grows east
+ * Track geometry in board space — the one source of every rail, sleeper,
+ * scenery and street-furniture position. Origin at the board's north-west corner, `x` grows east
  * with `col`, `z` grows south with `row`; north is −z. No rendering types.
  */
-import { CAR_PARK_BAY_DEPTH, CAR_PARK_BAY_SETBACK, CAR_PARK_BAY_WIDTH, CAR_PARK_BAYS, CELL_SIZE, CURVE_RADIUS, CURVE_SEGMENTS, ROAD_LINE_WIDTH, ROAD_WIDTH, SIDEWALK_WIDTH, SLEEPER_SPACING, TRACK_GAUGE, TREE_SCATTER } from './constants';
-import { carParkEntrance, carParkSides, divergingPort, headingStep, isCarParkKind, isTurnout, portsOf, rotateHeading, teeStem } from './pieces';
+import { ABUTMENT_THICKNESS, BANK_RUN, BRIDGE_DECK_DEPTH, BRIDGE_DECK_WIDTH, BUFFER_STOP_DEPTH, CAR_PARK_BAY_DEPTH, CAR_PARK_BAY_SETBACK, CAR_PARK_BAY_WIDTH, CAR_PARK_BAYS, CELL_SIZE, CURVE_RADIUS, CURVE_SEGMENTS, FENCE_END_MARGIN, FENCE_INSET, FENCE_POST_SPACING, LAMP_ACROSS, PARAPET_HEIGHT, PARAPET_THICKNESS, ROAD_LINE_WIDTH, ROAD_WIDTH, SIDEWALK_WIDTH, SLEEPER_SPACING, TRACK_GAUGE, TREE_SCATTER } from './constants';
+import { heightAlong, isRaised } from './grade';
+import { allPortsOf, carParkEntrance, carParkSides, divergingPort, headingStep, isCarParkKind, isTurnout, portsOf, rotateHeading, teeStem } from './pieces';
 import type { TurnoutRoute } from './turnouts';
-import type { Heading, Layout, PieceKind, Point2, PortalPlacement, SleeperPlacement, TrackPiece } from './types';
+import type { FurnitureItem, Heading, Layout, PieceKind, Point2, PortalPlacement, SleeperPlacement, TrackPiece } from './types';
 
-type PieceShape = Pick<TrackPiece, 'kind' | 'col' | 'row' | 'rotation'>;
+type PieceShape = Pick<TrackPiece, 'kind' | 'col' | 'row' | 'rotation' | 'level' | 'rise'>;
 
 export function boardSize(layout: Pick<Layout, 'board'>): { width: number; depth: number } {
   return { width: layout.board.cols * CELL_SIZE, depth: layout.board.rows * CELL_SIZE };
@@ -146,6 +147,24 @@ export function pointAlongRoute(
   return { point: along.point, tangent };
 }
 
+/**
+ * Where a buffer stop's beam stands on the loose end `port` of a piece: the
+ * centreline point `BUFFER_STOP_DEPTH` in from the port, with the unit tangent
+ * pointing out of the piece through `port` (the way a train would run into
+ * it). A turnout's branch port is measured along its diverging leg, any other
+ * port along the straight route. `null` when the piece has no such port.
+ */
+export function bufferStopPlacement(piece: PieceShape, port: Heading): { point: Point2; tangent: Point2 } | null {
+  if (!allPortsOf(piece).includes(port)) return null;
+  const route: TurnoutRoute | null = isTurnout(piece.kind) ? (port === divergingPort(piece) ? 'diverging' : 'through') : null;
+  const t = Math.min(1, BUFFER_STOP_DEPTH / routeLength(piece, route));
+  if (port === portsOf(piece)[0]) {
+    const at = pointAlongRoute(piece, route, false, t);
+    return { point: at.point, tangent: { x: -at.tangent.x, z: -at.tangent.z } };
+  }
+  return pointAlongRoute(piece, route, false, 1 - t);
+}
+
 /** The length of one route of a piece (a turnout's branch is a quarter circle, its through route a straight). */
 export function routeLength(piece: PieceShape, route: TurnoutRoute | null): number {
   if (route === null || !isTurnout(piece.kind)) return pieceLength(piece);
@@ -180,6 +199,107 @@ export function offsetCenterline(piece: PieceShape, offset: number): Point2[] {
     points.push({ x: point.x + left.x * offset, z: point.z + left.z * offset });
   }
   return points;
+}
+
+/**
+ * How far above the grass each `offsetCenterline` point stands, in board units: a straight's two ends at their heights,
+ * anything else (a curve, a turnout's legs) level. Index `i` faces the same index of `offsetCenterline`.
+ */
+export function centerlineLifts(piece: PieceShape): number[] {
+  const segments = piece.kind === 'curve' ? CURVE_SEGMENTS : 1;
+  return Array.from({ length: segments + 1 }, (_, i) => (piece.kind === 'straight' ? heightAlong(piece, i / segments) : 0));
+}
+
+/** One side of an embankment: the top edge along the ballast's edge and the foot on the grass, each as two 3-D points in board space. */
+export interface BankSide {
+  top: [Point3, Point3];
+  foot: [Point3, Point3];
+}
+
+export interface Point3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/**
+ * The two sloping sides of the earth bank under a raised straight (left, then right of travel), or `null` when the piece
+ * is flat or not a straight. The top edge runs along the ballast's edge (`topHalfWidth` either side of the centreline) at
+ * the track's height; the foot lies on the grass, `BANK_RUN` per unit of height further out (45 degrees), never past the
+ * square's own edge, so the bank stays inside its square.
+ */
+export function embankmentSides(piece: PieceShape, topHalfWidth: number): [BankSide, BankSide] | null {
+  if (piece.kind !== 'straight' || !isRaised(piece)) return null;
+  const heights = [heightAlong(piece, 0), heightAlong(piece, 1)] as const;
+  const side = (sign: 1 | -1): BankSide => {
+    const top = offsetCenterline(piece, sign * topHalfWidth);
+    const foot = [0, 1].map((i) =>
+      offsetCenterline(piece, sign * Math.min(CELL_SIZE / 2, topHalfWidth + BANK_RUN * (heights[i] ?? 0))),
+    );
+    const at = (line: Point2[], i: number, y: number): Point3 => ({ x: (line[i] as Point2).x, y, z: (line[i] as Point2).z });
+    return {
+      top: [at(top, 0, heights[0]), at(top, 1, heights[1])],
+      foot: [at(foot[0] as Point2[], 0, 0), at(foot[1] as Point2[], 1, 0)],
+    };
+  };
+  return [side(1), side(-1)];
+}
+
+/** One box of a bridge, in board space: centred on `(x, y, z)`, `length` along the line, `width` across it, `angle` its yaw about +y. */
+export interface BridgePart {
+  part: 'deck' | 'parapet-left' | 'parapet-right' | 'abutment-near' | 'abutment-far';
+  x: number;
+  y: number;
+  z: number;
+  length: number;
+  width: number;
+  height: number;
+  angle: number;
+}
+
+/**
+ * The boxes a bridge deck is built of — the slab, a low wall along each side and a stone end wall at each end —
+ * for a raised straight; `null` for anything else. The slab's top is the track's height; the end walls reach the
+ * grass, stand on the square's end edges and span its full width, so they close off the earth banks of the ramps
+ * either side and stay clear of the line that passes under the middle of the square.
+ */
+export function bridgeParts(piece: PieceShape | (RoadShape & { level?: number; rise?: number }), width: number = BRIDGE_DECK_WIDTH): BridgePart[] | null {
+  if (piece.kind !== 'straight' || !isRaised(piece)) return null;
+  const top = heightAlong(piece, 0);
+  const centre = cellCenter(piece.col, piece.row);
+  const alongX = piece.rotation % 2 === 0;
+  const angle = alongX ? 0 : Math.PI / 2;
+  const place = (part: BridgePart['part'], along: number, across: number, length: number, width: number, bottom: number, height: number): BridgePart => ({
+    part,
+    x: centre.x + (alongX ? along : across),
+    y: bottom + height / 2,
+    z: centre.z + (alongX ? across : along),
+    length,
+    width,
+    height,
+    angle,
+  });
+  const edge = width / 2 - PARAPET_THICKNESS / 2;
+  const reach = CELL_SIZE / 2 - ABUTMENT_THICKNESS / 2;
+  const wall = Math.max(0, top - BRIDGE_DECK_DEPTH);
+  return [
+    place('deck', 0, 0, CELL_SIZE, width, top - BRIDGE_DECK_DEPTH, BRIDGE_DECK_DEPTH),
+    place('parapet-left', 0, -edge, CELL_SIZE, PARAPET_THICKNESS, top, PARAPET_HEIGHT),
+    place('parapet-right', 0, edge, CELL_SIZE, PARAPET_THICKNESS, top, PARAPET_HEIGHT),
+    place('abutment-near', -reach, 0, ABUTMENT_THICKNESS, CELL_SIZE, 0, wall),
+    place('abutment-far', reach, 0, ABUTMENT_THICKNESS, CELL_SIZE, 0, wall),
+  ];
+}
+
+/** Per-point lifts for a road piece's strips: a raised straight's two end heights, `undefined` for anything else (its strips are not two points in port order). */
+export function roadLifts(piece: RoadShape & { level?: number; rise?: number }): number[] | undefined {
+  return piece.kind === 'straight' && isRaised(piece) ? centerlineLifts(piece as PieceShape) : undefined;
+}
+
+/** The two bank sides under a raised road straight, from the road's (or its sidewalk's) outer edge to the grass; `null` for anything else. */
+export function roadEmbankmentSides(piece: RoadShape & { level?: number; rise?: number; sidewalks?: boolean }): [BankSide, BankSide] | null {
+  if (piece.kind !== 'straight' || !isRaised(piece)) return null;
+  return embankmentSides(piece as PieceShape, ROAD_WIDTH / 2 + (piece.sidewalks === true ? SIDEWALK_WIDTH : 0));
 }
 
 /**
@@ -401,7 +521,10 @@ export function sleeperPlacements(piece: PieceShape): SleeperPlacement[] {
     const { point, tangent } = pointAlong(piece, (i + 0.5) / count);
     // Rotating +x about +y by `angle` gives (cos angle, −sin angle); choose it
     // to equal the sideways direction (−tangent.z, tangent.x).
-    placements.push({ x: point.x, z: point.z, angle: Math.atan2(-tangent.x, -tangent.z) });
+    const placement: SleeperPlacement = { x: point.x, z: point.z, angle: Math.atan2(-tangent.x, -tangent.z) };
+    const y = piece.kind === 'straight' ? heightAlong(piece, (i + 0.5) / count) : 0;
+    if (y > 0) placement.y = y;
+    placements.push(placement);
   }
   return placements;
 }
@@ -506,4 +629,45 @@ export function tunnelLiningLines(span: readonly PieceShape[], halfWidth: number
     { x: end.x + left.x * offset, z: end.z + left.z * offset },
   ];
   return [side(halfWidth), side(-halfWidth)];
+}
+
+/** Where a garden fence runs: along the inside of the `side` edge of its square, short of both corners. */
+export function fenceLine(item: Pick<FurnitureItem, 'col' | 'row' | 'side'>): { from: Point2; to: Point2 } {
+  const x0 = item.col * CELL_SIZE;
+  const z0 = item.row * CELL_SIZE;
+  const near = FENCE_INSET;
+  const far = CELL_SIZE - FENCE_INSET;
+  const a = FENCE_END_MARGIN;
+  const b = CELL_SIZE - FENCE_END_MARGIN;
+  switch (item.side) {
+    case 'N':
+      return { from: { x: x0 + a, z: z0 + near }, to: { x: x0 + b, z: z0 + near } };
+    case 'S':
+      return { from: { x: x0 + a, z: z0 + far }, to: { x: x0 + b, z: z0 + far } };
+    case 'W':
+      return { from: { x: x0 + near, z: z0 + a }, to: { x: x0 + near, z: z0 + b } };
+    case 'E':
+      return { from: { x: x0 + far, z: z0 + a }, to: { x: x0 + far, z: z0 + b } };
+  }
+}
+
+/** The fence posts, evenly spaced from one end of `fenceLine` to the other, both ends included. */
+export function fencePosts(item: Pick<FurnitureItem, 'col' | 'row' | 'side'>): Point2[] {
+  const { from, to } = fenceLine(item);
+  const length = Math.hypot(to.x - from.x, to.z - from.z);
+  // 0.9 / 0.12 is a tie at 7.5 that floating point lands just under; the nudge settles it upwards, to nine posts.
+  const gaps = Math.max(1, Math.round(length / FENCE_POST_SPACING + 1e-9));
+  const points: Point2[] = [];
+  for (let n = 0; n <= gaps; n += 1) {
+    const t = n / gaps;
+    points.push({ x: from.x + (to.x - from.x) * t, z: from.z + (to.z - from.z) * t });
+  }
+  return points;
+}
+
+/** Where a lamp post stands: the middle of the pavement strip on the `side` of a road square. */
+export function lampSpot(piece: RoadShape, side: Heading): Point2 {
+  const centre = cellCenter(piece.col, piece.row);
+  const step = headingStep(side);
+  return { x: centre.x + step.dcol * LAMP_ACROSS, z: centre.z + step.drow * LAMP_ACROSS };
 }

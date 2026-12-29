@@ -1,4 +1,5 @@
 import { LAYOUT_VERSION } from '../track/constants';
+import { withEndLevels } from '../track/grade';
 import type { Layout, RoadPiece, TrackPiece } from '../track/types';
 
 /** A cell on the board, by column and row. */
@@ -142,7 +143,7 @@ const northStreet: RoadPiece[] = [
 
 /**
  * The original block, in its own numbering (24 × 14, moved by `LAYOUT_OFFSET`):
- * the bent loop's north, east, middle and west stretches, the village and its back-street block, the
+ * the bent loop's north, east, middle and west stretches, the village and its back-street block (with its fences and lamp posts), the
  * station street, the country road down column 17 (cut short at row 13 where
  * it now turns west), the hill and tunnel on the west side and the passing
  * loop. Its pieces were trimmed where the loop now leaves for the two lobes
@@ -227,6 +228,19 @@ const originalLayout: Layout = {
     { id: 'tree-at-10-5', kind: 'tree', col: 10, row: 5 },
     { id: 'tree-at-7-7', kind: 'tree', col: 7, row: 7 },
   ],
+  // The back street's details: a low garden fence on the street side of each block house, along the back of the two north houses, and three lamp posts on the loop's pavements.
+  furniture: [
+    { id: 'fence-10-e', kind: 'fence', col: 17, row: 2, side: 'E' },
+    { id: 'fence-11-w', kind: 'fence', col: 20, row: 2, side: 'W' },
+    { id: 'fence-12-s', kind: 'fence', col: 18, row: 1, side: 'S' },
+    { id: 'fence-13-s', kind: 'fence', col: 19, row: 1, side: 'S' },
+    { id: 'fence-4-w', kind: 'fence', col: 20, row: 3, side: 'W' },
+    { id: 'fence-12-n', kind: 'fence', col: 18, row: 1, side: 'N' },
+    { id: 'fence-13-n', kind: 'fence', col: 19, row: 1, side: 'N' },
+    { id: 'lamp-block-w', kind: 'lamp', col: 18, row: 3, side: 'W' },
+    { id: 'lamp-block-e', kind: 'lamp', col: 19, row: 3, side: 'E' },
+    { id: 'lamp-town-18', kind: 'lamp', col: 18, row: 4, side: 'S' },
+  ],
   // The station street, then the village street and a long straight south, in
   // driving order from the street's west end (col 8, where the north leg in
   // `northStreet` joins it). The street runs along the station's front
@@ -264,6 +278,20 @@ const originalLayout: Layout = {
 };
 
 /**
+ * The gentle hump on the south line east of Southmoor: six straights, rotation 0 (west to east is first port to
+ * second), their heights at each end in steps of `LEVEL_HEIGHT` (0.05): up one a square, over a crest of 3 steps
+ * (0.15), down one a square. The platform pieces before it stay flat.
+ */
+const southRiseEnds: Readonly<Record<string, readonly [number, number]>> = {
+  's-south-14': [0, 1],
+  's-south-15': [1, 2],
+  's-south-16': [2, 3],
+  's-south-17': [3, 2],
+  's-south-18': [2, 1],
+  's-south-19': [1, 0],
+};
+
+/**
  * The two lobes grown onto the original loop, the road's west leg, two more
  * stations, the goods yard and their scenery. Unlike `originalLayout` this block is written
  * in BOARD coordinates and is never shifted by `LAYOUT_OFFSET`.
@@ -280,7 +308,10 @@ const extension: Pick<Layout, 'pieces' | 'scenery' | 'road' | 'structures'> = {
     { id: 'c-lobe-se', kind: 'curve', col: 38, row: 6, rotation: 3 },
     ...straightsAlongRow(6, range(31, 37), 's-lobe-s'),
     // The south-west lobe: along the bottom, up the west side, back east to the tunnel.
-    ...straightsAlongRow(22, range(3, 19), 's-south'),
+    ...straightsAlongRow(22, range(3, 19), 's-south').map((piece) => {
+      const ends = southRiseEnds[piece.id];
+      return ends ? withEndLevels(piece, ends[0], ends[1]) : piece;
+    }),
     { id: 'c-south-w', kind: 'curve', col: 2, row: 22, rotation: 0 },
     ...straightsAlongCol(2, range(15, 21), 's-far-west'),
     { id: 'c-west-n', kind: 'curve', col: 2, row: 14, rotation: 1 },
@@ -325,6 +356,7 @@ export const sampleLayout: Layout = {
   ...originalLayout,
   pieces: [...originalLayout.pieces.map(shiftCell), ...extension.pieces],
   scenery: [...originalLayout.scenery.map(shiftCell), ...(extension.scenery ?? [])],
+  furniture: (originalLayout.furniture ?? []).map(shiftCell),
   // The north leg goes first so the drive starts at the north edge.
   road: [...northStreet, ...stationLane, ...(originalLayout.road ?? []).map(shiftCell), ...(extension.road ?? [])],
   structures: [...(originalLayout.structures ?? []), ...(extension.structures ?? [])],
@@ -351,4 +383,12 @@ export const passingLoop: Readonly<{ turnoutIds: readonly string[]; sidingIds: r
 export const goodsRun: Readonly<{ stopIds: readonly string[]; yardId: string }> = {
   stopIds: ['station-1', 'station-4', 'station-2'],
   yardId: 'station-4',
+};
+
+/**
+ * The hump on the south line east of Southmoor, west to east, for the tests: the six straights whose end heights
+ * `southRiseEnds` sets (0 to 1, 1 to 2, 2 to 3, 3 to 2, 2 to 1, 1 to 0).
+ */
+export const southRise: Readonly<{ pieceIds: readonly string[] }> = {
+  pieceIds: Object.keys(southRiseEnds),
 };

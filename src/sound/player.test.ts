@@ -1,16 +1,22 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { CarSound } from './cars';
 import type { SoundCues } from './cues';
+import { ECHO_GLIDE_SECONDS } from './echo';
 import {
   type AudioContextLike,
   type AudioParamLike,
   createSoundPlayer,
+  type DelayNodeLike,
   type GainNodeLike,
   type OscillatorNodeLike,
+  TOOT_SECONDS,
 } from './player';
 import { SPATIAL_GLIDE_SECONDS } from './spatial';
 import {
   HORN_PARTIALS,
+  chimeRecipe,
+  clankRecipe,
+  echoRecipe,
   HUM_GLIDE_SECONDS,
   humRecipe,
   MASTER_GAIN,
@@ -50,6 +56,7 @@ class FakeNode {
   type = '';
   buffer: { getChannelData(channel: number): Float32Array } | null = null;
   pan = new FakeParam();
+  readonly delayTime = new FakeParam();
   connections: unknown[] = [];
   connect(destination?: unknown): void {
     this.connections.push(destination);
@@ -74,6 +81,7 @@ class FakeContext implements AudioContextLike {
   sources: FakeNode[] = [];
   panners: FakeNode[] = [];
   filters: FakeNode[] = [];
+  delays: FakeNode[] = [];
   resumed = 0;
   suspended = 0;
   closed = 0;
@@ -94,6 +102,11 @@ class FakeContext implements AudioContextLike {
   createStereoPanner(): FakeNode {
     const node = new FakeNode();
     this.panners.push(node);
+    return node;
+  }
+  createDelay(): DelayNodeLike {
+    const node = new FakeNode();
+    this.delays.push(node);
     return node;
   }
   createOscillator(): OscillatorNodeLike {
@@ -549,5 +562,216 @@ describe('createSoundPlayer playCars', () => {
     const before = ctx.gains.length + ctx.oscillators.length + ctx.filters.length;
     player.playCars([car(0)]);
     expect(ctx.gains.length + ctx.oscillators.length + ctx.filters.length).toBe(before);
+  });
+});
+
+class NoDelayContext extends FakeContext {
+  override createDelay = undefined as unknown as FakeContext['createDelay'];
+}
+
+class NoPannerContext extends FakeContext {
+  override createStereoPanner = undefined as unknown as FakeContext['createStereoPanner'];
+}
+
+describe('createSoundPlayer echo', () => {
+  const WET = echoRecipe().wet;
+
+  it('setEcho before unlock creates nothing, and unlock then builds the stage at the stored level', () => {
+    const { ctx, player } = setup();
+    expect(() => player.setEcho(0.6)).not.toThrow();
+    expect(ctx.gains.length + ctx.delays.length).toBe(0);
+    player.unlock();
+    expect(ctx.delays).toHaveLength(1);
+    expect(ctx.filters).toHaveLength(1);
+    expect(ctx.gains).toHaveLength(5);
+    expect(gainAt(ctx, 3).gain.valueSets).toEqual([0.6 * WET]);
+  });
+
+  it('setEcho(0) after unlock builds nothing', () => {
+    const { ctx, player } = setup();
+    player.unlock();
+    player.setEcho(0);
+    expect(ctx.delays).toHaveLength(0);
+    expect(ctx.gains).toHaveLength(3);
+  });
+
+  it('setEcho(0.5) after unlock builds one echo stage wired panner, send, delay, filter, feedback, master', () => {
+    const { ctx, player } = setup();
+    player.unlock();
+    player.setEcho(0.5);
+    expect(ctx.delays).toHaveLength(1);
+    expect(ctx.filters).toHaveLength(1);
+    const master = gainAt(ctx, 0);
+    const send = gainAt(ctx, 3);
+    const feedback = gainAt(ctx, 4);
+    const delay = ctx.delays[0] as FakeNode;
+    const filter = ctx.filters[0] as FakeNode;
+    const panner = ctx.panners[0] as FakeNode;
+    expect(delay.delayTime.value).toBe(echoRecipe().delaySeconds);
+    expect(filter.type).toBe('lowpass');
+    expect(filter.frequency.value).toBe(echoRecipe().filterHz);
+    expect(feedback.gain.value).toBe(echoRecipe().feedback);
+    expect(panner.connections).toEqual([master, send]);
+    expect(send.connections).toEqual([delay]);
+    expect(delay.connections).toEqual([filter]);
+    expect(filter.connections).toEqual([feedback, master]);
+    expect(feedback.connections).toEqual([delay]);
+  });
+
+  it('a second setEcho builds nothing more and glides the send', () => {
+    const { ctx, player } = setup();
+    player.unlock();
+    player.setEcho(0.5);
+    ctx.currentTime = 2;
+    player.setEcho(0.25);
+    expect(ctx.delays).toHaveLength(1);
+    expect(ctx.gains).toHaveLength(5);
+    expect(gainAt(ctx, 3).gain.calls.at(-1)).toEqual({ target: 0.25 * WET, time: 2, constant: ECHO_GLIDE_SECONDS });
+  });
+
+  it('reads NaN as nothing and clamps 3 to full', () => {
+    const { ctx, player } = setup();
+    player.unlock();
+    player.setEcho(0.5);
+    player.setEcho(Number.NaN);
+    expect(gainAt(ctx, 3).gain.targets.at(-1)).toBe(0);
+    player.setEcho(3);
+    expect(gainAt(ctx, 3).gain.targets.at(-1)).toBe(WET);
+  });
+
+  it('mute still silences with the echo built', () => {
+    const { ctx, player } = setup();
+    player.unlock();
+    player.setEcho(1);
+    const send = gainAt(ctx, 3);
+    const targets = [...send.gain.targets];
+    player.setMuted(true);
+    expect(gainAt(ctx, 0).gain.targets.at(-1)).toBe(0);
+    expect(send.gain.targets).toEqual(targets);
+    expect((ctx.filters[0] as FakeNode).connections).toContain(gainAt(ctx, 0));
+    expect((ctx.filters[0] as FakeNode).connections).not.toContain(ctx.destination);
+  });
+
+  it('skips the stage on a context without a delay line and still chuffs', () => {
+    const ctx = new NoDelayContext();
+    const player = createSoundPlayer(() => ctx);
+    player.unlock();
+    expect(() => player.setEcho(0.5)).not.toThrow();
+    expect(ctx.gains).toHaveLength(3);
+    player.play({ ...CUES, chuffs: 1 });
+    expect(ctx.sources).toHaveLength(1);
+  });
+
+  it('taps the send from the spatial gain when there is no panner', () => {
+    const ctx = new NoPannerContext();
+    const player = createSoundPlayer(() => ctx);
+    player.unlock();
+    player.setEcho(0.5);
+    const send = gainAt(ctx, 3);
+    expect(gainAt(ctx, 2).connections).toContain(send);
+  });
+
+  it('keeps a car dry', () => {
+    const { ctx, player } = setup();
+    player.unlock();
+    player.setEcho(0.5);
+    player.playCars([car(0)]);
+    const send = gainAt(ctx, 3);
+    const master = gainAt(ctx, 0);
+    const carSpatial = ctx.gains[ctx.gains.length - 1] as FakeNode;
+    const carPanner = ctx.panners[1] as FakeNode;
+    expect(carSpatial.connections).toEqual([carPanner]);
+    expect(carPanner.connections).toEqual([master]);
+    const feeders = [...ctx.gains, ...ctx.panners, ...ctx.filters, ...ctx.oscillators].filter((node) => node.connections.includes(send));
+    expect(feeders).toEqual([ctx.panners[0]]);
+  });
+
+  it('dispose then setEcho does not throw and creates nothing', () => {
+    const { ctx, player } = setup();
+    player.unlock();
+    player.dispose();
+    const before = ctx.gains.length + ctx.delays.length;
+    expect(() => player.setEcho(0.5)).not.toThrow();
+    expect(ctx.gains.length + ctx.delays.length).toBe(before);
+  });
+});
+
+describe('the loop chime', () => {
+  it('is silent before unlock and goes into the master, so mute cuts it', () => {
+    const context = new FakeContext();
+    const player = createSoundPlayer(() => context);
+    player.chime();
+    expect(context.oscillators).toHaveLength(0);
+    player.unlock();
+    const gains = context.gains.length;
+    const oscillators = context.oscillators.length;
+    player.chime();
+    const master = context.gains[0];
+    expect(context.oscillators.length - oscillators).toBe(chimeRecipe().notes.length);
+    for (const gain of context.gains.slice(gains)) expect(gain.connections).toEqual([master]);
+  });
+
+  it('does nothing while the context is not running', () => {
+    const context = new FakeContext();
+    const player = createSoundPlayer(() => context);
+    player.unlock();
+    context.state = 'suspended';
+    const before = context.oscillators.length;
+    player.chime();
+    expect(context.oscillators).toHaveLength(before);
+  });
+});
+
+describe('toot', () => {
+  const unlocked = () => {
+    const ctx = new FakeContext();
+    const player = createSoundPlayer(() => ctx);
+    player.unlock();
+    return { ctx, player };
+  };
+
+  it('is silent before the sound is unlocked', () => {
+    const ctx = new FakeContext();
+    createSoundPlayer(() => ctx).toot();
+    expect(ctx.oscillators).toHaveLength(0);
+  });
+
+  it('sounds one short whistle that stops by itself', () => {
+    const { ctx, player } = unlocked();
+    const before = ctx.oscillators.length;
+    player.toot();
+    const made = ctx.oscillators.slice(before);
+    expect(made).toHaveLength(WHISTLE_PARTIALS.length);
+    for (const osc of made) expect(osc.stopped).toEqual([TOOT_SECONDS + WHISTLE_RELEASE_SECONDS]);
+    expect(player.whistling).toBe(false);
+  });
+
+  it('does nothing while the held whistle sounds', () => {
+    const { ctx, player } = unlocked();
+    player.startWhistle();
+    const before = ctx.oscillators.length;
+    player.toot();
+    expect(ctx.oscillators).toHaveLength(before);
+  });
+});
+
+describe('couple', () => {
+  it('clanks once, and not before unlock, while muted or while suspended', () => {
+    const context = new FakeContext();
+    const player = createSoundPlayer(() => context);
+    player.couple();
+    expect(context.oscillators).toHaveLength(0);
+    player.unlock();
+    const before = context.oscillators.length;
+    player.setMuted(true);
+    player.couple();
+    expect(context.oscillators).toHaveLength(before);
+    player.setMuted(false);
+    context.state = 'suspended';
+    player.couple();
+    expect(context.oscillators).toHaveLength(before);
+    context.state = 'running';
+    player.couple();
+    expect(context.oscillators.length - before).toBe(clankRecipe(false).partials.length);
   });
 });

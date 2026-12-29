@@ -1,4 +1,4 @@
-import { Color, DirectionalLight, HemisphereLight, Mesh, MeshStandardMaterial, BoxGeometry, Scene, SpotLight, PointLight } from 'three';
+import { type InstancedMesh, Color, DirectionalLight, HemisphereLight, Mesh, MeshStandardMaterial, BoxGeometry, Scene, SpotLight, PointLight } from 'three';
 import { describe, expect, it } from 'vitest';
 import { sampleLayout } from '../layouts/sample';
 import { boardSize } from '../track/geometry';
@@ -32,6 +32,7 @@ import {
   PANE_DIFFUSE,
   stepDaylight,
   cycleTimeOfDay,
+  toggleDayNight,
   type DaylightState,
   type TimeOfDay,
 } from './daylight';
@@ -67,6 +68,16 @@ function sampleScene(): { scene: Scene; world: ReturnType<typeof buildWorld>; su
   if (!(sun instanceof DirectionalLight) || !(sky instanceof HemisphereLight)) throw new Error('lights missing');
   return { scene, world, sun, sky };
 }
+
+describe('toggleDayNight', () => {
+  it('goes from day or dusk to night and from night to day, and stops a running day', () => {
+    const night = toggleDayNight(createDaylight());
+    expect(night.target).toBe('night');
+    expect(toggleDayNight(night).target).toBe('day');
+    expect(toggleDayNight(cycleTimeOfDay(createDaylight())).target).toBe('night');
+    expect(toggleDayNight({ ...createDaylight(), running: true }).running).toBe(false);
+  });
+});
 
 describe('the fade state', () => {
   it('starts at day, and cycleTimeOfDay moves the target but not the blend', () => {
@@ -502,13 +513,15 @@ describe('collectGlow', () => {
     let houses = 0;
     world.traverse((node) => {
       if ((node instanceof Mesh || node instanceof SpotLight || node instanceof PointLight) && node.userData.glow) manual.push(node);
-      if (node.name === 'window-4') houses += 1;
+      if (node.name === 'window') houses += (node as InstancedMesh).count / 4;
     });
     const glow = collectGlow(world);
     expect(new Set(glow)).toEqual(new Set(manual));
     expect(glow.length).toBe(manual.length);
     expect(houses).toBeGreaterThan(0);
-    expect(glow.length).toBeGreaterThanOrEqual(2 + 2 + 4 * houses);
+    // Every house's windows are lit by the blocks of its stretch of table.
+    expect(houses).toBe(sampleLayout.scenery.filter((item) => item.kind === 'building').length);
+    expect(glow.filter((part) => part.name === 'window').length).toBeGreaterThan(0);
   });
 
   it('lights the same with the cached list as with a fresh search, all at 1 by night', () => {
@@ -659,7 +672,7 @@ describe('room fill at night', () => {
 
   it('leaves the laptop, the lamp and the sky pane out of the fill', () => {
     const surfaces = collectRoomSurfaces(buildRoom(boardSize(sampleLayout))).map((m) => m.name);
-    for (const name of ['laptop-screen', 'lamp-head', 'window-pane']) expect(surfaces).not.toContain(name);
+    for (const name of ['laptop-screen', 'lamp-head', 'window-pane', 'glass']) expect(surfaces).not.toContain(name);
     expect(surfaces).toContain('floor');
   });
 });

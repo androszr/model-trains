@@ -1,10 +1,11 @@
 import { BoxGeometry, Color, type DataTexture, Group, type Material, Mesh, MeshStandardMaterial } from 'three';
 import { FRAME_MARGIN, SLAB_BOTTOM } from './board';
-import { markGlow, markRoomSurface, markSkyPane } from './daylight';
+import { markGlow, markRoomSurface } from './daylight';
 import { PALETTE } from './palette';
 import { buildPerson, SEAT_TOP } from './person';
 import { PIXEL_SIZE, plankTexture, speckleTexture, stripeTexture, tiled, wallpaperTexture } from './pixelTexture';
-import { DESK_Z, LAPTOP_AHEAD, PERSON_FROM_EAST_WALL, roomBox } from './roomCamera';
+import { DESK_Z, LAPTOP_AHEAD, PERSON_FROM_EAST_WALL, roomBox, WINDOW_SILL, WINDOW_SIZE } from './roomCamera';
+import { buildWindowGlass } from './windowGlass';
 
 export const ROOM_NAME = 'room';
 export const WALL_THICKNESS = 1;
@@ -13,8 +14,6 @@ export const WALL_THICKNESS = 1;
 export const APRON_HEIGHT = 1.5;
 export const APRON_THICKNESS = 0.8;
 
-const WINDOW_SIZE = 30;
-const WINDOW_SILL = 22;
 /** Top of the desk above the floor: about 76 cm at 4 cm a unit. */
 const DESK_HEIGHT = 19;
 
@@ -42,7 +41,7 @@ function textured(texture: DataTexture, faceWidth: number, faceHeight: number, t
  * The room around the board, in world space and at toy scale (a cell is about
  * 4 cm): a floor, four walls in a soft striped wallpaper with a skirting board
  * and a cornice, a ceiling, and the table's legs under the board. In the open
- * east end a desk stands against the east wall under a window, with a chair, a
+ * east end a desk stands against the east wall under a window with a faint pane that mirrors the lamps at night, with a chair, a
  * person typing at a laptop and a lamp, plus a rug, a door, a shelf and a
  * poster. Every surface is a box (the textured ones with a tiny tiled texture
  * from the palette); none of it is in the shadow pass (the sun's shadow camera
@@ -89,22 +88,14 @@ export function buildRoom(size: { width: number; depth: number }): Group {
 
   const window = new Group();
   window.name = 'window';
-  // Half its colour is its own glow, so by day it reads as sky blue, not white.
-  const pane = box(
-    'window-pane',
-    [0.2, WINDOW_SIZE, WINDOW_SIZE],
-    new MeshStandardMaterial({ color: PALETTE.sky, emissive: PALETTE.sky, emissiveIntensity: 0.5, roughness: 1 }),
-    [room.maxX + 0.6, sill + WINDOW_SIZE / 2, DESK_Z],
-  );
-  markSkyPane(pane);
   const frame = plain(PALETTE.windowFrame);
   const frameX = room.maxX - 0.75;
   window.add(
-    pane,
     box('window-frame-top', [1.5, 1.5, WINDOW_SIZE + 3], frame, [frameX, lintel + 0.75, DESK_Z]),
     box('window-frame-bottom', [1.5, 1.5, WINDOW_SIZE + 3], frame, [frameX, sill - 0.75, DESK_Z]),
     box('window-frame-north', [1.5, WINDOW_SIZE, 1.5], frame, [frameX, sill + WINDOW_SIZE / 2, openNorth - 0.75]),
     box('window-frame-south', [1.5, WINDOW_SIZE, 1.5], frame, [frameX, sill + WINDOW_SIZE / 2, openSouth + 0.75]),
+    buildWindowGlass(room),
   );
   group.add(window);
 

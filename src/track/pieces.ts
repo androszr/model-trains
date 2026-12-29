@@ -124,3 +124,8 @@ export function allPortsOf(piece: Pick<TrackPiece, 'kind' | 'rotation'>): Headin
   if (branch !== undefined) ports.push(branch);
   return ports;
 }
+
+/** True when both are plain straights at right angles to each other: the pair a bridge is made of. */
+export function crossAtRightAngles(a: Pick<TrackPiece | RoadPiece, 'kind' | 'rotation'>, b: Pick<TrackPiece | RoadPiece, 'kind' | 'rotation'>): boolean {
+  return a.kind === 'straight' && b.kind === 'straight' && (a.rotation - b.rotation) % 2 !== 0;
+}

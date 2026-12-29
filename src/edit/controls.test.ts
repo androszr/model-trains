@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type BoardSize, MAX_BOARD_SIZE, MIN_BOARD_SIZE } from './boardSize';
 import { attachEditControls, type ResizeView } from './controls';
+import { MAX_STATION_NAME_LENGTH } from './station';
 import type { Layer, Tool } from './edit';
 import { NO_TRIM, SIDES } from './resize';
 
@@ -41,7 +42,10 @@ class FakeElement {
   yes: FakeElement | null = null;
   focused = 0;
   firstPlus: FakeElement | null = null;
+  submit: FakeElement | null = null;
+  maxLength = -1;
   querySelector(selector: string): FakeElement | null {
+    if (selector === 'button[type="submit"]') return this.submit;
     if (selector === '[data-edge][data-step="1"]') return this.firstPlus;
     if (selector.includes('data-resize="yes"')) return this.yes;
     return selector.includes('data-confirm="yes"') ? this.yes : null;
@@ -77,11 +81,17 @@ const noPrompts = {
   onClear: () => undefined,
   onConfirmClear: () => undefined,
   onCancelClear: () => undefined,
+  onCancelDrag: () => undefined,
   onSizeStep: () => undefined,
   onResize: () => undefined,
   onResizeStep: () => undefined,
   onConfirmResize: () => undefined,
   onCancelResize: () => undefined,
+  onRemoveStation: () => undefined,
+  onMoveStation: () => undefined,
+  onFlipStation: () => undefined,
+  onRenameStation: () => undefined,
+  onPlatformLength: () => undefined,
 };
 const windowListeners = new Map<string, Listener>();
 
@@ -179,9 +189,45 @@ describe('attachEditControls', () => {
     expect(picked).toEqual(['paint', 'erase']);
   });
 
-  it('a click on an unknown tool picks nothing', () => {
+  it('a click on the Bulldoze button picks the area tool, and the D key does too', () => {
     const { tools, buttons, picked } = setup();
     if (buttons[0]) buttons[0].dataset.tool = 'bulldoze';
+    tools.listeners.get('click')?.({ target: buttons[0] });
+    windowListeners.get('keydown')?.(key('d'));
+    expect(picked).toEqual(['bulldoze', 'bulldoze']);
+  });
+
+  it('Escape with no question open throws the held box away once, only while editing', () => {
+    const cancels: number[] = [];
+    const ui = attachEditControls({} as unknown as Parameters<typeof attachEditControls>[0], {
+      onToggle: () => undefined, onTool: () => undefined, onLayer: () => undefined, onHistory: () => undefined, onHillHeight: () => undefined, onHillStep: () => undefined,
+      ...noPrompts, onCancelDrag: () => cancels.push(1),
+    });
+    windowListeners.get('keydown')?.(key('Escape'));
+    expect(cancels).toEqual([]);
+    ui.render({ editing: true, tool: 'bulldoze', layer: 'track', problems: '', note: null, canUndo: false, canRedo: false, hillHeight: null, confirming: false, boardSize: null, resizing: false, resize: null });
+    windowListeners.get('keydown')?.(key('Escape'));
+    windowListeners.get('keydown')?.(key('Escape', { ctrlKey: true }));
+    windowListeners.get('keydown')?.(key('Escape', { repeat: true }));
+    expect(cancels).toEqual([1]);
+  });
+
+  it('with the Clear question open Escape answers No and does not cancel a box', () => {
+    const calls: string[] = [];
+    const clear = new FakeElement('BUTTON');
+    const confirm = new FakeElement('DIV');
+    const ui = attachEditControls({ clear, confirm } as unknown as Parameters<typeof attachEditControls>[0], {
+      onToggle: () => undefined, onTool: () => undefined, onLayer: () => undefined, onHistory: () => undefined, onHillHeight: () => undefined, onHillStep: () => undefined,
+      ...noPrompts, onCancelClear: () => calls.push('no'), onCancelDrag: () => calls.push('drag'),
+    });
+    ui.render({ editing: true, tool: 'bulldoze', layer: 'track', problems: '', note: null, canUndo: false, canRedo: false, hillHeight: null, confirming: true, boardSize: { cols: 8, rows: 6 }, resizing: false, resize: null });
+    windowListeners.get('keydown')?.(key('Escape'));
+    expect(calls).toEqual(['no']);
+  });
+
+  it('a click on an unknown tool picks nothing', () => {
+    const { tools, buttons, picked } = setup();
+    if (buttons[0]) buttons[0].dataset.tool = 'teleport';
     tools.listeners.get('click')?.({ target: buttons[0] });
     expect(picked).toEqual([]);
   });
@@ -439,11 +485,17 @@ describe('attachEditControls', () => {
         onClear: () => calls.push('clear'),
         onConfirmClear: () => calls.push('yes'),
         onCancelClear: () => calls.push('no'),
+        onCancelDrag: () => undefined,
         onSizeStep: (axis, delta) => steps.push(`${axis}${delta}`),
         onResize: () => calls.push('resize'),
         onResizeStep: () => undefined,
         onConfirmResize: () => undefined,
         onCancelResize: () => calls.push('cancel-resize'),
+        onRemoveStation: () => undefined,
+        onMoveStation: () => undefined,
+        onFlipStation: () => undefined,
+        onRenameStation: () => undefined,
+        onPlatformLength: () => undefined,
       });
       return { clear, confirm, yes, no, other, calls, picked, steps, steppers, sizeCols, sizeRows, ui };
     }
@@ -622,11 +674,17 @@ describe('attachEditControls', () => {
         onClear: () => calls.push('clear'),
         onConfirmClear: () => calls.push('yes-clear'),
         onCancelClear: () => calls.push('no-clear'),
+        onCancelDrag: () => undefined,
         onSizeStep: () => undefined,
         onResize: () => calls.push('resize'),
         onResizeStep: (side, delta) => steps.push(`${side}${delta}`),
         onConfirmResize: () => calls.push('yes'),
         onCancelResize: () => calls.push('no'),
+        onRemoveStation: () => undefined,
+        onMoveStation: () => undefined,
+        onFlipStation: () => undefined,
+        onRenameStation: () => undefined,
+        onPlatformLength: () => undefined,
       });
       const step = (side: string, delta: string): FakeElement => steppers.find((b) => b.dataset.edge === side && b.dataset.step === delta) as FakeElement;
       return { clear, resize, resizeConfirm, resizeSize, resizeRemoval, steppers, readouts, yes, no, other, calls, picked, steps, step, ui };
@@ -746,5 +804,473 @@ describe('attachEditControls', () => {
       expect(() => ui.render(view(false))).not.toThrow();
       expect(() => ui.dispose()).not.toThrow();
     });
+  });
+  describe('Station tool', () => {
+    const base = { editing: true, tool: 'station' as const, layer: 'track' as const, problems: '', note: null, canUndo: false, canRedo: false, hillHeight: null, confirming: false, boardSize: null, resizing: false, resize: null };
+    function withStation() {
+      const station = new FakeElement('DIV');
+      const stationName = new FakeElement('OUTPUT');
+      const removeStation = new FakeElement('BUTTON');
+      removeStation.parent = station;
+      station.children.push(removeStation);
+      const calls: string[] = [];
+      const picked: Tool[] = [];
+      const ui = attachEditControls({ station, stationName, removeStation } as unknown as Parameters<typeof attachEditControls>[0], {
+        onToggle: () => undefined,
+        onTool: (t) => picked.push(t),
+        onLayer: () => undefined,
+        onHistory: () => undefined,
+        onHillHeight: () => undefined,
+        onHillStep: () => undefined,
+        ...noPrompts,
+        onRemoveStation: () => calls.push('remove'),
+      });
+      return { station, stationName, removeStation, calls, picked, ui };
+    }
+
+    it('the row shows only while editing with the Station tool, and reads the label', () => {
+      const { station, stationName, ui } = withStation();
+      ui.render({ ...base, tool: 'straight', stationName: null, stationLabel: 'none' });
+      expect(station.hidden).toBe(true);
+      ui.render({ ...base, stationName: null, stationLabel: 'No station picked' });
+      expect(station.hidden).toBe(false);
+      expect(stationName.textContent).toBe('No station picked');
+      ui.render({ ...base, editing: false, stationName: 'Eastgate', stationLabel: 'Eastgate' });
+      expect(station.hidden).toBe(true);
+      ui.render({ ...base, stationName: 'Eastgate', stationLabel: 'Eastgate' });
+      expect(stationName.textContent).toBe('Eastgate');
+    });
+
+    it('Remove station is greyed with nothing picked and while a question is open', () => {
+      const { removeStation, ui } = withStation();
+      ui.render({ ...base, stationName: null, stationLabel: '' });
+      expect(removeStation.disabled).toBe(true);
+      ui.render({ ...base, stationName: 'Eastgate', stationLabel: 'Eastgate' });
+      expect(removeStation.disabled).toBe(false);
+      ui.render({ ...base, stationName: 'Eastgate', stationLabel: 'Eastgate', confirming: true });
+      expect(removeStation.disabled).toBe(true);
+      ui.render({ ...base, stationName: 'Eastgate', stationLabel: 'Eastgate', resizing: true });
+      expect(removeStation.disabled).toBe(true);
+    });
+
+    it('a click calls onRemoveStation once, and nothing while a question is open', () => {
+      const { removeStation, calls, ui } = withStation();
+      ui.render({ ...base, stationName: 'Eastgate', stationLabel: 'Eastgate' });
+      removeStation.listeners.get('click')?.({});
+      expect(calls).toEqual(['remove']);
+      ui.render({ ...base, stationName: 'Eastgate', stationLabel: 'Eastgate', confirming: true });
+      removeStation.listeners.get('click')?.({});
+      expect(calls).toEqual(['remove']);
+    });
+
+    it('key N picks the Station tool', () => {
+      const { picked } = withStation();
+      windowListeners.get('keydown')?.(key('n'));
+      windowListeners.get('keydown')?.(key('N'));
+      expect(picked).toEqual(['station', 'station']);
+    });
+
+    it('dispose removes the listeners', () => {
+      const { station, removeStation, ui } = withStation();
+      ui.dispose();
+      expect(removeStation.listeners.size).toBe(0);
+      expect(station.listeners.size).toBe(0);
+    });
+  });
+
+  describe('Move, Flip side and Rename', () => {
+    const base = { editing: true, tool: 'station' as const, layer: 'track' as const, problems: '', note: null, canUndo: false, canRedo: false, hillHeight: null, confirming: false, boardSize: null, resizing: false, resize: null };
+    function withRow(nullAll = false) {
+      const station = new FakeElement('DIV');
+      const mk = (tag: string, type?: string): FakeElement => {
+        const el = new FakeElement(tag);
+        el.parent = station;
+        station.children.push(el);
+        void type;
+        return el;
+      };
+      const moveStation = mk('BUTTON');
+      const flipStation = mk('BUTTON');
+      const renameForm = mk('FORM');
+      const renameField = mk('INPUT');
+      const submit = mk('BUTTON');
+      renameForm.submit = submit;
+      const calls: string[] = [];
+      const picked: Tool[] = [];
+      const elements = nullAll ? { station, moveStation: null, flipStation: null, renameForm: null, renameField: null } : { station, moveStation, flipStation, renameForm, renameField };
+      const ui = attachEditControls(elements as unknown as Parameters<typeof attachEditControls>[0], {
+        onToggle: () => undefined,
+        onTool: (t) => picked.push(t),
+        onLayer: () => undefined,
+        onHistory: () => undefined,
+        onHillHeight: () => undefined,
+        onHillStep: () => undefined,
+        ...noPrompts,
+        onMoveStation: () => calls.push('move'),
+        onFlipStation: () => calls.push('flip'),
+        onRenameStation: (name) => calls.push(`rename:${name}`),
+        onPlatformLength: (delta) => calls.push(`platform:${delta}`),
+      });
+      return { moveStation, flipStation, renameForm, renameField, submit, calls, picked, ui };
+    }
+    const named = { ...base, stationName: 'Eastgate', stationLabel: 'Eastgate' };
+
+    it('the field takes its limit from the module', () => {
+      const { renameField } = withRow();
+      expect(renameField.maxLength).toBe(MAX_STATION_NAME_LENGTH);
+    });
+
+    it('everything is disabled with no station picked, enabled with one, and disabled again while a question is open', () => {
+      const { moveStation, flipStation, renameField, submit, ui } = withRow();
+      ui.render({ ...base, stationName: null, stationLabel: '' });
+      for (const el of [moveStation, flipStation, renameField, submit]) expect(el.disabled).toBe(true);
+      ui.render(named);
+      for (const el of [moveStation, flipStation, renameField, submit]) expect(el.disabled).toBe(false);
+      expect(renameField.value).toBe('Eastgate');
+      ui.render({ ...named, confirming: true });
+      for (const el of [moveStation, flipStation, renameField, submit]) expect(el.disabled).toBe(true);
+      ui.render({ ...named, resizing: true });
+      for (const el of [moveStation, flipStation, renameField, submit]) expect(el.disabled).toBe(true);
+    });
+
+    it('Move and Flip clicks call once, and nothing with no station or a question open', () => {
+      const { moveStation, flipStation, calls, ui } = withRow();
+      ui.render({ ...base, stationName: null, stationLabel: '' });
+      moveStation.listeners.get('click')?.({});
+      flipStation.listeners.get('click')?.({});
+      expect(calls).toEqual([]);
+      ui.render(named);
+      moveStation.listeners.get('click')?.({});
+      flipStation.listeners.get('click')?.({});
+      expect(calls).toEqual(['move', 'flip']);
+      ui.render({ ...named, confirming: true });
+      moveStation.listeners.get('click')?.({});
+      flipStation.listeners.get('click')?.({});
+      expect(calls).toEqual(['move', 'flip']);
+    });
+
+    it('Move shows pressed while armed', () => {
+      const { moveStation, ui } = withRow();
+      ui.render({ ...named, stationMoving: true });
+      expect(moveStation.attributes['aria-pressed']).toBe('true');
+      ui.render({ ...named, stationMoving: false });
+      expect(moveStation.attributes['aria-pressed']).toBe('false');
+    });
+
+    it('submitting renames with the typed text, stops the page reload and leaves the field', () => {
+      const { renameForm, renameField, calls, ui } = withRow();
+      ui.render(named);
+      renameField.value = 'Hilltop';
+      let prevented = 0;
+      renameForm.listeners.get('submit')?.({ preventDefault: () => (prevented += 1) });
+      expect(prevented).toBe(1);
+      expect(calls).toEqual(['rename:Hilltop']);
+      expect(renameField.blurred).toBe(1);
+    });
+
+    it('a submit waits for a question and with no station picked', () => {
+      const { renameForm, renameField, calls, ui } = withRow();
+      ui.render({ ...base, stationName: null, stationLabel: '' });
+      renameForm.listeners.get('submit')?.({ preventDefault: () => undefined });
+      ui.render({ ...named, confirming: true });
+      renameField.value = 'X';
+      renameForm.listeners.get('submit')?.({ preventDefault: () => undefined });
+      expect(calls).toEqual([]);
+    });
+
+    it('a re-render with another name leaves a focused field alone', () => {
+      const { renameField, ui } = withRow();
+      ui.render(named);
+      renameField.value = 'Hill';
+      vi.stubGlobal('document', { activeElement: renameField });
+      ui.render({ ...named, stationName: 'Southmoor', stationLabel: 'Southmoor' });
+      expect(renameField.value).toBe('Hill');
+      vi.stubGlobal('document', { activeElement: null });
+      ui.render({ ...named, stationName: 'Northfield', stationLabel: 'Northfield' });
+      expect(renameField.value).toBe('Northfield');
+    });
+
+    it('Escape in the field puts the shown name back and leaves it', () => {
+      const { renameField, ui } = withRow();
+      ui.render(named);
+      renameField.value = 'typing';
+      renameField.listeners.get('keydown')?.({ key: 'Escape' });
+      expect(renameField.value).toBe('Eastgate');
+      expect(renameField.blurred).toBe(1);
+    });
+
+    it('a key typed in the field reaches no tool', () => {
+      const { picked, ui } = withRow();
+      ui.render(named);
+      windowListeners.get('keydown')?.({ ...key('n'), target: { tagName: 'INPUT' } });
+      expect(picked).toEqual([]);
+    });
+
+    it('dispose removes the new listeners, and null elements throw nothing', () => {
+      const { moveStation, flipStation, renameForm, renameField, ui } = withRow();
+      ui.dispose();
+      for (const el of [moveStation, flipStation, renameForm, renameField]) expect(el.listeners.size).toBe(0);
+      const bare = withRow(true);
+      expect(() => bare.ui.render(named)).not.toThrow();
+      expect(() => bare.ui.dispose()).not.toThrow();
+    });
+  });
+});
+
+describe('Shorter, Longer and the platform length line', () => {
+  const base = { editing: true, tool: 'station' as const, layer: 'track' as const, problems: '', note: null, canUndo: false, canRedo: false, hillHeight: null, confirming: false, boardSize: null, resizing: false, resize: null };
+  const named = { ...base, stationName: 'Eastgate', stationLabel: 'Eastgate' };
+  const limits = { length: 8, max: 12, canLonger: true, canShorter: true };
+  function withPlatform(nullAll = false) {
+    const station = new FakeElement('DIV');
+    const platformShorter = new FakeElement('BUTTON');
+    const platformLonger = new FakeElement('BUTTON');
+    const platformLength = new FakeElement('OUTPUT');
+    const calls: number[] = [];
+    const elements = nullAll ? { station, platformShorter: null, platformLonger: null, platformLength: null } : { station, platformShorter, platformLonger, platformLength };
+    const ui = attachEditControls(elements as unknown as Parameters<typeof attachEditControls>[0], {
+      onToggle: () => undefined,
+      onTool: () => undefined,
+      onLayer: () => undefined,
+      onHistory: () => undefined,
+      onHillHeight: () => undefined,
+      onHillStep: () => undefined,
+      ...noPrompts,
+      onMoveStation: () => undefined,
+      onFlipStation: () => undefined,
+      onRenameStation: () => undefined,
+      onPlatformLength: (delta) => calls.push(delta),
+    });
+    return { platformShorter, platformLonger, platformLength, calls, ui };
+  }
+
+  it('a click on Longer asks for +1 and on Shorter for -1', () => {
+    const { platformShorter, platformLonger, calls, ui } = withPlatform();
+    ui.render({ ...named, platform: limits });
+    platformLonger.listeners.get('click')?.({});
+    platformShorter.listeners.get('click')?.({});
+    expect(calls).toEqual([1, -1]);
+  });
+
+  it('shows the length and enables each button by its own limit', () => {
+    const { platformShorter, platformLonger, platformLength, ui } = withPlatform();
+    ui.render({ ...named, platform: limits });
+    expect([platformShorter.disabled, platformLonger.disabled]).toEqual([false, false]);
+    expect(platformLength.textContent).toBe('Platform: 8 squares');
+    ui.render({ ...named, platform: { ...limits, canLonger: false } });
+    expect([platformShorter.disabled, platformLonger.disabled]).toEqual([false, true]);
+    ui.render({ ...named, platform: { ...limits, canShorter: false } });
+    expect([platformShorter.disabled, platformLonger.disabled]).toEqual([true, false]);
+  });
+
+  it('with no station named, or no platform, both are disabled and the line is empty', () => {
+    const { platformShorter, platformLonger, platformLength, calls, ui } = withPlatform();
+    ui.render({ ...named, platform: limits });
+    ui.render({ ...base, stationName: null, stationLabel: '', platform: null });
+    expect([platformShorter.disabled, platformLonger.disabled, platformLength.textContent]).toEqual([true, true, '']);
+    platformLonger.listeners.get('click')?.({});
+    expect(calls).toEqual([]);
+    ui.render({ ...named, platform: null });
+    expect([platformShorter.disabled, platformLonger.disabled]).toEqual([true, true]);
+  });
+
+  it('a question open disables both and a click calls nothing', () => {
+    const { platformShorter, platformLonger, calls, ui } = withPlatform();
+    ui.render({ ...named, platform: limits });
+    ui.render({ ...named, confirming: true, platform: limits });
+    expect([platformShorter.disabled, platformLonger.disabled]).toEqual([true, true]);
+    platformShorter.listeners.get('click')?.({});
+    platformLonger.listeners.get('click')?.({});
+    expect(calls).toEqual([]);
+  });
+
+  it('writes the line only when it changes', () => {
+    const { platformLength, ui } = withPlatform();
+    let writes = 0;
+    let text = '';
+    Object.defineProperty(platformLength, 'textContent', { get: () => text, set: (v: string) => { text = v; writes += 1; } });
+    ui.render({ ...named, platform: limits });
+    ui.render({ ...named, platform: limits });
+    expect(writes).toBe(1);
+    ui.render({ ...named, platform: { ...limits, length: 9 } });
+    expect(writes).toBe(2);
+  });
+
+  it('dispose removes both listeners, and null elements throw nothing', () => {
+    const { platformShorter, platformLonger, ui } = withPlatform();
+    ui.dispose();
+    expect(platformShorter.listeners.size + platformLonger.listeners.size).toBe(0);
+    const bare = withPlatform(true);
+    expect(() => bare.ui.render({ ...named, platform: limits })).not.toThrow();
+    expect(() => bare.ui.dispose()).not.toThrow();
+  });
+});
+
+describe('the Slope tool row', () => {
+  const base = { editing: true, tool: 'slope' as const, layer: 'track' as const, problems: '', note: null, canUndo: false, canRedo: false, hillHeight: null, confirming: false, boardSize: null, resizing: false, resize: null };
+  function withSlope() {
+    const tools = new FakeElement('DIV');
+    const slopeButton = new FakeElement('BUTTON', 'slope');
+    slopeButton.parent = tools;
+    tools.children.push(slopeButton);
+    const slope = new FakeElement('DIV');
+    const slopeRaise = new FakeElement('BUTTON');
+    const slopeLower = new FakeElement('BUTTON');
+    for (const button of [slopeRaise, slopeLower]) {
+      button.parent = slope;
+      slope.children.push(button);
+    }
+    const picked: Tool[] = [];
+    const modes: string[] = [];
+    const cancels: number[] = [];
+    const ui = attachEditControls({ tools, slope, slopeRaise, slopeLower } as unknown as Parameters<typeof attachEditControls>[0], {
+      onToggle: () => undefined,
+      onTool: (t) => picked.push(t),
+      onLayer: () => undefined,
+      onHistory: () => undefined,
+      onHillHeight: () => undefined,
+      onHillStep: () => undefined,
+      ...noPrompts,
+      onCancelDrag: () => cancels.push(1),
+      onSlopeMode: (mode) => modes.push(mode),
+    });
+    return { tools, slopeButton, slope, slopeRaise, slopeLower, picked, modes, cancels, ui };
+  }
+
+  it('the Slope button picks the tool, and so does G', () => {
+    const { tools, slopeButton, picked } = withSlope();
+    tools.listeners.get('click')?.({ target: slopeButton });
+    windowListeners.get('keydown')?.(key('g'));
+    expect(picked).toEqual(['slope', 'slope']);
+  });
+
+  it('the row is hidden unless editing with a way set, and Raise and Lower follow it in aria-pressed', () => {
+    const { slope, slopeRaise, slopeLower, ui } = withSlope();
+    ui.render({ ...base, tool: 'straight', slopeMode: null });
+    expect(slope.hidden).toBe(true);
+    ui.render({ ...base, slopeMode: 'raise' });
+    expect(slope.hidden).toBe(false);
+    expect(slopeRaise.attributes['aria-pressed']).toBe('true');
+    expect(slopeLower.attributes['aria-pressed']).toBe('false');
+    ui.render({ ...base, slopeMode: 'lower' });
+    expect(slopeRaise.attributes['aria-pressed']).toBe('false');
+    expect(slopeLower.attributes['aria-pressed']).toBe('true');
+    ui.render({ ...base, editing: false, slopeMode: 'lower' });
+    expect(slope.hidden).toBe(true);
+    ui.render({ ...base });
+    expect(slope.hidden).toBe(true);
+  });
+
+  it('Raise and Lower call onSlopeMode, but not while a question is open', () => {
+    const { slopeRaise, slopeLower, modes, ui } = withSlope();
+    ui.render({ ...base, slopeMode: 'raise' });
+    slopeLower.listeners.get('click')?.({});
+    slopeRaise.listeners.get('click')?.({});
+    expect(modes).toEqual(['lower', 'raise']);
+    ui.render({ ...base, slopeMode: 'raise', confirming: true });
+    slopeLower.listeners.get('click')?.({});
+    expect(modes).toEqual(['lower', 'raise']);
+  });
+
+  it('Escape with no question open still reaches onCancelDrag while editing', () => {
+    const { cancels, ui } = withSlope();
+    ui.render({ ...base, slopeMode: 'raise' });
+    windowListeners.get('keydown')?.(key('Escape'));
+    expect(cancels).toEqual([1]);
+  });
+
+  it('missing elements throw nothing, and dispose takes the listeners away', () => {
+    const bare = attachEditControls({} as unknown as Parameters<typeof attachEditControls>[0], { onToggle: () => undefined, onTool: () => undefined, onLayer: () => undefined, onHistory: () => undefined, onHillHeight: () => undefined, onHillStep: () => undefined, ...noPrompts });
+    expect(() => bare.render({ ...base, slopeMode: 'raise' })).not.toThrow();
+    const { slopeRaise, ui } = withSlope();
+    ui.dispose();
+    expect(slopeRaise.listeners.size).toBe(0);
+  });
+});
+
+describe('the Scenery brush rows', () => {
+  const base = { editing: true, tool: 'scenery' as const, layer: 'track' as const, problems: '', note: null, canUndo: false, canRedo: false, hillHeight: null, confirming: false, boardSize: null, resizing: false, resize: null };
+  function withBrush() {
+    const tools = new FakeElement('DIV');
+    const brushButton = new FakeElement('BUTTON', 'scenery');
+    brushButton.parent = tools;
+    tools.children.push(brushButton);
+    const brush = new FakeElement('DIV');
+    const names = ['brushTree', 'brushBuilding', 'brushErase', 'brushSmall', 'brushMedium', 'brushLarge'] as const;
+    const buttons = Object.fromEntries(names.map((n) => [n, new FakeElement('BUTTON')])) as Record<(typeof names)[number], FakeElement>;
+    for (const button of Object.values(buttons)) {
+      button.parent = brush;
+      brush.children.push(button);
+    }
+    const picked: Tool[] = [];
+    const modes: string[] = [];
+    const sizes: string[] = [];
+    const cancels: number[] = [];
+    const ui = attachEditControls({ tools, brush, ...buttons } as unknown as Parameters<typeof attachEditControls>[0], {
+      onToggle: () => undefined,
+      onTool: (t) => picked.push(t),
+      onLayer: () => undefined,
+      onHistory: () => undefined,
+      onHillHeight: () => undefined,
+      onHillStep: () => undefined,
+      ...noPrompts,
+      onCancelDrag: () => cancels.push(1),
+      onBrushMode: (mode) => modes.push(mode),
+      onBrushSize: (size) => sizes.push(size),
+    });
+    return { tools, brushButton, brush, ...buttons, picked, modes, sizes, cancels, ui };
+  }
+
+  it('the Scenery button picks the tool, and so does C', () => {
+    const { tools, brushButton, picked } = withBrush();
+    tools.listeners.get('click')?.({ target: brushButton });
+    windowListeners.get('keydown')?.(key('c'));
+    expect(picked).toEqual(['scenery', 'scenery']);
+  });
+
+  it('the rows are hidden unless editing with a brush set, and each button follows the view in aria-pressed', () => {
+    const b = withBrush();
+    b.ui.render({ ...base, tool: 'straight', brush: null });
+    expect(b.brush.hidden).toBe(true);
+    b.ui.render({ ...base, brush: { mode: 'tree', size: 'medium' } });
+    expect(b.brush.hidden).toBe(false);
+    expect([b.brushTree, b.brushBuilding, b.brushErase].map((e) => e.attributes['aria-pressed'])).toEqual(['true', 'false', 'false']);
+    expect([b.brushSmall, b.brushMedium, b.brushLarge].map((e) => e.attributes['aria-pressed'])).toEqual(['false', 'true', 'false']);
+    b.ui.render({ ...base, brush: { mode: 'erase', size: 'large' } });
+    expect([b.brushTree, b.brushBuilding, b.brushErase].map((e) => e.attributes['aria-pressed'])).toEqual(['false', 'false', 'true']);
+    expect([b.brushSmall, b.brushMedium, b.brushLarge].map((e) => e.attributes['aria-pressed'])).toEqual(['false', 'false', 'true']);
+    b.ui.render({ ...base, editing: false, brush: { mode: 'erase', size: 'large' } });
+    expect(b.brush.hidden).toBe(true);
+    b.ui.render({ ...base });
+    expect(b.brush.hidden).toBe(true);
+  });
+
+  it('the buttons call onBrushMode and onBrushSize, but not while a question is open', () => {
+    const b = withBrush();
+    b.ui.render({ ...base, brush: { mode: 'tree', size: 'medium' } });
+    b.brushBuilding.listeners.get('click')?.({});
+    b.brushErase.listeners.get('click')?.({});
+    b.brushTree.listeners.get('click')?.({});
+    b.brushSmall.listeners.get('click')?.({});
+    b.brushLarge.listeners.get('click')?.({});
+    b.brushMedium.listeners.get('click')?.({});
+    expect(b.modes).toEqual(['building', 'erase', 'tree']);
+    expect(b.sizes).toEqual(['small', 'large', 'medium']);
+    b.ui.render({ ...base, brush: { mode: 'tree', size: 'medium' }, confirming: true });
+    b.brushErase.listeners.get('click')?.({});
+    b.brushLarge.listeners.get('click')?.({});
+    expect(b.modes).toHaveLength(3);
+    expect(b.sizes).toHaveLength(3);
+  });
+
+  it('Escape with no question open still reaches onCancelDrag, and missing elements throw nothing', () => {
+    const b = withBrush();
+    b.ui.render({ ...base, brush: { mode: 'tree', size: 'medium' } });
+    windowListeners.get('keydown')?.(key('Escape'));
+    expect(b.cancels).toEqual([1]);
+    const bare = attachEditControls({} as unknown as Parameters<typeof attachEditControls>[0], { onToggle: () => undefined, onTool: () => undefined, onLayer: () => undefined, onHistory: () => undefined, onHillHeight: () => undefined, onHillStep: () => undefined, ...noPrompts });
+    expect(() => bare.render({ ...base, brush: { mode: 'tree', size: 'medium' } })).not.toThrow();
+    expect(() => b.ui.dispose()).not.toThrow();
+    expect(b.brushTree.listeners.get('click')).toBeUndefined();
   });
 });

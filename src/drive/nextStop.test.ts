@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
+
 import { goodsRun, sampleLayout } from '../layouts/sample';
-import { buildLoopPath } from '../track/path';
-import { createRoute, loopDistanceAt } from '../track/route';
-import { stationSpan, stationsOf, spanContains } from '../track/stations';
+import { stationAlong, walkMainRoute } from '../track/mainRoute';
+import { createRoute, routeStart, spansOnRoute } from '../track/route';
+import { stationRun, stationsOf, spanContains } from '../track/stations';
 import { defaultSettings, toggleTurnout, turnoutIds } from '../track/turnouts';
 import { advanceTarget, arrivalHeading, firstTarget, nextStation, nextStopText, routeOrder } from './nextStop';
 
@@ -45,7 +46,7 @@ describe('first target and advancing', () => {
   it('starts at Northfield on the sample layout, though it is not first round the loop', () => {
     // The passenger timetable leaves the goods yard out, as `startApp` does.
     const stops = stationsOf(sampleLayout).filter((s) => s.id !== goodsRun.yardId).flatMap((station) => {
-      const span = stationSpan(sampleLayout, station);
+      const span = stationAlong(sampleLayout, station);
       return span ? [{ station, span }] : [];
     });
     const order = routeOrder(stops.map((s) => ({ id: s.station.id, start: s.span.start })));
@@ -79,14 +80,16 @@ describe('the next stop matches the platform the train really reaches', () => {
   // Otherwise "Next stop" would name one station while the people board at another.
   for (const thrown of [false, true]) {
     it(`visits the passenger platforms in route order driving forward (turnouts ${thrown ? 'thrown' : 'straight'})`, () => {
-      const path = buildLoopPath(sampleLayout);
-      expect(path).not.toBeNull();
-      if (!path) return;
+      const begin = routeStart(sampleLayout);
+      expect(begin).not.toBeNull();
+      if (!begin) return;
+      const lap = walkMainRoute(sampleLayout, begin).length;
       let settings = defaultSettings(sampleLayout);
       if (thrown) for (const id of turnoutIds(sampleLayout)) settings = toggleTurnout(settings, id);
       const stops = stationsOf(sampleLayout).filter((s) => s.id !== goodsRun.yardId).flatMap((station) => {
-        const span = stationSpan(sampleLayout, station);
-        return span ? [{ id: station.id, span }] : [];
+        const span = stationAlong(sampleLayout, station);
+        const ids = (stationRun(sampleLayout, station) ?? []).map((p) => p.id);
+        return span ? [{ id: station.id, ids, span }] : [];
       });
       const order = routeOrder(stops.map((s) => ({ id: s.id, start: s.span.start })));
       const route = createRoute(sampleLayout, settings);
@@ -95,11 +98,9 @@ describe('the next stop matches the platform the train really reaches', () => {
       let distance = route.advance(0, 0, settings, 0.5, 0.5).distance;
       const visited: string[] = [];
       // Two laps in small steps.
-      for (let i = 0; i < Math.ceil((2 * path.length) / 0.05); i += 1) {
+      for (let i = 0; i < Math.ceil((2 * lap) / 0.05); i += 1) {
         distance = route.advance(distance, 0.05, settings, 0.5, 0.5).distance;
-        const along = loopDistanceAt(route, path, distance);
-        if (along === null) continue;
-        const here = stops.find((s) => spanContains(s.span, along, path.length));
+        const here = stops.find((s) => spansOnRoute(route, s.ids).some((sp) => spanContains(sp, distance)));
         if (here && visited[visited.length - 1] !== here.id) visited.push(here.id);
       }
       expect(visited.length).toBeGreaterThanOrEqual(order.length + 1);
@@ -108,4 +109,33 @@ describe('the next stop matches the platform the train really reaches', () => {
       }
     });
   }
+});
+
+describe('an open order turns back at its ends', () => {
+  const order = ['a', 'b', 'c'];
+
+  it('turns back at either end', () => {
+    expect(nextStation(order, 'c', 'forward', false)).toBe('b');
+    expect(nextStation(order, 'a', 'reverse', false)).toBe('b');
+  });
+
+  it('steps to the neighbour from the middle either way', () => {
+    expect(nextStation(order, 'b', 'forward', false)).toBe('c');
+    expect(nextStation(order, 'b', 'reverse', false)).toBe('a');
+  });
+
+  it('stays on a one-station order', () => {
+    expect(nextStation(['a'], 'a', 'forward', false)).toBe('a');
+  });
+
+  it('still wraps a closed order, by default', () => {
+    expect(nextStation(order, 'c', 'forward')).toBe('a');
+    expect(nextStation(order, 'a', 'reverse')).toBe('c');
+    expect(nextStation(order, 'c', 'forward', true)).toBe('a');
+  });
+
+  it('advanceTarget turns back at the ends when open', () => {
+    expect(advanceTarget(order, 'c', 'dwelling', 'boarded', 'forward', false)).toBe('b');
+    expect(advanceTarget(order, 'c', 'dwelling', 'boarded', 'forward')).toBe('a');
+  });
 });

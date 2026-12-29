@@ -6,8 +6,8 @@
  * the last one ended; the kind cycles crates, sacks, timber, milk and the count
  * 3, 4, 2. The allowance is a second and a half per cell of the short way round
  * plus ten seconds of grace, and pay is whole coins a unit, by kind (`PAY_PER_UNIT`).
- * Loading and unloading need the train fully stopped (speed exactly 0), wholly
- * on the main loop, with the engine's centre beside the right platform for
+ * Loading and unloading need the train fully stopped (speed exactly 0), clear of
+ * every branch's diverging leg, with the centre of any vehicle of the train (engine or wagon) beside the right platform for
  * `DWELL_SECONDS`. The clock runs from the end of loading to the end of
  * unloading and steps on the same capped frame time as the throttle, so a tab
  * left in the background neither runs it away nor skips a dwell. A late delivery
@@ -21,7 +21,6 @@
  */
 import { MAX_STEP_SECONDS, signedStep } from '../track/motion';
 import { GOODS_KINDS, describeLoad, type GoodsKind, type Load } from '../track/goods';
-import { spanContains } from '../track/stations';
 
 export const DWELL_SECONDS = 2;
 export const SECONDS_PER_CELL = 1.5;
@@ -31,6 +30,7 @@ export const PAY_PER_UNIT: Readonly<Record<GoodsKind, number>> = { crates: 20, s
 export const LATE_PAY_FLOOR_DIVISOR = 4;
 export const UNIT_CYCLE: readonly number[] = [3, 4, 2];
 
+/** A goods stop; `start`, `end` and `length` are distances along the main route (`MainRoute`). */
 export interface Stop {
   id: string;
   name: string;
@@ -41,6 +41,7 @@ export interface Stop {
 
 export interface GoodsRun {
   stops: readonly Stop[];
+  /** The main route's lap; `Infinity` on a route that is not closed. */
   loopLength: number;
 }
 
@@ -75,16 +76,18 @@ export interface DeliveryState {
 
 export interface DeliveryFrame {
   dt: number;
-  loopDistance: number;
   speed: number;
-  /** The whole train stands on the main loop. */
-  onLoop: boolean;
+  /** The ids of the stations whose platform holds the centre of any vehicle of the train. */
+  beside: readonly string[];
+  /** No part of the train stands on a turnout's diverging leg. */
+  clearOfBranches: boolean;
 }
 
 const centre = (s: Stop): number => s.start + s.length / 2;
 
-/** Cells between two platforms' centres the short way round the loop. */
+/** Cells between two platforms' centres: the short way round a closed route, the plain difference when `loopLength` is `Infinity`. */
 export function shortestBetween(a: Stop, b: Stop, loopLength: number): number {
+  if (loopLength === Number.POSITIVE_INFINITY) return Math.abs(centre(b) - centre(a));
   return Math.abs(signedStep(centre(a), centre(b), loopLength));
 }
 
@@ -155,7 +158,7 @@ export function createDelivery(stops: readonly (Stop | undefined)[], loopLength:
     kept.push(s);
   }
   if (kept.length < 2) return null;
-  if (!Number.isFinite(loopLength) || loopLength <= 0) return null;
+  if (!(loopLength > 0)) return null;
   const run: GoodsRun = { stops: kept, loopLength };
   return { run, job: makeJob(0, run), phase: 'awaiting-pickup', dwell: 0, clock: 0, delivered: 0, total: 0, lastOutcome: null };
 }
@@ -176,13 +179,13 @@ export function deliveryTarget(state: DeliveryState): Stop {
 
 /** Advances by `dt` seconds, a long frame counting as `MAX_STEP_SECONDS`. */
 export function stepDelivery(state: DeliveryState, frame: DeliveryFrame): DeliveryState {
-  const { dt, loopDistance, speed, onLoop } = frame;
+  const { dt, speed, beside, clearOfBranches } = frame;
   if (!Number.isFinite(dt) || dt <= 0) return state;
   const step = Math.min(dt, MAX_STEP_SECONDS);
   const { run, job } = state;
   const loaded = state.phase === 'carrying' || state.phase === 'unloading';
   const target = deliveryTarget(state);
-  const atTarget = onLoop && speed === 0 && spanContains(target, loopDistance, run.loopLength);
+  const atTarget = clearOfBranches && speed === 0 && beside.includes(target.id);
   const clock = loaded ? state.clock + step : state.clock;
   const dwell = atTarget ? state.dwell + step : 0;
 

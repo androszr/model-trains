@@ -3,7 +3,8 @@ import { sampleLayout } from '../layouts/sample';
 import { roadRoute } from './connectivity';
 import { pieceLength } from './geometry';
 import { buildRoadPath, type RoadPath } from './roadPath';
-import { makeLayout } from './testLayouts';
+import { withEndLevels } from './grade';
+import { makeLayout, roadHumpLayout } from './testLayouts';
 import type { Layout, Point2, RoadPiece, TrackPiece } from './types';
 
 const dist = (a: Point2, b: Point2): number => Math.hypot(a.x - b.x, a.z - b.z);
@@ -171,5 +172,59 @@ describe('buildRoadPath, a drive ending in a car park', () => {
     if (!path) throw new Error('expected a drive');
     expect(path.pieceIds).toEqual(['a', 'p']);
     expect(path.length).toBeCloseTo(2, 9);
+  });
+});
+
+describe('road heights on the drive', () => {
+  const atMiddle = (path: RoadPath, id: string, lane = 0) => {
+    const i = path.pieceIds.indexOf(id);
+    const start = path.starts[i] as number;
+    const next = path.starts[i + 1] ?? path.length;
+    return path.poseAt((start + next) / 2, lane);
+  };
+  const hump = (): RoadPath => {
+    const path = buildRoadPath(roadHumpLayout());
+    if (!path) throw new Error('expected a road');
+    return path;
+  };
+
+  it('rides at 0 off the hump, at the level top on it, and halfway on a ramp', () => {
+    const path = hump();
+    expect(atMiddle(path, 'rh-0').y).toBe(0);
+    expect(atMiddle(path, 'rh-9').y).toBe(0);
+    expect(atMiddle(path, 'rh-4').y).toBeCloseTo(0.05, 12);
+    expect(atMiddle(path, 'rh-5').y).toBeCloseTo(0.05, 12);
+    expect(atMiddle(path, 'rh-3').y).toBeCloseTo(0.025, 12);
+  });
+
+  it('tilts atan(0.05) on the ramps with the sign of the change of height along the drive, and not at all elsewhere', () => {
+    const path = hump();
+    expect(atMiddle(path, 'rh-3').pitch).toBeCloseTo(Math.atan(0.05), 12);
+    expect(atMiddle(path, 'rh-6').pitch).toBeCloseTo(-Math.atan(0.05), 12);
+    for (const id of ['rh-0', 'rh-4', 'rh-5', 'rh-9']) expect(atMiddle(path, id).pitch).toBe(0);
+  });
+
+  it('does not change height with the lane', () => {
+    const path = hump();
+    expect(atMiddle(path, 'rh-4', 0.1).y).toBe(atMiddle(path, 'rh-4', -0.1).y);
+    expect(atMiddle(path, 'rh-3', 0.1).pitch).toBe(atMiddle(path, 'rh-3').pitch);
+  });
+
+  it('climbs and descends the reversed west leg of the shipped map and never reports -0', () => {
+    const ends: Record<string, [number, number]> = { 'r-west-10': [0, 1], 'r-west-11': [1, 1], 'r-west-12': [1, 1], 'r-west-13': [1, 1], 'r-west-14': [1, 1], 'r-west-15': [1, 0] };
+    const layout: Layout = {
+      ...sampleLayout,
+      road: (sampleLayout.road ?? []).map((p) => (ends[p.id] ? withEndLevels(p, (ends[p.id] as [number, number])[0], (ends[p.id] as [number, number])[1]) : p)),
+    };
+    const path = buildRoadPath(layout);
+    if (!path) throw new Error('expected a road');
+    expect(atMiddle(path, 'r-west-15').pitch).toBeGreaterThan(0);
+    expect(atMiddle(path, 'r-west-10').pitch).toBeLessThan(0);
+    expect(atMiddle(path, 'r-west-12').y).toBeCloseTo(0.05, 12);
+    for (const id of ['r-west-20', 'r-west-5', 'r-north-0']) {
+      const pose = atMiddle(path, id);
+      expect(Object.is(pose.y, 0)).toBe(true);
+      expect(Object.is(pose.pitch, 0)).toBe(true);
+    }
   });
 });

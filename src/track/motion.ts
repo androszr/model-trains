@@ -56,3 +56,19 @@ export function advanceAlong(distance: number, speed: number, elapsedSeconds: nu
   const start = Number.isFinite(distance) ? distance : 0;
   return start + (Number.isFinite(speed) ? speed * elapsed : 0);
 }
+
+/**
+ * The fastest the train may go with `room` cells left before a buffer stop and
+ * `braking` cells/s² to stop with: `√(2 · braking · room)`, further capped so
+ * one frame (`elapsedSeconds`, capped at `MAX_STEP_SECONDS` as `advanceAlong`
+ * caps it) never carries it past the room, which lands the last frame exactly
+ * on the stand-off. `Infinity` when there is no buffer stop in view (room
+ * `Infinity` or NaN); 0 when the room is used up.
+ */
+export function approachLimit(room: number, braking: number, elapsedSeconds: number): number {
+  if (room === Infinity || Number.isNaN(room)) return Infinity;
+  if (room <= 1e-9) return 0;
+  const brake = Math.sqrt(2 * Math.max(braking, 0) * room);
+  const e = Number.isFinite(elapsedSeconds) ? Math.min(elapsedSeconds, MAX_STEP_SECONDS) : 0;
+  return e > 0 ? Math.min(brake, room / e) : brake;
+}

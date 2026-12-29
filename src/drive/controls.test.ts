@@ -5,7 +5,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { attachThrottleControls, attachTrainControls, attachWagonControls } from './controls';
 import type { WagonChange } from './consist';
-import { createThrottle, notchUp, type ThrottleAction } from './throttle';
+import type { DriveButton } from './driveBar';
+import { createThrottle, notchUp } from './throttle';
 import type { TrainKind } from './train';
 
 type Listener = (event: unknown) => void;
@@ -93,51 +94,59 @@ afterEach(() => {
 
 function setup() {
   const panel = new FakeElement('DIV');
-  const readout = new FakeElement('OUTPUT');
   const faster = new FakeElement('BUTTON', 'notch-up');
   const stop = new FakeElement('BUTTON', 'stop');
+  const word = new FakeElement('SPAN');
   faster.parent = panel;
   stop.parent = panel;
-  const actions: ThrottleAction[] = [];
+  Object.assign(panel, { querySelector: () => stop });
+  Object.assign(stop, { querySelector: () => word });
+  const actions: DriveButton[] = [];
   const gauge = new FakeElement('DIV');
-  const ui = attachThrottleControls(
-    panel as unknown as HTMLElement,
-    readout as unknown as HTMLElement,
-    (a) => actions.push(a),
-    gauge as unknown as HTMLElement,
-  );
-  return { panel, readout, gauge, faster, stop, actions, ui };
+  const ui = attachThrottleControls(panel as unknown as HTMLElement, (a) => actions.push(a), gauge as unknown as HTMLElement);
+  return { panel, word, gauge, faster, stop, actions, ui };
 }
 
 describe('attachThrottleControls', () => {
-  it('paints the gauge: lit notch, target marker and empty bar', () => {
+  it('paints the speed bar', () => {
     const { gauge, ui } = setup();
-    ui.render(notchUp(createThrottle()));
-    expect(gauge.dataset.notch).toBe('1');
-    expect(gauge.style.properties.get('--target')).toBe('0.200');
+    ui.render(notchUp(createThrottle()), 'stop');
     expect(gauge.style.properties.get('--speed')).toBe('0.000');
   });
 
   it('writes the gauge only when a value changes', () => {
     const { gauge, ui } = setup();
     const state = notchUp(createThrottle());
-    ui.render(state);
+    ui.render(state, 'stop');
     const writes = gauge.style.writes;
-    ui.render(state);
+    ui.render(state, 'stop');
     expect(gauge.style.writes).toBe(writes);
   });
 
-  it('renders without a gauge', () => {
-    const panel = new FakeElement('DIV');
-    const readout = new FakeElement('OUTPUT');
-    const ui = attachThrottleControls(panel as unknown as HTMLElement, readout as unknown as HTMLElement, () => undefined);
-    expect(() => ui.render(notchUp(createThrottle()))).not.toThrow();
+  it('paints the big button with its face and word', () => {
+    const { stop, word, ui } = setup();
+    ui.render(createThrottle(), 'go');
+    expect([stop.dataset.face, word.textContent]).toEqual(['go', 'GO']);
+    ui.render(notchUp(createThrottle()), 'stop');
+    expect([stop.dataset.face, word.textContent]).toEqual(['stop', 'STOP']);
+  });
+
+  it('renders without a panel or a gauge', () => {
+    const ui = attachThrottleControls(null, () => undefined);
+    expect(() => ui.render(notchUp(createThrottle()), 'stop')).not.toThrow();
+  });
+
+  it('a click on the big button presses GO or STOP, and Space only stops', () => {
+    const { panel, stop, actions } = setup();
+    panel.listeners.get('click')?.({ target: stop });
+    windowListeners.get('keydown')?.({ key: ' ', code: 'Space', repeat: false, altKey: false, ctrlKey: false, metaKey: false, target: null, preventDefault: () => undefined });
+    expect(actions).toEqual(['go-stop', 'stop']);
   });
 
   it('a click on a panel button sends its action', () => {
     const { panel, faster, actions } = setup();
     panel.listeners.get('click')?.({ target: faster });
-    expect(actions).toEqual(['notch-up']);
+    expect(actions).toEqual(['faster']);
   });
 
   it('a click on a key cap inside a button sends that button\'s action', () => {
@@ -145,7 +154,7 @@ describe('attachThrottleControls', () => {
     const cap = new FakeElement('KBD');
     cap.parent = faster;
     panel.listeners.get('click')?.({ target: cap });
-    expect(actions).toEqual(['notch-up']);
+    expect(actions).toEqual(['faster']);
   });
 
   it('a mouse press keeps focus off the clicked button', () => {
@@ -183,15 +192,12 @@ describe('attachThrottleControls', () => {
       target: null,
       preventDefault,
     });
-    expect(actions).toEqual(['notch-up']);
+    expect(actions).toEqual(['faster']);
     expect(preventDefault).toHaveBeenCalledOnce();
   });
 
-  it('paints the readout and the phase, and dispose removes every listener', () => {
-    const { panel, readout, ui } = setup();
-    ui.render(notchUp(createThrottle()));
-    expect(readout.textContent).toBe('Forward · notch 1 of 5');
-    expect(panel.dataset.phase).toBe('running');
+  it('dispose removes every listener', () => {
+    const { panel, ui } = setup();
     ui.dispose();
     expect(panel.listeners.size).toBe(0);
     expect(windowListeners.size).toBe(0);

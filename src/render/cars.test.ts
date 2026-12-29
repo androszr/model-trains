@@ -2,6 +2,7 @@ import { Box3, Group, Mesh, MeshStandardMaterial, type Object3D } from 'three';
 import { describe, expect, it } from 'vitest';
 import { CAR_LENGTH, CAR_WIDTH, type CarPose } from '../track/cars';
 import { buildCars, CAR_HEIGHT_MAX, carHeightAt, findCars, placeCars } from './cars';
+import { must } from '../track/testLayouts';
 import { PALETTE } from './palette';
 
 function child(parent: Object3D, name: string): Object3D {
@@ -140,5 +141,25 @@ describe('carHeightAt', () => {
   });
   it('is the road height with no decks', () => {
     expect(carHeightAt(6, 0.015, [])).toBe(0.015);
+  });
+});
+
+describe('placeCars on a climbing road', () => {
+  it('lifts the car by the pose height and tilts it nose-up about its own side axis', () => {
+    const cars = buildCars(1);
+    placeCars(cars, [{ position: { x: 4, z: 2 }, yaw: 1, distance: 0, y: 0.05, pitch: 0.05 }], 0.015, []);
+    const car = must(cars.children[0]);
+    expect(car.position.y).toBeCloseTo(carHeightAt(0, 0.015, []) + 0.05, 12);
+    expect(car.rotation.z).toBeCloseTo(0.05, 12);
+    expect(car.rotation.y).toBeCloseTo(1, 12);
+    expect(car.rotation.order).toBe('YZX');
+  });
+
+  it('places a pose without them as before', () => {
+    const cars = buildCars(1);
+    placeCars(cars, [{ position: { x: 4, z: 2 }, yaw: 1, distance: 0 }], 0.015, []);
+    const car = must(cars.children[0]);
+    expect(car.position.y).toBe(carHeightAt(0, 0.015, []));
+    expect(car.rotation.z).toBe(0);
   });
 });

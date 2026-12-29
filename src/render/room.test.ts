@@ -1,13 +1,14 @@
-import { Box3, Group, Mesh, MeshStandardMaterial, NearestFilter, type Object3D, Quaternion, Vector3 } from 'three';
+import { Box3, Group, Mesh, type MeshBasicMaterial, MeshStandardMaterial, NearestFilter, type Object3D, Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { sampleLayout } from '../layouts/sample';
 import { boardSize } from '../track/geometry';
 import { FRAME_MARGIN, SLAB_BOTTOM } from './board';
-import { collectGlow, collectSkyPanes } from './daylight';
+import { collectGlow, collectRoomSurfaces, collectSkyPanes } from './daylight';
 import { HAND_LIFT, HEAD_BOB, idlePose } from './idle';
 import { animatePerson, HAND_REST_Y, HEAD_REST_Y, PERSON_NAME } from './person';
-import { APRON_HEIGHT, buildRoom, ROOM_NAME } from './room';
-import { boxInView, CEILING_HEIGHT, deskView, GROUP_FLOOR, roomBox, TABLE_HEIGHT } from './roomCamera';
+import { APRON_HEIGHT, buildRoom, ROOM_NAME, WALL_THICKNESS } from './room';
+import { boxInView, CEILING_HEIGHT, deskView, GROUP_FLOOR, roomBox, TABLE_HEIGHT, windowOpening } from './roomCamera';
+import { WINDOW_GLASS_NAME } from './windowGlass';
 
 const size = boardSize(sampleLayout);
 const bounds = roomBox(size);
@@ -143,17 +144,28 @@ describe('buildRoom', () => {
     expect(find(room, 'laptop-screen').userData.glow).toEqual({ day: 0.5, dusk: 1.2, night: 1.6 });
   });
 
-  it('has one sky pane, in the east wall opening, fully below the ceiling and outside the room', () => {
+  it('has one faint glass pane in the east wall opening and no opaque sky pane', () => {
     const room = built();
-    const panes = collectSkyPanes(room);
-    expect(panes.map((p) => p.name)).toEqual(['window-pane']);
-    const box = boxOf(panes[0] as Mesh);
-    expect(box.min.z).toBeGreaterThanOrEqual(15 - 1e-9);
-    expect(box.max.z).toBeLessThanOrEqual(45 + 1e-9);
-    expect(box.min.y).toBeCloseTo(-TABLE_HEIGHT + 22, 9);
-    expect(box.max.y).toBeCloseTo(-TABLE_HEIGHT + 52, 9);
-    expect(box.max.y).toBeLessThan(bounds.maxY);
-    expect(box.min.x).toBeGreaterThan(bounds.maxX);
+    expect(collectSkyPanes(room)).toEqual([]);
+    expect(room.getObjectByName('window-pane')).toBeUndefined();
+    const glass = find(room, WINDOW_GLASS_NAME);
+    expect(glass.parent).toBe(find(room, 'window'));
+    const mesh = find(glass, 'glass') as Mesh;
+    const box = boxOf(mesh);
+    const opening = windowOpening(bounds);
+    expect(box.min.y).toBeGreaterThanOrEqual(opening.minY - 1e-9);
+    expect(box.max.y).toBeLessThanOrEqual(opening.maxY + 1e-9);
+    expect(box.min.z).toBeGreaterThanOrEqual(opening.minZ - 1e-9);
+    expect(box.max.z).toBeLessThanOrEqual(opening.maxZ + 1e-9);
+    expect(box.min.x).toBeGreaterThanOrEqual(bounds.maxX);
+    expect(box.max.x).toBeLessThanOrEqual(bounds.maxX + WALL_THICKNESS);
+    const material = mesh.material as MeshBasicMaterial;
+    expect(material.transparent).toBe(true);
+    expect(material.opacity).toBeLessThan(0.2);
+    expect(mesh.castShadow).toBe(false);
+    expect(mesh.receiveShadow).toBe(false);
+    const names = [...collectRoomSurfaces(room), ...collectGlow(room), ...collectSkyPanes(room)].map((m) => m.name);
+    for (const name of names) expect(name === 'glass' || name.startsWith('reflection-')).toBe(false);
   });
 
   it('seats the person under the ceiling with the hands on the laptop', () => {
@@ -210,7 +222,7 @@ describe('buildRoom', () => {
   it('puts the desk against the east wall under the window and the board near the north-west corner', () => {
     const room = built();
     const desk = boxOf(find(room, 'desk-top'));
-    const pane = boxOf(find(room, 'window-pane'));
+    const pane = boxOf(find(room, 'glass'));
     expect(bounds.maxX - desk.max.x).toBeLessThan(2);
     expect((desk.min.z + desk.max.z) / 2).toBeCloseTo((pane.min.z + pane.max.z) / 2, 6);
     expect(-size.width / 2 - bounds.minX).toBeGreaterThanOrEqual(15);

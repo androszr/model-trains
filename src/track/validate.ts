@@ -1,7 +1,9 @@
 import { MAX_HILL_HEIGHT, MIN_HILL_HEIGHT, MIN_HILL_WIDTH_CELLS } from './constants';
-import { roadConnected, traceLoops, traceSiding } from './connectivity';
+import { roadConnected, trackNetworks } from './connectivity';
+import { bridgeIssues } from './bridges';
+import { gradeIssues, roadGradeIssues } from './grade';
 import { orderedTunnelSpan, tunnelAxis } from './hill';
-import { allPortsOf, cellKey, headingStep, isPieceKind, isRoadKind, isRotation, isTurnout, oppositeHeading, portsOf } from './pieces';
+import { allPortsOf, cellKey, crossAtRightAngles, headingStep, isPieceKind, isRoadKind, isRotation, oppositeHeading, portsOf, roadPortsOf } from './pieces';
 import { orderRun } from './stations';
 import type { CellRect, Heading, Layout, LayoutIssue, RoadPiece, TrackPiece } from './types';
 
@@ -56,13 +58,15 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
   const structures = asArray(root.structures).map(asRecord);
   // Optional: a layout stored before roads existed has no `road` key.
   const road = asArray(root.road).map(asRecord);
+  // Optional and additive: absent means no street furniture.
+  const furniture = asArray(root.furniture).map(asRecord);
   // Optional: absent means no hill. Anything else present is read, never trusted.
   const hill = root.hill === undefined ? undefined : asRecord(root.hill);
 
   // Ids share one namespace: scenery and structures are named by id in the scene.
   const seenIds = new Set<string>();
   const reported = new Set<string>();
-  for (const item of [...pieces, ...road, ...scenery, ...structures, ...(hill ? [hill] : [])]) {
+  for (const item of [...pieces, ...road, ...scenery, ...furniture, ...structures, ...(hill ? [hill] : [])]) {
     const id = String(item.id);
     if (seenIds.has(id) && !reported.has(id)) {
       reported.add(id);
@@ -75,6 +79,9 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
   const placed: TrackPiece[] = [];
   const cells = new Map<string, TrackPiece[]>();
   const occupied = new Set<string>();
+  /** Squares reported as an overlap, so a stray piece there is not reported twice. */
+  const overlapped = new Set<string>();
+  const soundSet = new Set<TrackPiece>();
 
   for (const piece of pieces) {
     const id = String(piece.id);
@@ -112,8 +119,17 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
     }
     const key = cellKey(col, row);
     const inCell = cells.get(key) ?? [];
-    if (inCell.length > 0) {
-      const first = inCell[0];
+    const first = inCell[0];
+    // Two plain straights at right angles are a bridge pair, not an overlap; the bridge checker judges the heights.
+    const crossing =
+      kindOk &&
+      rotationOk &&
+      inCell.length === 1 &&
+      first !== undefined &&
+      soundSet.has(first) &&
+      crossAtRightAngles(first, { kind, rotation });
+    if (inCell.length > 0 && !crossing) {
+      overlapped.add(key);
       issues.push({
         code: 'overlap',
         id,
@@ -123,6 +139,7 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
     if (kindOk && rotationOk) {
       const sound: TrackPiece = { id, kind, col, row, rotation };
       inCell.push(sound);
+      soundSet.add(sound);
       placed.push(sound);
     } else {
       // An unreadable piece still fills its square for the overlap check.
@@ -141,115 +158,33 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
         const back = oppositeHeading(port);
         const neighbours = inBoard(col, row) ? (cells.get(cellKey(col, row)) ?? []) : [];
         const joined = neighbours.some((other) => readable.has(other) && allPortsOf(other).includes(back));
-        if (!joined) {
-          const why = !inBoard(col, row)
-            ? 'runs off the edge of the board'
-            : neighbours.length === 0
-              ? 'leads to an empty square'
-              : 'meets a piece that does not connect back';
+        // A loose end on an empty square or the board edge is a dead end and allowed;
+        // only a piece that does not connect back is a fault.
+        if (!joined && neighbours.length > 0) {
           issues.push({
             code: 'dangling-port',
             id: piece.id,
-            message: `Track piece "${piece.id}" has a loose end on its ${port} side: it ${why}.`,
+            message: `Track piece "${piece.id}" has a loose end on its ${port} side: it meets a piece that does not connect back.`,
           });
         }
       }
     }
   }
 
-  // Turnouts: the through route must form one closed main line, every branch
-  // must leave it and rejoin it at another turnout, and nothing may be left over.
-  const turnouts = placed.filter((piece) => isTurnout(piece.kind));
-  if (boardOk && turnouts.length > 0) {
-    // Traced over the pieces read above, so ids are the same strings everywhere
-    // and a piece already refused (off the board, unreadable) plays no part.
-    const soundTrack: Layout = { ...layout, pieces: placed };
-    const loops = traceLoops(soundTrack);
-    const onLoop = new Map<string, number>();
-    loops.forEach((ids, index) => ids.forEach((id) => onLoop.set(id, index)));
-    const mainIndexes = new Set(turnouts.map((t) => onLoop.get(t.id)).filter((i): i is number => i !== undefined));
-    const firstTurnout = turnouts[0] as TrackPiece;
-    const mainLoop = mainIndexes.size === 1 ? [...mainIndexes][0] : undefined;
-    const square = (piece: TrackPiece): string => `column ${piece.col}, row ${piece.row}`;
-
-    for (const turnout of turnouts) {
-      if (!onLoop.has(turnout.id)) {
+  // The track must be one joined-up network: branches, dead ends and several
+  // loops are fine, a stretch not joined to the largest group is not.
+  if (boardOk && placed.length > 0) {
+    const networks = trackNetworks({ ...layout, pieces: placed });
+    const main = new Set(networks[0] ?? []);
+    for (const piece of placed) {
+      // A piece sharing its square is already reported as an overlap; once is enough.
+      const shared = overlapped.has(cellKey(piece.col, piece.row));
+      if (!main.has(piece.id) && !shared) {
         issues.push({
-          code: 'main-route',
-          id: turnout.id,
-          message: `Turnout "${turnout.id}" at ${square(turnout)} is not on the main line: its straight-through route does not join a closed loop.`,
+          code: 'stray-piece',
+          id: piece.id,
+          message: `Track piece "${piece.id}" at column ${piece.col}, row ${piece.row} is not joined to the rest of the track.`,
         });
-      }
-    }
-    if (mainIndexes.size > 1) {
-      issues.push({
-        code: 'main-route',
-        id: firstTurnout.id,
-        message: `The turnouts lie on ${mainIndexes.size} separate loops; the main line must be one closed loop.`,
-      });
-    }
-
-    const covered = new Set<string>(mainLoop === undefined ? [] : (loops[mainLoop] ?? []));
-    // Whether the main line's travel order meets each of its turnouts toe first.
-    // A siding between two turnouts met the same way round would turn a train back the way it came.
-    const toeFirst = new Map<string, boolean>();
-    const mainIds = mainLoop === undefined ? [] : (loops[mainLoop] ?? []);
-    mainIds.forEach((id, index) => {
-      const here = placed.find((p) => p.id === id);
-      const before = placed.find((p) => p.id === mainIds[(index - 1 + mainIds.length) % mainIds.length]);
-      if (!here || !before || !isTurnout(here.kind)) return;
-      const [toe] = portsOf(here);
-      const step = headingStep(toe);
-      toeFirst.set(id, here.col + step.dcol === before.col && here.row + step.drow === before.row);
-    });
-    const reversing = new Set<string>();
-    for (const turnout of turnouts) {
-      const siding = traceSiding(soundTrack, turnout.id);
-      if (mainLoop !== undefined && onLoop.get(turnout.id) === mainLoop) siding.pieceIds.forEach((id) => covered.add(id));
-      const other = siding.endId === undefined ? undefined : placed.find((p) => p.id === siding.endId);
-      const where = `Turnout "${turnout.id}" at ${square(turnout)}`;
-      if (siding.end === 'self') {
-        issues.push({ code: 'siding', id: turnout.id, message: `${where} has a branch that comes back into the same turnout.` });
-      } else if (siding.end === 'repeat') {
-        issues.push({ code: 'siding', id: turnout.id, message: `${where} has a branch that runs into a piece it has already passed.` });
-      } else if (siding.end === 'main-port') {
-        issues.push({
-          code: 'siding',
-          id: turnout.id,
-          message: `${where} has a branch that joins turnout "${siding.endId}" on its main line instead of its branch.`,
-        });
-      } else if (siding.end === 'rejoins' && other && mainLoop !== undefined && onLoop.get(other.id) !== mainLoop) {
-        issues.push({
-          code: 'siding',
-          id: turnout.id,
-          message: `${where} has a branch that ends at turnout "${other.id}", which is not on the main line.`,
-        });
-      } else if (
-        siding.end === 'rejoins' &&
-        other &&
-        toeFirst.has(turnout.id) &&
-        toeFirst.get(turnout.id) === toeFirst.get(other.id) &&
-        !reversing.has(other.id)
-      ) {
-        reversing.add(turnout.id);
-        issues.push({
-          code: 'siding',
-          id: turnout.id,
-          message: `${where} and turnout "${other.id}" face the same way round the main line, so a train taking the branch between them would come back the way it came.`,
-        });
-      }
-    }
-    if (mainLoop !== undefined) {
-      for (const piece of placed) {
-        // A piece sharing its square is already reported as an overlap; once is enough.
-        const shared = (cells.get(cellKey(piece.col, piece.row))?.length ?? 0) > 1;
-        if (!covered.has(piece.id) && !shared) {
-          issues.push({
-            code: 'stray-piece',
-            id: piece.id,
-            message: `Track piece "${piece.id}" at ${square(piece)} is on neither the main line nor a branch.`,
-          });
-        }
       }
     }
   }
@@ -259,8 +194,11 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
   const roadCells = new Map<string, string>();
   const soundRoad: { id: string; col: number; row: number }[] = [];
   const soundPieces: RoadPiece[] = [];
-  // A piece on a board square whose kind or turn cannot be read, or two pieces
-  // on one square, leave the road's shape unknown there: a gap check would
+  // The sound road pieces on each square, so two straights crossing at right angles (a road bridge) are not an overlap.
+  const soundOn = new Map<string, RoadPiece[]>();
+  // A piece that is misplaced (not on a whole square, or off the board), one
+  // whose kind or turn cannot be read, or two pieces on one square that are not
+  // a road bridge, leave the road's shape unknown there: a gap check would
   // blame the sound pieces beyond it for that one mistake.
   let roadShapeUnknown = false;
   for (const piece of road) {
@@ -281,6 +219,7 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
     }
     const { col, row } = piece;
     if (!isWholeNumber(col) || !isWholeNumber(row)) {
+      roadShapeUnknown = true;
       issues.push({
         code: 'road-out-of-bounds',
         id,
@@ -289,6 +228,7 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
       continue;
     }
     if (boardOk && !inBoard(col, row)) {
+      roadShapeUnknown = true;
       issues.push({
         code: 'road-out-of-bounds',
         id,
@@ -298,7 +238,13 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
     }
     const key = cellKey(col, row);
     const first = roadCells.get(key);
-    if (first !== undefined) {
+    const here = soundOn.get(key) ?? [];
+    const crossesFirst =
+      kindOk &&
+      rotationOk &&
+      here.length === 1 &&
+      crossAtRightAngles(here[0] as RoadPiece, { kind, rotation });
+    if (first !== undefined && !crossesFirst) {
       roadShapeUnknown = true;
       issues.push({
         code: 'road-overlap',
@@ -306,10 +252,12 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
         message: `Road pieces "${first}" and "${id}" are both on column ${col}, row ${row}.`,
       });
     } else {
-      roadCells.set(key, id);
+      if (first === undefined) roadCells.set(key, id);
       if (kindOk && rotationOk) {
+        const sound: RoadPiece = { id, kind, col, row, rotation, sidewalks: piece.sidewalks === true };
         soundRoad.push({ id, col, row });
-        soundPieces.push({ id, kind, col, row, rotation, sidewalks: piece.sidewalks === true });
+        soundPieces.push(sound);
+        soundOn.set(key, [...here, sound]);
       } else {
         roadShapeUnknown = true;
       }
@@ -390,6 +338,8 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
 
   // Platform squares of every station that could be laid out: the road may not run across them, and the hill's check reads them too.
   const platformCells = new Map<string, string>();
+  /** Piece id → the first station that names it; a second station naming it is `station-overlap`. */
+  const claimedPieces = new Map<string, string>();
   for (const structure of structures) {
     const id = String(structure.id);
     if (structure.kind !== 'station') {
@@ -410,6 +360,18 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
         });
       } else {
         run.push(piece);
+      }
+      if (typeof pieceId === 'string') {
+        const owner = claimedPieces.get(pieceId);
+        if (owner === undefined) {
+          claimedPieces.set(pieceId, id);
+        } else if (owner !== id) {
+          issues.push({
+            code: 'station-overlap',
+            id,
+            message: `Station "${id}" shares track piece "${pieceId}" with station "${owner}".`,
+          });
+        }
       }
     }
     if (!piecesOk) continue;
@@ -437,7 +399,16 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
       const col = piece.col + step.dcol;
       const row = piece.row + step.drow;
       const key = cellKey(col, row);
-      platformCells.set(key, id);
+      const holder = platformCells.get(key);
+      if (holder !== undefined && holder !== id) {
+        issues.push({
+          code: 'station-overlap',
+          id,
+          message: `Station "${id}" has its platform on the platform of station "${holder}" at column ${col}, row ${row}.`,
+        });
+      } else {
+        platformCells.set(key, id);
+      }
       const roadId = roadCells.get(key);
       if (roadId !== undefined) {
         issues.push({
@@ -469,9 +440,85 @@ export function validateLayout(layout: Layout): LayoutIssue[] {
     }
   }
 
+  // Street furniture: a fence stands on a house's square, a lamp on a pavement.
+  const furnitureSpots = new Map<string, string>();
+  for (const item of furniture) {
+    const id = String(item.id);
+    const kind = item.kind;
+    if (kind !== 'fence' && kind !== 'lamp') {
+      issues.push({ code: 'unknown-kind', id, message: `Street furniture "${id}" is of an unknown kind ${describe(kind)}; it must be a fence or a lamp.` });
+    }
+    const { col, row, side } = item;
+    if (!isWholeNumber(col) || !isWholeNumber(row)) {
+      issues.push({
+        code: 'furniture-out-of-bounds',
+        id,
+        message: `Street furniture "${id}" is not on a whole square (column ${describe(col)}, row ${describe(row)}).`,
+      });
+      continue;
+    }
+    if (boardOk && !inBoard(col, row)) {
+      issues.push({
+        code: 'furniture-out-of-bounds',
+        id,
+        message: `Street furniture "${id}" at column ${col}, row ${row} is off the board.`,
+      });
+      continue;
+    }
+    if (!isHeading(side)) {
+      issues.push({
+        code: 'furniture-out-of-bounds',
+        id,
+        message: `Street furniture "${id}" has side ${describe(side)}; it must be N, E, S or W.`,
+      });
+      continue;
+    }
+    if (kind !== 'fence' && kind !== 'lamp') continue;
+    const key = cellKey(col, row);
+    if (kind === 'fence') {
+      if (sceneryCells.get(key)?.kind !== 'building') {
+        issues.push({
+          code: 'fence-off-plot',
+          id,
+          message: `Fence "${id}" at column ${col}, row ${row} is not on a house's square; a garden fence stands on the square of a building.`,
+        });
+      }
+    } else {
+      const piece = soundPieces.find((p) => p.col === col && p.row === row);
+      let problem: string | undefined;
+      if (!piece) problem = 'there is no road there';
+      else if (piece.kind === 'curve') problem = 'a curve has no straight pavement for a lamp';
+      else if (piece.kind === 'car-park' || piece.kind === 'car-park-annex') problem = 'a car park has no pavement';
+      else if (piece.sidewalks !== true) problem = 'the road there has no pavement';
+      else if (roadPortsOf(piece).includes(side)) problem = `the ${side} side is where the road leaves the square, with no pavement across it`;
+      if (problem !== undefined) {
+        issues.push({
+          code: 'lamp-off-pavement',
+          id,
+          message: `Lamp "${id}" at column ${col}, row ${row} does not stand on a pavement: ${problem}.`,
+        });
+      }
+    }
+    const spot = `${key}:${side}`;
+    const other = furnitureSpots.get(spot);
+    if (other !== undefined) {
+      issues.push({
+        code: 'furniture-overlap',
+        id,
+        message: `Street furniture "${other}" and "${id}" both stand on the ${side} side of column ${col}, row ${row}.`,
+      });
+    } else {
+      furnitureSpots.set(spot, id);
+    }
+  }
+
   if (hill) {
     issues.push(...validateHill(hill, { placed, cells, scenery, roadCells, platformCells, boardOk, inBoard }));
   }
+
+  issues.push(...gradeIssues(layout));
+  issues.push(...roadGradeIssues(layout));
+  issues.push(...bridgeIssues(layout));
 
   return issues;
 }

@@ -1,13 +1,14 @@
 /**
  * Stations on a layout, as track logic: which pieces a station serves, in
- * order, which cells its platform stands on and where along the loop its
- * platform begins and ends. Renderer-free; the checker and the renderer both
+ * order, which cells its platform stands on, and whether a distance lies beside
+ * it. Where along the route a platform lies is `mainRoute.ts`'s and
+ * `spansOnRoute`'s business. Renderer-free; the checker and the renderer both
  * read the same rules from here.
  */
-import { traceLoops } from './connectivity';
-import { pieceLength } from './geometry';
-import { headingStep, roadPortsOf } from './pieces';
-import type { Layout, Station, TrackPiece } from './types';
+import type { Cell } from './geometry';
+import { crossAtRightAngles, headingStep, roadPortsOf } from './pieces';
+import { trackCells } from './trackCells';
+import type { Heading, Layout, RoadPiece, Station, TrackPiece } from './types';
 
 /** The layout's stations; a layout without `structures` has none. */
 export function stationsOf(layout: Layout): Station[] {
@@ -119,53 +120,20 @@ export function forecourtHasStreet(layout: Layout, station: Station): boolean {
 }
 
 /**
- * Where the platform lies along the loop: its pieces in travel order, the
- * distance along `traceLoops(layout)[0]` at which the first begins, where the
- * last ends, and `end − start`. `undefined` when the layout is not one loop or
- * the run is not a consecutive stretch of it.
+ * Whether `distance` lies within the platform's stretch, ends included. With a
+ * finite `loopLength` it is wrapped into `[0, loopLength)` as `advanceDistance`
+ * does, and a span running past the loop's end (`end > loopLength`) is
+ * tolerated: it covers both its halves. The default, `Infinity`, is no wrap:
+ * the distance and the span are on one line. Anything not finite (but the
+ * default length), or a loop of no length, is `false`.
  */
-export function stationSpan(
-  layout: Layout,
-  station: Station,
-): { pieceIds: string[]; start: number; end: number; length: number } | undefined {
-  const run = stationRun(layout, station);
-  const loops = traceLoops(layout);
-  const loop = loops[0];
-  if (!run || loops.length !== 1 || !loop) return undefined;
-  const wanted = new Set(run.map((p) => p.id));
-  const byId = new Map<string, TrackPiece>();
-  for (const piece of layout.pieces) if (!byId.has(piece.id)) byId.set(piece.id, piece);
-  const size = loop.length;
-  if (run.length >= size) return undefined;
-
-  // The slice starts where a station piece follows a piece that is not one.
-  const first = loop.findIndex((id, i) => wanted.has(id) && !wanted.has(loop[(i - 1 + size) % size] ?? ''));
-  if (first < 0) return undefined;
-  const pieceIds: string[] = [];
-  for (let k = 0; k < run.length; k += 1) {
-    const id = loop[(first + k) % size];
-    if (id === undefined || !wanted.has(id)) return undefined;
-    pieceIds.push(id);
-  }
-
-  let start = 0;
-  for (let i = 0; i < first; i += 1) {
-    const piece = byId.get(loop[i] ?? '');
-    if (!piece) return undefined;
-    start += pieceLength(piece);
-  }
-  const length = run.reduce((sum, p) => sum + pieceLength(p), 0);
-  return { pieceIds, start, end: start + length, length };
-}
-
-/**
- * Whether `distance` (wrapped into `[0, loopLength)` as `advanceDistance`
- * does) lies within the platform's stretch. A span running past the loop's end
- * (`end > loopLength`) is tolerated: it covers both its halves. Anything not
- * finite, or a loop of no length, is `false`.
- */
-export function spanContains(span: { start: number; end: number }, distance: number, loopLength: number): boolean {
-  if (![span.start, span.end, distance, loopLength].every(Number.isFinite) || loopLength <= 0) return false;
+export function spanContains(
+  span: { start: number; end: number },
+  distance: number,
+  loopLength: number = Number.POSITIVE_INFINITY,
+): boolean {
+  if (![span.start, span.end, distance].every(Number.isFinite) || Number.isNaN(loopLength) || loopLength <= 0) return false;
+  if (loopLength === Number.POSITIVE_INFINITY) return distance >= span.start && distance <= span.end;
   const d = ((distance % loopLength) + loopLength) % loopLength;
   if (span.end > loopLength) return d >= span.start || d <= span.end - loopLength;
   return d >= span.start && d <= span.end;
@@ -176,6 +144,90 @@ export function spanContains(span: { start: number; end: number }, distance: num
  * within the span. Direction of travel does not matter, so `front` and `rear`
  * may be swapped.
  */
-export function trainAtPlatform(span: { start: number; end: number }, front: number, rear: number, loopLength: number): boolean {
+export function trainAtPlatform(
+  span: { start: number; end: number },
+  front: number,
+  rear: number,
+  loopLength: number = Number.POSITIVE_INFINITY,
+): boolean {
   return spanContains(span, front, loopLength) && spanContains(span, rear, loopLength);
+}
+
+/**
+ * The ids (in `places` order, each once) of the stations whose platform spans
+ * hold any of `points`: a goods train counts as at the platform with any
+ * vehicle's centre there, whichever way it faces or is pushed.
+ */
+export function stationsBeside(
+  places: readonly { id: string; spans: readonly { start: number; end: number }[] }[],
+  points: readonly number[],
+): string[] {
+  return places.filter((place) => place.spans.some((span) => points.some((point) => spanContains(span, point)))).map((place) => place.id);
+}
+
+/**
+ * The two headings that lie across a straight piece, the sides a platform may stand on: `[S, N]`
+ * for a west–east straight and `[E, W]` for a north–south one (the order is the side rule's tie-break).
+ */
+export function acrossSides(piece: Pick<TrackPiece | RoadPiece, 'kind' | 'rotation'>): [Heading, Heading] {
+  return piece.rotation % 2 === 0 ? ['S', 'N'] : ['E', 'W'];
+}
+
+/** True when a square holds two plain straights at right angles: a bridge square, where no station may stand. */
+const isBridgeSquare = (here: readonly TrackPiece[]): boolean => {
+  const [a, b] = here;
+  return here.length === 2 && a !== undefined && b !== undefined && crossAtRightAngles(a, b);
+};
+
+/**
+ * The maximal straight run through `piece`, in order along its axis: consecutive straights of the
+ * same axis on its row or column, stopping at any piece a station already names. `[]` unless `piece`
+ * is a straight that no station names. Reads the first piece on each square, stops before a square holding two (a bridge), returns `[]` for a piece on one, and never throws on a
+ * layout the checker would refuse.
+ */
+export function straightRunThrough(layout: Layout, piece: TrackPiece): TrackPiece[] {
+  if (piece.kind !== 'straight') return [];
+  const named = new Set<string>();
+  for (const station of stationsOf(layout)) {
+    if (Array.isArray(station.pieceIds)) for (const id of station.pieceIds) named.add(id);
+  }
+  if (named.has(piece.id)) return [];
+  const cells = trackCells(layout.pieces);
+  if (isBridgeSquare(cells.on(piece.col, piece.row))) return [];
+  const westEast = piece.rotation % 2 === 0;
+  const run: TrackPiece[] = [piece];
+  const walk = (dir: 1 | -1): void => {
+    let col = piece.col;
+    let row = piece.row;
+    for (;;) {
+      if (westEast) col += dir;
+      else row += dir;
+      const here = cells.on(col, row);
+      const next = here[0];
+      if (isBridgeSquare(here) || !next || next.kind !== 'straight' || next.rotation % 2 !== piece.rotation % 2 || named.has(next.id)) return;
+      if (dir === 1) run.push(next);
+      else run.unshift(next);
+    }
+  };
+  walk(1);
+  walk(-1);
+  return run;
+}
+
+/**
+ * The station a square belongs to: the first, in `stationsOf` order, whose platform holds `cell` or
+ * one of whose track pieces stands on it. A station with a broken run is matched by the squares of the
+ * pieces it names alone.
+ */
+export function stationAt(layout: Layout, cell: Cell): Station | undefined {
+  const byId = new Map<string, TrackPiece>();
+  for (const p of layout.pieces) if (!byId.has(p.id)) byId.set(p.id, p);
+  return stationsOf(layout).find((station) => {
+    if (stationCells(layout, station).some((c) => c.col === cell.col && c.row === cell.row)) return true;
+    const ids = Array.isArray(station.pieceIds) ? station.pieceIds : [];
+    return ids.some((id) => {
+      const p = byId.get(id);
+      return p !== undefined && p.col === cell.col && p.row === cell.row;
+    });
+  });
 }

@@ -1,9 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { CAR_PARK_BAY_DEPTH, CAR_PARK_BAY_WIDTH, CAR_PARK_BAYS, CELL_SIZE, CURVE_RADIUS, CURVE_SEGMENTS, ROAD_LINE_WIDTH, ROAD_WIDTH, SIDEWALK_WIDTH, SLEEPER_SPACING, TRACK_GAUGE, TREE_SCATTER } from './constants';
+import { must } from './testLayouts';
+import { CAR_PARK_BAY_DEPTH, CAR_PARK_BAY_WIDTH, CAR_PARK_BAYS, CELL_SIZE, CURVE_RADIUS, CURVE_SEGMENTS, FENCE_END_MARGIN, FENCE_INSET, FENCE_POST_SPACING, ROAD_LINE_WIDTH, ROAD_WIDTH, SIDEWALK_WIDTH, SLEEPER_SPACING, TRACK_GAUGE, TREE_SCATTER } from './constants';
 import {
   boardSize,
+  bufferStopPlacement,
+  embankmentSides,
+  fenceLine,
+  fencePosts,
+  lampSpot,
   carParkBayCentres,
   carParkBays,
+  centerlineLifts,
   cellAt,
   cellCenter,
   legsOf,
@@ -19,6 +26,8 @@ import {
   railLines,
   roadCenterline,
   roadEdges,
+  roadEmbankmentSides,
+  roadLifts,
   roadSurface,
   sidewalkStrips,
   teeLegs,
@@ -713,5 +722,178 @@ describe('cellAt', () => {
     expect(cellAt({ x: -0.1, z: 1 }, board)).toBeNull();
     expect(cellAt({ x: 1, z: -0.1 }, board)).toBeNull();
     expect(cellAt({ x: Number.NaN, z: 1 }, board)).toBeNull();
+  });
+});
+
+describe('bufferStopPlacement', () => {
+  const straight: TrackPiece = { id: 's', kind: 'straight', col: 2, row: 1, rotation: 0 };
+
+  it('stands a straight\'s buffer stop 0.2 in from the port, tangent out through it', () => {
+    const east = must(bufferStopPlacement(straight, 'E'));
+    expect(east.point.x).toBeCloseTo(2.8, 9);
+    expect(east.point.z).toBeCloseTo(1.5, 9);
+    expect(east.tangent).toEqual({ x: 1, z: 0 });
+    const west = must(bufferStopPlacement(straight, 'W'));
+    expect(west.point.x).toBeCloseTo(2.2, 9);
+    expect(west.tangent.x).toBeCloseTo(-1, 9);
+  });
+
+  it('puts a curve\'s buffer stop on its centreline, 0.2 of arc from the port', () => {
+    const curve: TrackPiece = { id: 'c', kind: 'curve', col: 1, row: 1, rotation: 0 };
+    const placed = must(bufferStopPlacement(curve, 'N'));
+    const [a] = portsOf(curve);
+    expect(a).toBe('N');
+    const start = { x: 1.5, z: 1 };
+    // A quarter circle of radius 0.5: 0.2 of arc is a chord of 2 · 0.5 · sin(0.2 / 1).
+    expect(Math.hypot(placed.point.x - start.x, placed.point.z - start.z)).toBeCloseTo(2 * 0.5 * Math.sin(0.2), 9);
+    expect(Math.hypot(placed.tangent.x, placed.tangent.z)).toBeCloseTo(1, 9);
+    expect(placed.tangent.z).toBeLessThan(0);
+  });
+
+  it('measures a turnout\'s branch port along the diverging leg', () => {
+    const turnout: TrackPiece = { id: 't', kind: 'turnout-right', col: 5, row: 1, rotation: 0 };
+    const placed = must(bufferStopPlacement(turnout, 'S'));
+    const leg = pointAlongRoute(turnout, 'diverging', false, 1 - 0.2 / routeLength(turnout, 'diverging'));
+    expect(placed.point.x).toBeCloseTo(leg.point.x, 9);
+    expect(placed.point.z).toBeCloseTo(leg.point.z, 9);
+    expect(placed.point.z).toBeGreaterThan(1.5);
+  });
+
+  it('gives nothing for a port the piece lacks', () => {
+    expect(bufferStopPlacement(straight, 'N')).toBeNull();
+  });
+});
+
+describe('slopes in the geometry', () => {
+  const flat = { kind: 'straight', col: 3, row: 1, rotation: 0 } as const;
+  const sloped = { ...flat, level: 2, rise: 1 };
+
+  it('lifts a sloped straight by its end heights and a curve or flat piece by nothing', () => {
+    expect(centerlineLifts(sloped)).toEqual([0.1, 0.15].map((v) => expect.closeTo(v, 12)));
+    expect(centerlineLifts(flat)).toEqual([0, 0]);
+    const curve = centerlineLifts({ kind: 'curve', col: 0, row: 0, rotation: 0, level: 1 });
+    expect(curve).toHaveLength(CURVE_SEGMENTS + 1);
+    expect(curve.every((v) => v === 0)).toBe(true);
+  });
+
+  it('lifts sleepers monotonically along a climb and leaves flat sleepers without a lift', () => {
+    const ys = sleeperPlacements(sloped).map((p) => p.y ?? 0);
+    expect(ys.length).toBeGreaterThan(2);
+    for (let i = 1; i < ys.length; i += 1) expect(ys[i]).toBeGreaterThan(ys[i - 1] as number);
+    expect(sleeperPlacements(flat).every((p) => p.y === undefined)).toBe(true);
+  });
+
+  it('draws no embankment for a flat straight, a curve or a turnout', () => {
+    expect(embankmentSides(flat, 0.21)).toBeNull();
+    expect(embankmentSides({ kind: 'curve', col: 0, row: 0, rotation: 0, level: 1 }, 0.21)).toBeNull();
+  });
+
+  it('puts the feet of a raised straight on the grass inside its square and the tops at the end heights', () => {
+    const sides = must(embankmentSides({ ...flat, level: 11, rise: 1 }, 0.21));
+    for (const side of sides) {
+      for (const p of side.foot) {
+        expect(p.y).toBe(0);
+        expect(Math.abs(p.z - (flat.row + 0.5))).toBeLessThanOrEqual(0.5 + 1e-12);
+      }
+      expect(side.top[0].y).toBeCloseTo(0.55, 12);
+      expect(side.top[1].y).toBeCloseTo(0.6, 12);
+      expect(Math.abs(side.top[0].z - (flat.row + 0.5))).toBeCloseTo(0.21, 12);
+    }
+    const low = must(embankmentSides(sloped, 0.21));
+    expect(Math.abs((low[0].foot[0].z) - (flat.row + 0.5))).toBeCloseTo(0.21 + 0.1, 12);
+    expect(low[0].top[0].x).toBeCloseTo(flat.col, 12);
+    expect(low[0].top[1].x).toBeCloseTo(flat.col + 1, 12);
+  });
+});
+
+describe('road heights', () => {
+  const straight = { kind: 'straight' as const, col: 3, row: 2, rotation: 0 as const };
+
+  it('lifts a raised straight to its two end heights and nothing else', () => {
+    expect(roadLifts({ ...straight, level: 1, rise: 1 })).toEqual([0.05, 0.1]);
+    expect(roadLifts(straight)).toBeUndefined();
+    for (const kind of ['curve', 'tee', 'car-park'] as const) expect(roadLifts({ ...straight, kind, level: 1 })).toBeUndefined();
+  });
+
+  it('gives no bank for flat road, a curve, a tee or a car park', () => {
+    expect(roadEmbankmentSides(straight)).toBeNull();
+    for (const kind of ['curve', 'tee', 'car-park'] as const) expect(roadEmbankmentSides({ ...straight, kind, level: 1 })).toBeNull();
+  });
+
+  it('puts the bank of a raised straight inside its square, from the road edge up to its heights', () => {
+    for (const [sidewalks, half] of [[false, ROAD_WIDTH / 2], [true, ROAD_WIDTH / 2 + SIDEWALK_WIDTH]] as const) {
+      const sides = must(roadEmbankmentSides({ ...straight, level: 1, rise: 0, sidewalks }));
+      for (const side of sides) {
+        for (const [i, top] of side.top.entries()) {
+          expect(top.y).toBeCloseTo(0.05, 12);
+          expect(Math.abs(top.z - 2.5)).toBeCloseTo(half, 12);
+          const foot = must(side.foot[i]);
+          expect(foot.y).toBe(0);
+          expect(Math.abs(foot.z - 2.5)).toBeGreaterThan(half);
+          expect(Math.abs(foot.z - 2.5)).toBeLessThanOrEqual(CELL_SIZE / 2 + 1e-9);
+          expect(foot.x).toBeGreaterThanOrEqual(3);
+          expect(foot.x).toBeLessThanOrEqual(4);
+        }
+      }
+    }
+  });
+});
+
+describe('fenceLine / fencePosts / lampSpot', () => {
+  const sides: Heading[] = ['N', 'E', 'S', 'W'];
+
+  it('runs a fence along the inside of its edge, short of both corners', () => {
+    const edge = { N: { axis: 'z', at: 3 + FENCE_INSET }, S: { axis: 'z', at: 4 - FENCE_INSET }, W: { axis: 'x', at: 2 + FENCE_INSET }, E: { axis: 'x', at: 3 - FENCE_INSET } } as const;
+    for (const side of sides) {
+      const { from, to } = fenceLine({ col: 2, row: 3, side });
+      const { axis, at } = edge[side];
+      expect(from[axis]).toBeCloseTo(at, 9);
+      expect(to[axis]).toBeCloseTo(at, 9);
+      const along = axis === 'z' ? 'x' : 'z';
+      const base = axis === 'z' ? 2 : 3;
+      expect(from[along]).toBeCloseTo(base + FENCE_END_MARGIN, 9);
+      expect(to[along]).toBeCloseTo(base + CELL_SIZE - FENCE_END_MARGIN, 9);
+      for (const end of [from, to]) {
+        expect(end.x).toBeGreaterThan(2);
+        expect(end.x).toBeLessThan(3);
+        expect(end.z).toBeGreaterThan(3);
+        expect(end.z).toBeLessThan(4);
+      }
+    }
+  });
+
+  it('spaces fence posts evenly from one end to the other', () => {
+    for (const side of sides) {
+      const item = { col: 2, row: 3, side };
+      const { from, to } = fenceLine(item);
+      const posts = fencePosts(item);
+      // 0.9 long at about 0.12 apart: eight gaps, nine posts.
+      expect(posts).toHaveLength(9);
+      expect(Math.abs((CELL_SIZE - 2 * FENCE_END_MARGIN) / FENCE_POST_SPACING - 8)).toBeLessThan(1);
+      expect(posts[0]).toEqual(from);
+      expect(posts[posts.length - 1]).toEqual(to);
+      const gaps = posts.slice(1).map((post, n) => Math.hypot(post.x - must(posts[n]).x, post.z - must(posts[n]).z));
+      for (const gap of gaps) expect(gap).toBeCloseTo(must(gaps[0]), 9);
+    }
+  });
+
+  it('puts a lamp in the middle of the pavement strip on its side', () => {
+    const straight = { kind: 'straight', col: 18, row: 3, rotation: 1 } as const;
+    expect(lampSpot(straight, 'W').x).toBeCloseTo(18.2, 9);
+    expect(lampSpot(straight, 'W').z).toBeCloseTo(3.5, 9);
+    expect(lampSpot(straight, 'E').x).toBeCloseTo(18.8, 9);
+    expect(lampSpot(straight, 'E').z).toBeCloseTo(3.5, 9);
+    const tee = { kind: 'tee', col: 18, row: 4, rotation: 2 } as const;
+    expect(lampSpot(tee, 'S').x).toBeCloseTo(18.5, 9);
+    expect(lampSpot(tee, 'S').z).toBeCloseTo(4.8, 9);
+    const [a, b] = roadCenterline(straight) as [Point2, Point2];
+    for (const side of ['W', 'E'] as Heading[]) {
+      const spot = lampSpot(straight, side);
+      // The straight runs N–S along x = 18.5, so the distance is across x.
+      const across = Math.abs(spot.x - a.x);
+      expect(a.x).toBeCloseTo(b.x, 9);
+      expect(across).toBeGreaterThan(ROAD_WIDTH / 2);
+      expect(across).toBeLessThan(ROAD_WIDTH / 2 + SIDEWALK_WIDTH);
+    }
   });
 });

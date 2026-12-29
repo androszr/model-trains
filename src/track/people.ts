@@ -98,7 +98,9 @@ export const IDLE_PERIOD = 6;
 export const MAX_TRIES = 40;
 export const COAT_COUNT = 5;
 /** The shortest line a walker paces. */
-const MIN_WALK = 0.4;
+export const MIN_WALK = 0.4;
+/** Two body widths (a figure is 0.06 wide): the least any two walkers' lines come to each other. */
+export const WALK_CLEARANCE = 2 * PERSON_SPACING;
 
 /**
  * A heading (the yaw that turns +x onto the direction of travel, as `walkerPose`
@@ -182,17 +184,56 @@ function planSitting(stationId: string, f: StationFurniture): PersonPlacement[] 
   });
 }
 
+type Point = { x: number; z: number };
+
+function pointToSegment(p: Point, a: Point, b: Point): number {
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  const len2 = dx * dx + dz * dz;
+  const t = len2 === 0 ? 0 : Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.z - a.z) * dz) / len2));
+  return Math.hypot(p.x - (a.x + dx * t), p.z - (a.z + dz * t));
+}
+
+const cross = (o: Point, a: Point, b: Point): number => (a.x - o.x) * (b.z - o.z) - (a.z - o.z) * (b.x - o.x);
+
+/** The shortest distance between segments `ab` and `cd`; a proper crossing is 0. */
+export function segmentDistance(a: Point, b: Point, c: Point, d: Point): number {
+  const d1 = cross(c, d, a);
+  const d2 = cross(c, d, b);
+  const d3 = cross(a, b, c);
+  const d4 = cross(a, b, d);
+  if (d1 * d2 < 0 && d3 * d4 < 0) return 0;
+  return Math.min(pointToSegment(a, c, d), pointToSegment(b, c, d), pointToSegment(c, a, b), pointToSegment(d, a, b));
+}
+
+/**
+ * One stretch of `rect` per walker, split along its length (x), `gap` apart and
+ * each at least `minWalk` wide. Fewer than `count` when the rect is too short.
+ */
+export function walkerBays(rect: Rect, count: number, minWalk: number, gap: number): Rect[] {
+  const length = rect.maxX - rect.minX;
+  const n = Math.min(count, Math.floor((length + gap) / (minWalk + gap)));
+  if (n <= 0) return [];
+  const w = (length - (n - 1) * gap) / n;
+  return Array.from({ length: n }, (_, k) => {
+    const minX = rect.minX + k * (w + gap);
+    return { minX, maxX: minX + w, minZ: rect.minZ, maxZ: rect.maxZ };
+  });
+}
+
 function planWalking(stationId: string, f: StationFurniture): PersonPlacement[] {
   const rect = f.forecourt;
   if (!rect) return [];
   const walkers: PersonPlacement[] = [];
-  for (let k = 0; k < WALKING_COUNT; k += 1) {
+  const bays = walkerBays(rect, WALKING_COUNT, MIN_WALK, WALK_CLEARANCE);
+  for (const [k, bay] of bays.entries()) {
     const id = `${stationId}-walker-${k + 1}`;
     for (let t = 0; t < MAX_TRIES; t += 1) {
       const salt = (j: number): number => 30 + j + 100 * t;
-      const from = { x: lerp(rect.minX, rect.maxX, hashUnit(id, salt(0))), z: lerp(rect.minZ, rect.maxZ, hashUnit(id, salt(1))) };
-      const to = { x: lerp(rect.minX, rect.maxX, hashUnit(id, salt(2))), z: lerp(rect.minZ, rect.maxZ, hashUnit(id, salt(3))) };
+      const from = { x: lerp(bay.minX, bay.maxX, hashUnit(id, salt(0))), z: lerp(rect.minZ, rect.maxZ, hashUnit(id, salt(1))) };
+      const to = { x: lerp(bay.minX, bay.maxX, hashUnit(id, salt(2))), z: lerp(rect.minZ, rect.maxZ, hashUnit(id, salt(3))) };
       if (Math.hypot(to.x - from.x, to.z - from.z) < MIN_WALK) continue;
+      if (walkers.some((w) => w.route && segmentDistance(from, to, w.route.from, w.route.to) < WALK_CLEARANCE)) continue;
       const route: WalkRoute = {
         from,
         to,

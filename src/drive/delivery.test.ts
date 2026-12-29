@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { goodsRun, sampleLayout } from '../layouts/sample';
-import { buildLoopPath } from '../track/path';
-import { stationSpan, stationsOf } from '../track/stations';
+import { stationAlong, walkMainRoute } from '../track/mainRoute';
+import { routeStart } from '../track/route';
+import { spanContains, stationsOf } from '../track/stations';
 import {
   createDelivery,
   DWELL_SECONDS,
@@ -24,15 +25,24 @@ const c: Stop = { id: 'c', name: 'C', start: 16, end: 18, length: 2 };
 const fixture = (): DeliveryState => createDelivery([a, b], LOOP) as DeliveryState;
 const three = (): DeliveryState => createDelivery([a, b, c], LOOP) as DeliveryState;
 
-const frame = (over: Partial<DeliveryFrame>): DeliveryFrame => ({ dt: 0.25, loopDistance: 2, speed: 0, onLoop: true, ...over });
-const run = (s: DeliveryState, seconds: number, over: Partial<DeliveryFrame>): DeliveryState => {
+/**
+ * A frame with the engine's centre `at` a distance along the main route (default 2, on platform A):
+ * `beside` is every stop of the run whose platform holds it, `clear: false` is a train on a branch.
+ */
+type Place = Partial<Omit<DeliveryFrame, 'beside' | 'clearOfBranches'>> & { at?: number; clear?: boolean };
+const frame = (over: Place, goods: DeliveryState = fixture()): DeliveryFrame => {
+  const { at = 2, clear = true, ...rest } = over;
+  const beside = goods.run.stops.filter((stop) => spanContains(stop, at, goods.run.loopLength)).map((stop) => stop.id);
+  return { dt: 0.25, speed: 0, beside, clearOfBranches: clear, ...rest };
+};
+const run = (s: DeliveryState, seconds: number, over: Place): DeliveryState => {
   let state = s;
   const n = Math.round(seconds / 0.25);
-  for (let i = 0; i < n; i += 1) state = stepDelivery(state, frame(over));
+  for (let i = 0; i < n; i += 1) state = stepDelivery(state, frame(over, s));
   return state;
 };
 
-const loaded = (): DeliveryState => run(fixture(), 2.1, { loopDistance: 2 });
+const loaded = (): DeliveryState => run(fixture(), 2.1, { at: 2 });
 
 describe('pairCycle', () => {
   it('is the plain alternation for two and the chained six pairs for three', () => {
@@ -109,14 +119,15 @@ describe('createDelivery and makeJob', () => {
   });
 });
 
+const sampleStart = routeStart(sampleLayout);
+const sampleLoop = walkMainRoute(sampleLayout, sampleStart as NonNullable<typeof sampleStart>).length;
 const sample = (): DeliveryState => {
-  const path = buildLoopPath(sampleLayout);
   const span = (id: string): Stop => {
     const st = stationsOf(sampleLayout).find((s) => s.id === id);
-    const sp = st && stationSpan(sampleLayout, st);
+    const sp = st && stationAlong(sampleLayout, st, sampleStart);
     return { id, name: st?.name ?? '', start: sp?.start ?? 0, end: sp?.end ?? 0, length: sp?.length ?? 0 };
   };
-  return createDelivery(goodsRun.stopIds.map(span), path?.length ?? 0) as DeliveryState;
+  return createDelivery(goodsRun.stopIds.map(span), sampleLoop) as DeliveryState;
 };
 
 describe('the sample map', () => {
@@ -139,24 +150,24 @@ describe('the sample map', () => {
   it('success criterion: three legs on the sample map chain Northfield, the yard, Eastgate, with pay by kind', () => {
     let s = sample();
     const [north, yard, east] = s.run.stops as [Stop, Stop, Stop];
-    s = run(s, 2.1, { loopDistance: north.start + 4 });
+    s = run(s, 2.1, { at: north.start + 4 });
     expect(s.phase).toBe('carrying');
-    s = run(s, 10, { loopDistance: north.start + 4 + 20, speed: 2 });
-    s = run(s, 2.1, { loopDistance: yard.start + 2 });
+    s = run(s, 10, { at: north.start + 4 + 20, speed: 2 });
+    s = run(s, 2.1, { at: yard.start + 2 });
     expect(s.delivered).toBe(1);
     expect(s.total).toBe(60);
     expect(s.lastOutcome?.pay).toBe(60);
     expect(s.job).toMatchObject({ index: 1, fromId: 'station-4', toId: 'station-2', kind: 'sacks', units: 4 });
     expect(describeDelivery(s).startsWith('Delivered on time, +60 · Job 2 · 4 sacks Goods Yard → Eastgate')).toBe(true);
-    s = run(s, 2.1, { loopDistance: yard.start + 2 });
+    s = run(s, 2.1, { at: yard.start + 2 });
     expect(s.phase).toBe('carrying');
     expect(loadAboard(s)).toEqual({ kind: 'sacks', units: 4 });
-    s = run(s, 20, { loopDistance: yard.start + 20, speed: 2 });
-    s = run(s, 2.1, { loopDistance: east.start + 4 });
+    s = run(s, 20, { at: yard.start + 20, speed: 2 });
+    s = run(s, 2.1, { at: east.start + 4 });
     expect(s.delivered).toBe(2);
     expect(s.total).toBe(100);
     expect(s.job).toMatchObject({ index: 2, fromId: 'station-2', toId: 'station-1', kind: 'timber', units: 2, allowedSeconds: 35 });
-    s = run(s, 2.1, { loopDistance: east.start + 4 });
+    s = run(s, 2.1, { at: east.start + 4 });
     expect(s.phase).toBe('carrying');
     expect(loadAboard(s)).toEqual({ kind: 'timber', units: 2 });
   });
@@ -170,10 +181,10 @@ describe('stepDelivery', () => {
   });
 
   it('does nothing on open track, at the drop-off first, off the loop or while rolling', () => {
-    expect(run(fixture(), 3, { loopDistance: 7 })).toMatchObject({ dwell: 0, phase: 'awaiting-pickup' });
-    expect(run(fixture(), 3, { loopDistance: 11 })).toMatchObject({ dwell: 0, phase: 'awaiting-pickup' });
-    expect(run(fixture(), 3, { loopDistance: 2, onLoop: false })).toMatchObject({ dwell: 0, phase: 'awaiting-pickup' });
-    expect(run(fixture(), 3, { loopDistance: 2, speed: 0.1 })).toMatchObject({ dwell: 0, phase: 'awaiting-pickup' });
+    expect(run(fixture(), 3, { at: 7 })).toMatchObject({ dwell: 0, phase: 'awaiting-pickup' });
+    expect(run(fixture(), 3, { at: 11 })).toMatchObject({ dwell: 0, phase: 'awaiting-pickup' });
+    expect(run(fixture(), 3, { at: 2, clear: false })).toMatchObject({ dwell: 0, phase: 'awaiting-pickup' });
+    expect(run(fixture(), 3, { at: 2, speed: 0.1 })).toMatchObject({ dwell: 0, phase: 'awaiting-pickup' });
   });
 
   it('loads after the dwell, with the clock at 0', () => {
@@ -193,16 +204,16 @@ describe('stepDelivery', () => {
   it('runs the clock only while carrying or unloading', () => {
     expect(run(fixture(), 1.5, {}).clock).toBe(0);
     const c = loaded();
-    const rolled = run(c, 3, { loopDistance: 7, speed: 1 });
+    const rolled = run(c, 3, { at: 7, speed: 1 });
     expect(rolled.clock).toBeCloseTo(3, 5);
     expect(rolled.phase).toBe('carrying');
-    expect(run(rolled, 1, { loopDistance: 11 }).phase).toBe('unloading');
+    expect(run(rolled, 1, { at: 11 }).phase).toBe('unloading');
   });
 
   it('counts a full allowance as on time, 7 s late as 53 and never below the floor', () => {
-    const onTime = stepDelivery({ ...loaded(), clock: 23.75, phase: 'unloading', dwell: 1.75 }, frame({ loopDistance: 11 }));
+    const onTime = stepDelivery({ ...loaded(), clock: 23.75, phase: 'unloading', dwell: 1.75 }, frame({ at: 11 }));
     expect(onTime.lastOutcome).toEqual({ jobIndex: 0, secondsLate: 0, pay: 60 });
-    const late = stepDelivery({ ...loaded(), clock: 30.75, phase: 'unloading', dwell: 1.75 }, frame({ loopDistance: 11 }));
+    const late = stepDelivery({ ...loaded(), clock: 30.75, phase: 'unloading', dwell: 1.75 }, frame({ at: 11 }));
     expect(late.lastOutcome?.secondsLate).toBe(7);
     expect(late.lastOutcome?.pay).toBe(53);
     expect(latePay(60, 10000)).toBe(15);
@@ -211,6 +222,23 @@ describe('stepDelivery', () => {
 
   it('treats the frame a reverse flips at speed exactly 0 as stopped', () => {
     expect(stepDelivery(fixture(), frame({ speed: -0 })).phase).toBe('loading');
+  });
+});
+
+describe('on an open line', () => {
+  it('allows the plain distance between the platforms, with no wrap, and refuses NaN', () => {
+    const open = createDelivery([a, b], Number.POSITIVE_INFINITY) as DeliveryState;
+    // centres 2 and 11: 9 cells, 13.5 s rounded up to 14, plus 10 s of grace
+    expect(open.job.allowedSeconds).toBe(Math.ceil(9 * 1.5) + 10);
+    expect(shortestBetween(a, c, Number.POSITIVE_INFINITY)).toBe(15);
+    expect(createDelivery([a, b], Number.NaN)).toBeNull();
+    expect(createDelivery([a, b], 0)).toBeNull();
+  });
+
+  it('blocks loading on a branch and loads beside the platform', () => {
+    const open = createDelivery([a, b], Number.POSITIVE_INFINITY) as DeliveryState;
+    expect(run(open, 3, { at: 2, clear: false }).phase).toBe('awaiting-pickup');
+    expect(run(open, 2.1, { at: 2 }).phase).toBe('carrying');
   });
 });
 
@@ -253,11 +281,11 @@ describe('describeDelivery', () => {
 
 describe('more rules', () => {
   it('does not load at the drop-off before loading', () => {
-    expect(run(fixture(), 3, { loopDistance: 11 }).phase).toBe('awaiting-pickup');
+    expect(run(fixture(), 3, { at: 11 }).phase).toBe('awaiting-pickup');
   });
 
   it('does not load with the train off the main loop', () => {
-    expect(stepDelivery(fixture(), frame({ onLoop: false })).phase).toBe('awaiting-pickup');
+    expect(stepDelivery(fixture(), frame({ clear: false })).phase).toBe('awaiting-pickup');
   });
 
   it('does not load a creeping train', () => {
@@ -265,14 +293,14 @@ describe('more rules', () => {
   });
 
   it('starts the next pickup where the train already stands', () => {
-    const next = stepDelivery({ ...loaded(), clock: 10, phase: 'unloading', dwell: 1.75 }, frame({ loopDistance: 11 }));
+    const next = stepDelivery({ ...loaded(), clock: 10, phase: 'unloading', dwell: 1.75 }, frame({ at: 11 }));
     expect(next.phase).toBe('awaiting-pickup');
     expect(next.job.fromId).toBe('b');
-    expect(run(next, 2, { loopDistance: 11 }).phase).toBe('carrying');
+    expect(run(next, 2, { at: 11 }).phase).toBe('carrying');
   });
 
   it('keeps the job unchanged while carrying past the allowance', () => {
-    const late = run(loaded(), 30, { loopDistance: 7, speed: 1 });
+    const late = run(loaded(), 30, { at: 7, speed: 1 });
     expect(late.phase).toBe('carrying');
     expect(describeDelivery(late)).toContain('s late');
   });
@@ -297,9 +325,9 @@ describe('loadAboard', () => {
 
   it('is nothing again for the next job after a delivery', () => {
     const [north, yard] = sample().run.stops as [Stop, Stop];
-    let s = run(sample(), 2.1, { loopDistance: north.start + 4 });
+    let s = run(sample(), 2.1, { at: north.start + 4 });
     expect(loadAboard(s)).toEqual({ kind: 'crates', units: 3 });
-    s = run(s, 2.1, { loopDistance: yard.start + 2 });
+    s = run(s, 2.1, { at: yard.start + 2 });
     expect(s.phase).toBe('awaiting-pickup');
     expect(loadAboard(s)).toBeNull();
   });

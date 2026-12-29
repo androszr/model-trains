@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { holdShort } from './throttle';
 import { sampleLayout } from '../layouts/sample';
 import { advanceDistance, MAX_STEP_SECONDS as MOTION_MAX_STEP, signedStep } from '../track/motion';
 import { buildLoopPath } from '../track/path';
@@ -284,5 +285,36 @@ describe('throttleEffort', () => {
 
   it('is steady, not full, when slowing toward a lower notch', () => {
     expect(throttleEffort(at(1, topSpeed))).toBe(CRUISING_EFFORT);
+  });
+});
+
+describe('holdShort', () => {
+  const running: ThrottleState = { direction: 'forward', notch: 5, speed: 1.5, pendingReverse: false };
+
+  it('leaves a state under a positive limit untouched', () => {
+    expect(holdShort(running, 2)).toBe(running);
+    expect(holdShort(running, Infinity)).toBe(running);
+  });
+
+  it('caps a speed over the limit, keeping its sign', () => {
+    expect(holdShort(running, 1).speed).toBe(1);
+    const back: ThrottleState = { ...running, direction: 'reverse', speed: -1.5 };
+    expect(holdShort(back, 1).speed).toBe(-1);
+    expect(holdShort(back, 1).notch).toBe(5);
+  });
+
+  it('stands the engine and shuts the regulator at a limit of 0, keeping the direction', () => {
+    const held = holdShort(running, 0);
+    expect(held).toEqual({ direction: 'forward', notch: 0, speed: 0, pendingReverse: false });
+    expect(throttlePhase(held)).toBe('stopped');
+    expect(Object.is(held.speed, 0)).toBe(true);
+  });
+
+  it('carries out a pending reverse at a limit of 0', () => {
+    const held = holdShort({ ...running, pendingReverse: true }, -0.1);
+    expect(held.direction).toBe('reverse');
+    expect(held.pendingReverse).toBe(false);
+    expect(held.speed).toBe(0);
+    expect(throttlePhase(held)).toBe('stopped');
   });
 });

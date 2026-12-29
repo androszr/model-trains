@@ -2,11 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { CELL_SIZE } from './constants';
 import { traceLoops } from './connectivity';
 import { pieceLength, portPoint } from './geometry';
-import { besidePath, buildLoopPath, type TrackPath } from './path';
+import { besidePath, buildLoopPath, buildRunPath, type TrackPath } from './path';
 import { portsOf } from './pieces';
 import { sampleLayout } from '../layouts/sample';
-import { stationSpan, stationsOf } from './stations';
-import { circle, makeLayout, oval, passingLoop } from './testLayouts';
+import { stationAlong } from './mainRoute';
+import { stationsOf } from './stations';
+import { circle, makeLayout, must, oval, passingLoop } from './testLayouts';
 import type { Layout, Point2, TrackPiece } from './types';
 
 const dist = (a: Point2, b: Point2): number => Math.hypot(a.x - b.x, a.z - b.z);
@@ -223,7 +224,7 @@ describe('buildLoopPath through turnouts', () => {
 describe('besidePath', () => {
   const path = pathOf(sampleLayout);
   const station = stationsOf(sampleLayout)[0];
-  const span = station ? stationSpan(sampleLayout, station) : undefined;
+  const span = station ? stationAlong(sampleLayout, station) : undefined;
   if (!span) throw new Error('expected the sample station to have a span');
   const d = span.start + 0.5;
 
@@ -256,5 +257,57 @@ describe('besidePath', () => {
     expect(a.x).toBeCloseTo(b.x, 9);
     expect(a.z).toBeCloseTo(b.z, 9);
     expect(a.heading).toBeCloseTo(b.heading, 9);
+  });
+});
+
+describe('buildRunPath', () => {
+  const row = (ids: string[], row = 1): TrackPiece[] =>
+    ids.map((id, i) => ({ id, kind: 'straight' as const, col: i, row, rotation: 0 as const }));
+
+  it('is an open path whose length is the pieces added up', () => {
+    const run = must(buildRunPath(row(['a', 'b', 'c'])));
+    expect(run.length).toBe(3);
+    expect(run.pieceIds).toEqual(['a', 'b', 'c']);
+    expect(run.starts).toEqual([0, 1, 2]);
+    const pose = run.poseAt(0.5);
+    expect(pose.point.x).toBeCloseTo(0.5, 9);
+    expect(pose.point.z).toBeCloseTo(1.5, 9);
+    expect(pose.tangent.x).toBeCloseTo(1, 9);
+  });
+
+  it('clamps at both ends instead of wrapping', () => {
+    const run = must(buildRunPath(row(['a', 'b', 'c'])));
+    expect(run.poseAt(4).point.x).toBeCloseTo(3, 9);
+    expect(run.poseAt(-2).point.x).toBeCloseTo(0, 9);
+    expect(run.poseAt(Number.NaN).point.x).toBeCloseTo(0, 9);
+  });
+
+  it('runs the other way when the pieces are given in the other order', () => {
+    const run = must(buildRunPath([...row(['a', 'b', 'c'])].reverse()));
+    const pose = run.poseAt(0.5);
+    expect(pose.point.x).toBeCloseTo(2.5, 9);
+    expect(pose.tangent.x).toBeCloseTo(-1, 9);
+  });
+
+  it('takes one piece through its first port, and nothing as no path', () => {
+    const one = must(buildRunPath(row(['a'])));
+    expect(one.length).toBe(1);
+    expect(one.poseAt(0).point.x).toBeCloseTo(0, 9);
+    expect(buildRunPath([])).toBeNull();
+  });
+
+  it('takes one piece through the given entry edge, its first port when that edge is not one of its ports', () => {
+    const east = must(buildRunPath(row(['a']), 'E'));
+    expect(east.poseAt(0).point.x).toBeCloseTo(1, 9);
+    expect(east.poseAt(0.5).tangent.x).toBeCloseTo(-1, 9);
+    expect(must(buildRunPath(row(['a']), 'N')).poseAt(0).point.x).toBeCloseTo(0, 9);
+  });
+
+  it('is null for two pieces that are not joined', () => {
+    const apart: TrackPiece[] = [
+      { id: 'a', kind: 'straight', col: 0, row: 1, rotation: 0 },
+      { id: 'b', kind: 'straight', col: 2, row: 1, rotation: 0 },
+    ];
+    expect(buildRunPath(apart)).toBeNull();
   });
 });

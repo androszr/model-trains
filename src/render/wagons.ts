@@ -4,6 +4,7 @@ import { isGoodsKind, type GoodsKind, type Load } from '../track/goods';
 import { BOGIE_SPAN, consistKinds, WAGON_COUNT, WAGON_LENGTH, WAGON_WIDTH, type WagonKind, type WagonPose } from '../track/wagons';
 import { buildLamp, LAMP_PROUD } from './lamps';
 import { PALETTE } from './palette';
+import { WAGON_PAINT } from './trainPaint';
 import { addWheelMark } from './wheels';
 
 // Model dimensions of one goods wagon, in its own frame: modelled along +x,
@@ -83,17 +84,66 @@ export interface UnderframeParts {
   wheel: CylinderGeometry;
 }
 
+/** One marked wheel lying across the track, added to `parent`. */
+function addWheel(parent: Group, name: string, parts: UnderframeParts, x: number, y: number, z: number): void {
+  const wheel = mesh(name, parts.wheel, parts.iron, x, y, z);
+  // A cylinder's axis is +y; turn it to lie across the track (along z).
+  wheel.rotation.x = Math.PI / 2;
+  addWheelMark(wheel, WHEEL_RADIUS, WHEEL_WIDTH, parts.mark);
+  parent.add(wheel);
+}
+
 /** The chassis and four marked wheels every wagon and coach runs on. */
 export function addUnderframe(vehicle: Group, parts: UnderframeParts, bogieSpan = BOGIE_SPAN): void {
   vehicle.add(mesh('chassis', parts.chassis, parts.iron, 0, CHASSIS_Y, 0));
   for (const [end, x] of [['front', bogieSpan / 2], ['rear', -bogieSpan / 2]] as const) {
     for (const [side, z] of [['left', -TRACK_GAUGE / 2], ['right', TRACK_GAUGE / 2]] as const) {
-      const wheel = mesh(`wheel-${end}-${side}`, parts.wheel, parts.iron, x, WHEEL_RADIUS, z);
-      // A cylinder's axis is +y; turn it to lie across the track (along z).
-      wheel.rotation.x = Math.PI / 2;
-      addWheelMark(wheel, WHEEL_RADIUS, WHEEL_WIDTH, parts.mark);
-      vehicle.add(wheel);
+      addWheel(vehicle, `wheel-${end}-${side}`, parts, x, WHEEL_RADIUS, z);
     }
+  }
+}
+
+const FRAME_HEIGHT = 0.025;
+const FRAME_THICKNESS = 0.01;
+const BOLSTER_WIDTH = 0.024;
+const BOLSTER_HEIGHT = 0.02;
+const FRAME_Z = TRACK_GAUGE / 2 + WHEEL_WIDTH / 2 + FRAME_THICKNESS;
+
+/** What a bogie's frame is made of, beside the underframe's own parts. */
+export interface BogieParts extends UnderframeParts {
+  sideFrame: BoxGeometry;
+  bolster: BoxGeometry;
+}
+
+/** The side frame and bolster of one bogie of the given axle-to-axle wheelbase. */
+export function bogieGeometry(wheelbase: number): Pick<BogieParts, 'sideFrame' | 'bolster'> {
+  return {
+    sideFrame: new BoxGeometry(wheelbase + 2 * WHEEL_RADIUS + 0.02, FRAME_HEIGHT, FRAME_THICKNESS),
+    bolster: new BoxGeometry(BOLSTER_WIDTH, BOLSTER_HEIGHT, 2 * FRAME_Z),
+  };
+}
+
+/**
+ * The chassis and two turning bogies, each two axles of marked wheels between
+ * a pair of side frames and a bolster. `placeWagons` yaws each bogie group.
+ */
+export function addBogieUnderframe(vehicle: Group, parts: BogieParts, bogieSpan: number, wheelbase: number): void {
+  vehicle.add(mesh('chassis', parts.chassis, parts.iron, 0, CHASSIS_Y, 0));
+  for (const [end, x] of [['front', bogieSpan / 2], ['rear', -bogieSpan / 2]] as const) {
+    const bogie = new Group();
+    bogie.name = `bogie-${end}`;
+    bogie.position.set(x, 0, 0);
+    bogie.add(
+      mesh('frame-left', parts.sideFrame, parts.iron, 0, WHEEL_RADIUS, -FRAME_Z),
+      mesh('frame-right', parts.sideFrame, parts.iron, 0, WHEEL_RADIUS, FRAME_Z),
+      mesh('bolster', parts.bolster, parts.iron, 0, 2 * WHEEL_RADIUS - BOLSTER_HEIGHT / 2, 0),
+    );
+    for (const [axle, ax] of [['lead', wheelbase / 2], ['trail', -wheelbase / 2]] as const) {
+      for (const [side, z] of [['left', -TRACK_GAUGE / 2], ['right', TRACK_GAUGE / 2]] as const) {
+        addWheel(bogie, `wheel-${end}-${axle}-${side}`, parts, ax, WHEEL_RADIUS, z);
+      }
+    }
+    vehicle.add(bogie);
   }
 }
 
@@ -113,7 +163,8 @@ function openBody(parts: Parts): Group {
 }
 
 const WALL_TOP = WALL_Y + WALL_HEIGHT / 2;
-const FLOOR_TOP = FLOOR_Y + FLOOR_HEIGHT / 2;
+/** The top of an open wagon's floor, in the wagon's own frame. */
+export const FLOOR_TOP = FLOOR_Y + FLOOR_HEIGHT / 2;
 
 function coalBody(parts: Parts): Group {
   const body = openBody(parts);
@@ -268,6 +319,8 @@ export function buildWagons(count = WAGON_COUNT, kinds: readonly WagonKind[] = c
     timberMat: new MeshStandardMaterial({ color: PALETTE.timber, roughness: 0.95 }),
     churnMat: new MeshStandardMaterial({ color: PALETTE.churn, roughness: 0.4, metalness: 0.4 }),
   };
+  // What a prize colour repaints (`trainPaint.ts`).
+  for (const painted of [parts.body, parts.tankMat, parts.van]) painted.name = WAGON_PAINT;
   for (let i = 1; i <= count; i += 1) group.add(buildWagon(i, kinds[i - 1] ?? 'open', parts));
   group.userData.parts = parts;
   return group;
@@ -296,17 +349,19 @@ function dress(group: Group): void {
   group.children.forEach((wagon, i) => {
     const kind = wagon.userData.kind as WagonKind;
     const loaded = i === 0 && !!load && load.units > 0;
-    const wanted = loaded ? `${load.kind}:${load.units}` : kind;
+    const open = i === 0 && group.userData.open === true;
+    const wanted = loaded ? `${load.kind}:${load.units}` : open ? 'open' : kind;
     if (wagon.userData.dressed === wanted) return;
     const old = wagon.getObjectByName('body');
     if (old) wagon.remove(old);
-    wagon.add(loaded ? loadBody(parts, load.kind, load.units) : bodyFor(kind, parts));
+    wagon.add(loaded ? loadBody(parts, load.kind, load.units) : open ? openBody(parts) : bodyFor(kind, parts));
     wagon.userData.dressed = wanted;
   });
 }
 
-/** Shows the load (up to `MAX_UNITS` pieces of a goods kind) in the first wagon, an open wagon while any is aboard; `null` or none puts its usual body back. Freight wagons only. */
-export function showLoad(group: Group, load: Load | null): void {
+/** Shows the load (up to `MAX_UNITS` pieces of a goods kind) in the first wagon, an open wagon while any is aboard; `null` or none puts its usual body back. Freight wagons only. `open` keeps the first wagon open and empty, for a rider put there by the caller. */
+export function showLoad(group: Group, load: Load | null, open = false): void {
+  group.userData.open = open;
   group.userData.load = load && isGoodsKind(load.kind) ? { kind: load.kind, units: clampUnits(load.units) } : null;
   dress(group);
 }
@@ -323,7 +378,11 @@ export function placeWagons(group: Group, poses: WagonPose[], railTop: number): 
       return;
     }
     wagon.visible = true;
-    wagon.position.set(pose.position.x, railTop, pose.position.z);
-    wagon.rotation.y = pose.yaw;
+    wagon.position.set(pose.position.x, railTop + pose.y, pose.position.z);
+    wagon.rotation.set(0, pose.yaw, pose.pitch, 'YZX');
+    for (const bogie of wagon.children) {
+      if (bogie.name === 'bogie-front') bogie.rotation.y = pose.frontBogieTurn;
+      else if (bogie.name === 'bogie-rear') bogie.rotation.y = pose.rearBogieTurn;
+    }
   });
 }

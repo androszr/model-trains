@@ -15,11 +15,14 @@ import {
 import { PLATFORM_EDGE_OFFSET } from '../track/constants';
 import { platformFootprint } from '../track/geometry';
 import { stopMark } from '../drive/stopScore';
-import { besidePath, buildLoopPath, type SidePlacement } from '../track/path';
-import { stationRun, stationSpan, stationsOf } from '../track/stations';
+import { runAlong, walkMainRoute } from '../track/mainRoute';
+import { besidePath, buildRunPath, type SidePlacement } from '../track/path';
+import { routeStart } from '../track/route';
+import { stationRun, stationsOf } from '../track/stations';
 import type { Layout } from '../track/types';
 import { markGlow } from './daylight';
 import { layoutText } from './glyphs';
+import { stuff } from './look/stuff';
 import { PALETTE } from './palette';
 
 // Model dimensions of a station, in its local frame: +x runs along the track,
@@ -273,9 +276,9 @@ export function buildStations(layout: Layout, options: StationOptions = {}): Gro
   const stations = new Group();
   stations.name = 'stations';
   const materials: Materials = {
-    stone: new MeshStandardMaterial({ color: PALETTE.platformStone, roughness: 1 }),
+    stone: stuff('concrete', PALETTE.platformStone, { roughness: 1 }),
     edge: new MeshStandardMaterial({ color: PALETTE.platformEdge, roughness: 0.9 }),
-    wall: new MeshStandardMaterial({ color: PALETTE.stationWall, roughness: 0.9 }),
+    wall: stuff('brick', PALETTE.stationWall, { roughness: 0.9 }),
     roof: new MeshStandardMaterial({ color: PALETTE.stationRoof, roughness: 0.8 }),
     canopy: new MeshStandardMaterial({ color: PALETTE.canopy, roughness: 0.7 }),
     sign: new MeshStandardMaterial({ color: PALETTE.signBoard, roughness: 0.8 }),
@@ -289,7 +292,9 @@ export function buildStations(layout: Layout, options: StationOptions = {}): Gro
     window: new MeshStandardMaterial({ color: PALETTE.windowGlass, emissive: PALETTE.windowGlow, emissiveIntensity: 0, roughness: 0.3 }),
   };
 
-  const path = buildLoopPath(layout);
+  // The boards stand at the platform's two ends as the train comes to them: in the order of the main route walked from the train's start, plain run order when there is none.
+  const start = routeStart(layout);
+  const main = start ? walkMainRoute(layout, start) : null;
   for (const station of stationsOf(layout)) {
     const run = stationRun(layout, station);
     if (!run) continue;
@@ -341,8 +346,12 @@ export function buildStations(layout: Layout, options: StationOptions = {}): Gro
     holder.position.set(footprint.centre.x, 0, footprint.centre.z);
     holder.rotation.y = footprint.angle;
     // The boards are placed in board space from the judge's mark; `attach` keeps that spot.
-    const span = stationSpan(layout, station);
-    if (path && span) {
+    const ids = main ? runAlong(main, layout, run.map((p) => p.id))?.pieceIds : undefined;
+    const forward = ids ? ids.flatMap((id) => run.filter((p) => p.id === id)) : run;
+    // A one-piece platform has no second piece to say which way it runs: the main route's entry edge does.
+    const path = buildRunPath(forward, main?.entries.get(forward[0]?.id ?? ''));
+    if (path) {
+      const span = { start: 0, end: path.length, length: path.length };
       for (const [direction, boardName] of [
         ['forward', 'stop-board-forward'],
         ['reverse', 'stop-board-reverse'],

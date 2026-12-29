@@ -4,6 +4,7 @@ import {
   CHUFF_PEAK,
   chuffRecipe,
   clankRecipe,
+  echoRecipe,
   HORN_PARTIALS,
   HORN_PEAK,
   hornRecipe,
@@ -16,6 +17,7 @@ import {
   WHISTLE_PEAK,
   WHISTLE_RELEASE_SECONDS,
   whistleRecipe,
+  chimeRecipe,
 } from './synth';
 
 describe('synth recipes', () => {
@@ -85,5 +87,29 @@ describe('synth recipes', () => {
     expect(2 * CAR_COUNT * HUM_PEAK).toBeLessThan(CHUFF_PEAK);
     expect(HORN_PEAK).toBeLessThan(WHISTLE_PEAK);
     expect(hornRecipe().partials).toBe(HORN_PARTIALS);
+  });
+
+  it('keeps the echo loop decaying', () => {
+    expect(echoRecipe().feedback).toBeGreaterThan(0);
+    expect(echoRecipe().feedback).toBeLessThan(1);
+  });
+
+  it('keeps the echo level and delay in range', () => {
+    expect(echoRecipe().wet).toBeGreaterThan(0);
+    expect(echoRecipe().wet).toBeLessThanOrEqual(1);
+    expect(echoRecipe().delaySeconds).toBeGreaterThan(0);
+    expect(echoRecipe().delaySeconds).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('the loop chime recipe', () => {
+  it('is two short rising notes, quieter than the whistle', () => {
+    const { notes, peak } = chimeRecipe();
+    expect(notes).toHaveLength(2);
+    const [first, second] = notes;
+    expect(second?.hz).toBeGreaterThan(first?.hz ?? Infinity);
+    expect(second?.at).toBeGreaterThan(first?.at ?? Infinity);
+    expect(Math.max(...notes.map((n) => n.at + n.seconds))).toBeLessThan(1);
+    expect(peak).toBeLessThan(WHISTLE_PEAK);
   });
 });

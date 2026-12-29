@@ -1,26 +1,31 @@
 /**
- * The one DOM adapter for the throttle: a delegated click on the panel's
- * buttons, a keydown on the window, and painting the readout. It holds no
- * rule — the key mapping is `keys.ts`, the driving is `throttle.ts`.
+ * The one DOM adapter for the driving bar: a delegated click on its buttons, a
+ * keydown on the window, and painting the big button and the speed bar. It
+ * holds no rule — the key mapping is `keys.ts`, a press is `driveBar.ts`.
  * Mobile and desktop share it: a finger tap and a mouse click both arrive as
  * `click`.
  */
 import { asWagonChange, describeWagons, type WagonChange } from './consist';
+import type { DriveButton, DriveFace } from './driveBar';
 import { formatFraction, gaugeReading } from './gauge';
 import { throttleActionForKey } from './keys';
 import { asTrainKind, type TrainKind } from './train';
 import { MAX_WAGON_COUNT } from '../track/wagons';
-import { describeThrottle, type ThrottleAction, throttlePhase, type ThrottleState } from './throttle';
+import type { ThrottleAction, ThrottleState } from './throttle';
 
 export interface ThrottleControls {
-  render(state: ThrottleState): void;
+  render(state: ThrottleState, face: DriveFace): void;
   dispose(): void;
 }
 
-const ACTIONS: readonly ThrottleAction[] = ['notch-up', 'notch-down', 'stop', 'reverse'];
+/** What each button's `data-action` presses; the big one carries `stop`, the key it shows. */
+const CLICKED: Readonly<Record<ThrottleAction, DriveButton>> = { 'notch-up': 'faster', 'notch-down': 'slower', stop: 'go-stop', reverse: 'back' };
+/** The same by key, except that Space only ever stops. */
+const KEYED: Readonly<Record<ThrottleAction, DriveButton>> = { ...CLICKED, stop: 'stop' };
+const FACE_WORD: Readonly<Record<DriveFace, string>> = { go: 'GO', stop: 'STOP' };
 
 function asAction(value: string | undefined): ThrottleAction | null {
-  return ACTIONS.find((action) => action === value) ?? null;
+  return value !== undefined && Object.hasOwn(CLICKED, value) ? (value as ThrottleAction) : null;
 }
 
 /**
@@ -44,14 +49,13 @@ function blurPanelButtons(
 }
 
 /**
- * `panel`, `readout` and `gauge` may be missing: the keyboard still drives,
- * and nothing is painted. The gauge shows the chosen notch and the actual
- * speed (see `gauge.ts`), written as data attributes and custom properties.
+ * `panel` and `gauge` may be missing: the keyboard still drives, and nothing
+ * is painted. The big button's `data-face` and word say what a press does; the
+ * gauge's `--speed` is the train's speed as a share of the top speed.
  */
 export function attachThrottleControls(
   panel: HTMLElement | null,
-  readout: HTMLElement | null,
-  onAction: (action: ThrottleAction) => void,
+  onPress: (button: DriveButton) => void,
   gauge: HTMLElement | null = null,
 ): ThrottleControls {
   const onClick = (event: MouseEvent): void => {
@@ -59,7 +63,7 @@ export function attachThrottleControls(
     const button = event.target.closest<HTMLElement>('[data-action]');
     if (!button || !panel?.contains(button)) return;
     const action = asAction(button.dataset.action);
-    if (action) onAction(action);
+    if (action) onPress(CLICKED[action]);
   };
   // A mouse click must not leave the button focused: the next Space would
   // then target the button, be left to it, and press it again instead of
@@ -72,46 +76,30 @@ export function attachThrottleControls(
     if (!action) return;
     // Space and the arrows would otherwise scroll; mapped keys are ours.
     event.preventDefault();
-    onAction(action);
+    onPress(KEYED[action]);
   };
 
   panel?.addEventListener('click', onClick);
   panel?.addEventListener('mousedown', onMouseDown);
   window.addEventListener('keydown', onKeyDown);
 
-  let lastText: string | undefined;
-  let lastPhase: string | undefined;
-  let lastDirection: string | undefined;
-  let lastNotch: string | undefined;
+  const big = panel?.querySelector?.<HTMLElement>('[data-action="stop"]') ?? null;
+  let lastFace: DriveFace | undefined;
   let lastSpeed: string | undefined;
-  let lastTarget: string | undefined;
-  let lastLagging: string | undefined;
 
   return {
-    render(state) {
+    render(state, face) {
       // Written only on change: painting every frame would force layout.
-      const text = describeThrottle(state);
-      if (readout && text !== lastText) readout.textContent = text;
-      lastText = text;
-      const phase = throttlePhase(state);
-      if (panel && phase !== lastPhase) panel.dataset.phase = phase;
-      lastPhase = phase;
-      if (panel && state.direction !== lastDirection) panel.dataset.direction = state.direction;
-      lastDirection = state.direction;
+      if (big && face !== lastFace) {
+        big.dataset.face = face;
+        const label = big.querySelector?.('.label') ?? big;
+        label.textContent = FACE_WORD[face];
+        lastFace = face;
+      }
       if (gauge) {
-        const g = gaugeReading(state);
-        const notch = String(g.notch);
-        if (notch !== lastNotch) gauge.dataset.notch = notch;
-        lastNotch = notch;
-        const speed = formatFraction(g.speedFraction);
+        const speed = formatFraction(gaugeReading(state).speedFraction);
         if (speed !== lastSpeed) gauge.style.setProperty('--speed', speed);
         lastSpeed = speed;
-        const target = formatFraction(g.targetFraction);
-        if (target !== lastTarget) gauge.style.setProperty('--target', target);
-        lastTarget = target;
-        const lagging = String(g.lagging);
-        if (lagging !== lastLagging) gauge.dataset.lagging = lagging;
-        lastLagging = lagging;
       }
     },
     dispose() {

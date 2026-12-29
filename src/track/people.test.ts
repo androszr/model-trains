@@ -4,11 +4,15 @@ import {
   IDLE_SWAY,
   headingToRotation,
   idleYaw,
+  MIN_WALK,
   PERSON_SPACING,
   planPeople,
   scatterClear,
+  segmentDistance,
   type StationFurniture,
   STANDING_BAND,
+  WALK_CLEARANCE,
+  walkerBays,
   walkerPose,
   type WalkRoute,
 } from './people';
@@ -149,5 +153,97 @@ describe('scatterClear', () => {
     for (const [i, p] of points.entries()) {
       for (const q of points.slice(i + 1)) expect(Math.hypot(p.x - q.x, p.z - q.z)).toBeGreaterThanOrEqual(PERSON_SPACING);
     }
+  });
+});
+
+describe('segmentDistance', () => {
+  const P = (x: number, z: number) => ({ x, z });
+  it('is 0 for crossing segments', () => {
+    expect(segmentDistance(P(0, 0), P(1, 1), P(0, 1), P(1, 0))).toBe(0);
+  });
+  it('is the gap between parallel segments', () => {
+    expect(segmentDistance(P(0, 0), P(1, 0), P(0, 0.3), P(1, 0.3))).toBeCloseTo(0.3, 9);
+  });
+  it('measures an endpoint to an interior point', () => {
+    expect(segmentDistance(P(0, 0), P(1, 0), P(0.5, 0.4), P(0.5, 1))).toBeCloseTo(0.4, 9);
+  });
+  it('measures the gap between collinear segments end to end', () => {
+    expect(segmentDistance(P(0, 0), P(1, 0), P(1.25, 0), P(2, 0))).toBeCloseTo(0.25, 9);
+  });
+  it('treats a zero-length segment as a point', () => {
+    expect(segmentDistance(P(0.5, 0.2), P(0.5, 0.2), P(0, 0), P(1, 0))).toBeCloseTo(0.2, 9);
+  });
+  it('is symmetric', () => {
+    const [a, b, c, d] = [P(0, 0), P(1, 0.2), P(0.3, 0.9), P(1.4, 0.5)];
+    expect(segmentDistance(a, b, c, d)).toBe(segmentDistance(c, d, a, b));
+  });
+});
+
+describe('walkerBays', () => {
+  const rect = { minX: -3.8, maxX: 3.8, minZ: FAR + 0.2, maxZ: FAR + 1 };
+  it('splits the sample rect into five bays a clearance apart', () => {
+    const bays = walkerBays(rect, 5, MIN_WALK, WALK_CLEARANCE);
+    expect(bays).toHaveLength(5);
+    expect(bays.at(0)?.minX).toBe(rect.minX);
+    expect(bays.at(-1)?.maxX).toBeCloseTo(rect.maxX, 9);
+    for (const [i, b] of bays.entries()) {
+      const prev = bays[i - 1];
+      expect(b.maxX - b.minX).toBeGreaterThanOrEqual(MIN_WALK);
+      expect(b.minZ).toBe(rect.minZ);
+      expect(b.maxZ).toBe(rect.maxZ);
+      if (prev) expect(b.minX - prev.maxX).toBeCloseTo(WALK_CLEARANCE, 9);
+    }
+  });
+  it('gives one bay to a 0.6-wide rect and none to a 0.3-wide one', () => {
+    expect(walkerBays({ ...rect, minX: -0.3, maxX: 0.3 }, 5, MIN_WALK, WALK_CLEARANCE)).toHaveLength(1);
+    expect(walkerBays({ ...rect, minX: 0, maxX: 0.3 }, 5, MIN_WALK, WALK_CLEARANCE)).toEqual([]);
+  });
+});
+
+describe('walker separation', () => {
+  const withForecourt = (forecourt: StationFurniture['forecourt']): StationFurniture => ({ ...furniture(), forecourt });
+  const bare = { minX: -3.8, maxX: 3.8, minZ: FAR + 0.2, maxZ: FAR + 1 };
+  const pavement = { minX: -3.8, maxX: 3.8, minZ: FAR + 0.27, maxZ: FAR + 0.33 };
+  const walkersOf = (id: string, f: StationFurniture) => planPeople(id, f).filter((p) => p.role === 'walking');
+
+  it('keeps every pair of lines at the clearance for 50 stations on both rect shapes', () => {
+    for (const rect of [bare, pavement]) {
+      for (let i = 0; i < 50; i += 1) {
+        const walkers = walkersOf(`st-${i}`, withForecourt(rect));
+        expect(walkers).toHaveLength(5);
+        for (const [a, wa] of walkers.entries()) {
+          for (const wb of walkers.slice(a + 1)) {
+            const [ra, rb] = [wa.route, wb.route];
+            expect(ra && rb).toBeTruthy();
+            const d = ra && rb ? segmentDistance(ra.from, ra.to, rb.from, rb.to) : -1;
+            expect(d).toBeGreaterThanOrEqual(WALK_CLEARANCE - 1e-9);
+          }
+        }
+      }
+    }
+  });
+
+  it('is never closer than the clearance at any sampled moment', () => {
+    const walkers = walkersOf('st', furniture()).flatMap((w) => (w.route ? [w.route] : []));
+    for (const seconds of [0, 0.7, 1.5, 3, 4.6, 7, 11, 19, 31, 60]) {
+      const at = walkers.map((r) => walkerPose(r, seconds));
+      for (const [i, a] of at.entries()) {
+        for (const b of at.slice(i + 1)) expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThanOrEqual(WALK_CLEARANCE - 1e-9);
+      }
+    }
+  });
+
+  it('gives a cramped court fewer walkers, and a tiny one none', () => {
+    const cramped = withForecourt({ minX: -0.3, maxX: 0.3, minZ: FAR + 0.2, maxZ: FAR + 0.7 });
+    const walkers = walkersOf('st', cramped);
+    expect(walkers.length).toBeGreaterThanOrEqual(1);
+    expect(walkers.length).toBeLessThan(5);
+    const tiny = withForecourt({ minX: 0, maxX: 0.3, minZ: FAR + 0.2, maxZ: FAR + 0.5 });
+    expect(walkersOf('st', tiny)).toHaveLength(0);
+    expect(planPeople('st', tiny)).toHaveLength(10);
+  });
+
+  it('is stable on the pavement rect', () => {
+    expect(planPeople('st', withForecourt(pavement))).toEqual(planPeople('st', withForecourt(pavement)));
   });
 });

@@ -6,6 +6,9 @@ export const PALETTE = {
   vergeDark: 0x6e5a40,
   grass: 0x5f8f3e,
   ballast: 0x8c857b,
+  embankment: 0x7d8a4c,
+  bridgeStone: 0x9c9284,
+  bridgeDeck: 0x6e665b,
   railSteel: 0x9aa1a8,
   turnoutPad: 0xd8a63a,
   turnoutBlade: 0xc2362b,
@@ -15,8 +18,17 @@ export const PALETTE = {
   pavement: 0xb9b3a8,
   treeTrunk: 0x6b4423,
   foliage: 0x2f6b2a,
+  foliageLight: 0x42802f,
+  foliageDark: 0x265a34,
   wall: 0xd9cbb0,
+  wallBrick: 0xc99a80,
+  wallOchre: 0xd9bb75,
+  wallStone: 0xb9c2c4,
   roof: 0xa0442c,
+  roofBrown: 0x70483a,
+  roofSlate: 0x56616e,
+  /** White under an instance's own colour. */
+  untinted: 0xffffff,
   platformStone: 0xb8b2a7,
   platformEdge: 0xe8e2d4,
   stationWall: 0xc9a77c,
@@ -26,6 +38,7 @@ export const PALETTE = {
   signLetter: 0x23272b,
   stopBoard: 0xc8402e,
   bench: 0x7a5232,
+  fenceTimber: 0xc8b48e,
   crate: 0xb5874a,
   sack: 0xcfc2a0,
   timber: 0x9c6b3c,
@@ -34,7 +47,27 @@ export const PALETTE = {
   sky: 0xbfd9ec,
   /** The pad that lights a square the layout checker complains about. */
   problem: 0xd9483b,
+  /** The box and the pads of an area bulldoze: what will go. Never the problem red. */
+  bulldoze: 0xe8772e,
+  /** The hover box over a square the chosen tool will act on. */
+  hoverAct: 0x3fb24f,
+  /** The glow on a loose end of line while building. */
+  looseEnd: 0xffd23f,
+  /** The faint outline of a hovered square where the tool has nothing to do. */
+  hoverIdle: 0xf1ecdf,
+  /** The faint lines round the squares while building. */
+  gridLine: 0xe8e2cf,
+  /** A square where a click would build a station. */
+  stationSpot: 0xffd45e,
+  /** The gold stopping marks as the real look shows them. */
+  goldMark: 0xf0c400,
+  /** A buffer stop's beam across the rails. */
+  bufferBeam: 0xc03a2b,
+  /** A buffer stop's raked frame behind the beam. */
+  bufferFrame: 0x2e3338,
   sun: 0xfff1d6,
+  /** The real look's sun by day, a little warmer. */
+  lookSun: 0xffe6c4,
   locoBody: 0x1f5a3a,
   locoCab: 0x7a1f1f,
   locoBoiler: 0x1c1c1e,
@@ -50,6 +83,21 @@ export const PALETTE = {
   coachWindow: 0xbcd4e0,
   coachDoor: 0x2b2420,
   wheelIron: 0x3a3a3a,
+  // Star prizes: the colours an engine and the wagons can be won in.
+  engineBlue: 0x2456b8,
+  engineRed: 0xc22b22,
+  enginePurple: 0x6b3fa0,
+  engineOrange: 0xd9741e,
+  enginePink: 0xd6609a,
+  engineWhite: 0xe9e6dc,
+  engineBlack: 0x141416,
+  engineGold: 0xd4a52a,
+  wagonYellow: 0xd9b030,
+  wagonGreen: 0x3f8a52,
+  wagonBlue: 0x2f6fd0,
+  wagonRed: 0xc22b22,
+  wagonOrange: 0xd9741e,
+  wagonPurple: 0x6b3fa0,
   carRed: 0xb8322a,
   carBlue: 0x2f5f9e,
   carYellow: 0xe0b63a,
@@ -71,6 +119,7 @@ export const PALETTE = {
   lampGlass: 0xd8d2b8,
   stationLampGlow: 0xffd27a,
   windowGlass: 0x3a4a5a,
+  roomGlass: 0xdce8f4,
   windowGlow: 0xffc46b,
   nightSky: 0x0a1028,
   nightSun: 0x9fb4e0,
@@ -119,4 +168,32 @@ export const PALETTE = {
   poster: 0xe8d68a,
   posterInk: 0x3f5f5a,
   windowFrame: 0xf1ece0,
+  // The daily visitors.
+  elephantHide: 0x9aa0ac,
+  elephantEar: 0xc7a3a8,
+  elephantTusk: 0xf4efdc,
+  visitorEye: 0x22242a,
+  pumpkinSkin: 0xe8811f,
+  pumpkinRib: 0xc9650f,
+  pumpkinStalk: 0x4f6b2a,
+  rocketBody: 0xe9ecf0,
+  rocketTrim: 0xd23b33,
+  rocketGlass: 0x5fb6e8,
+} as const;
+
+/** The letters of the controls' pixel pictures (`drive/pixelIcons.ts`): ink, white, then the game's own things. */
+export const ICON_COLOURS = {
+  k: 0x23272b,
+  w: 0xfffaf0,
+  r: 0xc2362b,
+  g: 0x1f7a3a,
+  b: 0x2f6fd0,
+  y: 0xffd23f,
+  o: 0xb5874a,
+  d: 0x5b3a24,
+  s: 0x9aa1a8,
+  p: 0xf5cfaa,
+  l: 0x3f8a52,
+  n: 0x25305a,
+  a: 0xc9962b,
 } as const;

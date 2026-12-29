@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PLATFORM_EDGE_OFFSET } from './constants';
+import { must } from './testLayouts';
 import type { Point2 } from './types';
 import {
   BOGIE_SPAN,
@@ -10,10 +11,12 @@ import {
   WAGON_LENGTH,
   WAGON_PITCH,
   trainSpan,
+  vehicleCentres,
   wagonPoses,
   wrapDistance,
 } from './wagons';
 import { COACH_BOGIE_SPAN, COACH_LENGTH, COACH_SIZE, WAGON_SIZE, WAGON_WIDTH } from './wagons';
+import { bogieTurn, COACH_BOGIE_WHEELBASE } from './wagons';
 
 /** A straight run along +x from the origin. */
 function lineSampler(length: number): PathSampler {
@@ -337,5 +340,136 @@ describe('trainSpan', () => {
     };
     wagonPoses(route, -1, 1);
     expect(Math.min(...seen)).toBeLessThan(0);
+  });
+});
+
+describe('vehicleCentres', () => {
+  it('is just the engine with no wagons', () => {
+    expect(vehicleCentres(7, 0.5, 0)).toEqual([7]);
+  });
+
+  it('puts each centre midway between that vehicle\'s front and rear, ending at the train\'s rear', () => {
+    const gaps = [0.05, 0, 0.1];
+    const centres = vehicleCentres(10, 0.5, 3, gaps);
+    expect(centres).toHaveLength(4);
+    let front = 10 - 0.25;
+    for (let k = 0; k < 3; k += 1) {
+      front -= COUPLING_GAP + (gaps[k] ?? 0);
+      expect(centres[k + 1]).toBeCloseTo(front - WAGON_SIZE.length / 2, 12);
+      front -= WAGON_SIZE.length;
+    }
+    expect(front).toBeCloseTo(trainSpan(10, 0.5, 3, gaps).rear, 12);
+  });
+
+  it('agrees with where wagonPoses puts each wagon', () => {
+    const path = { length: 100, wraps: false as const, poseAt: (d: number) => ({ point: { x: d, z: 0 }, tangent: { x: 1, z: 0 } }) };
+    const poses = wagonPoses(path, 10 - 0.25, 3, [0.05], [COACH_SIZE]);
+    const centres = vehicleCentres(10, 0.5, 3, [0.05], [COACH_SIZE]);
+    poses.forEach((pose, k) => expect(pose.position.x).toBeCloseTo(centres[k + 1] as number, 12));
+  });
+
+  it('honours coach sizes', () => {
+    const [, first] = vehicleCentres(10, 0.5, 1, [], [COACH_SIZE]);
+    expect(first).toBeCloseTo(10 - 0.25 - COUPLING_GAP - COACH_SIZE.length / 2, 12);
+  });
+});
+
+describe('wagon height and tilt', () => {
+  /** Flat to distance 5, then a 1-in-20 climb. */
+  const foot: PathSampler = {
+    length: 100,
+    poseAt: (d) => ({ point: { x: d, z: 0 }, tangent: { x: 1, z: 0 }, y: Math.max(0, 0.05 * (d - 5)) }),
+  };
+
+  it('tilts a wagon whose bogies straddle the foot of a grade, between flat and the full slope', () => {
+    const [wagon] = wagonPoses(foot, 5.4, 1);
+    expect(wagon?.pitch).toBeGreaterThan(0);
+    expect(wagon?.pitch).toBeLessThan(Math.atan(0.05));
+    expect(wagon?.y).toBeGreaterThan(0);
+    expect(wagon?.y).toBeLessThan(0.05 * (5.24 - 5));
+  });
+
+  it('is level with no height on flat track', () => {
+    for (const wagon of wagonPoses(lineSampler(100), 20, 3)) {
+      expect(wagon.y).toBe(0);
+      expect(wagon.pitch).toBe(0);
+    }
+  });
+
+  it('tilts down on a descent', () => {
+    const down: PathSampler = { length: 100, poseAt: (d) => ({ point: { x: d, z: 0 }, tangent: { x: 1, z: 0 }, y: 1 - 0.05 * d }) };
+    expect(must(wagonPoses(down, 10, 1)[0]).pitch).toBeCloseTo(-Math.atan(0.05), 9);
+  });
+});
+
+describe('bogie turns', () => {
+  const COACH_SIZES = new Array(WAGON_COUNT).fill(COACH_SIZE);
+
+  it('is exactly 0 for every bogie on a straight', () => {
+    for (const sizes of [COACH_SIZES, undefined]) {
+      for (const pose of wagonPoses(lineSampler(100), 50, WAGON_COUNT, [], sizes)) {
+        expect(pose.frontBogieTurn).toBe(0);
+        expect(pose.rearBogieTurn).toBe(0);
+      }
+    }
+  });
+
+  it('turns each bogie by the angle the rails make with the body, in opposite directions', () => {
+    for (const start of [0.2, 1.7, 3.0]) {
+      for (const [sizes, span] of [[COACH_SIZES, COACH_BOGIE_SPAN], [undefined, BOGIE_SPAN]] as const) {
+        // The sampler runs by arc length, so the pivots are `span` apart along the arc and each tangent turns half that arc's angle from the chord.
+        const expected = span / 2 / 0.5;
+        for (const pose of wagonPoses(circleSampler(0.5), start, WAGON_COUNT, [], sizes)) {
+          expect(Math.abs(pose.frontBogieTurn)).toBeCloseTo(expected, 9);
+          expect(Math.abs(pose.rearBogieTurn)).toBeCloseTo(expected, 9);
+          expect(pose.frontBogieTurn).toBeCloseTo(-pose.rearBogieTurn, 9);
+        }
+      }
+    }
+  });
+
+  it('keeps both axles of every bogie on the rails with the turn, and off them without', () => {
+    for (const start of [0.2, 1.7, 3.0]) {
+      for (const pose of wagonPoses(circleSampler(0.5), start, WAGON_COUNT, [], COACH_SIZES)) {
+        for (const [pivot, turn] of [[pose.frontBogie, pose.frontBogieTurn], [pose.rearBogie, pose.rearBogieTurn]] as const) {
+          for (const sign of [-1, 1]) {
+            const axle = (t: number): Point2 => ({
+              x: pivot.x + sign * Math.cos(pose.yaw + t) * COACH_BOGIE_WHEELBASE / 2,
+              z: pivot.z - sign * Math.sin(pose.yaw + t) * COACH_BOGIE_WHEELBASE / 2,
+            });
+            expect(Math.abs(dist(axle(turn)) - 0.5)).toBeLessThan(0.005);
+          }
+        }
+        // The outer axles of the coach, along the chord with no turn, leave the rails.
+        for (const sign of [-1, 1]) {
+          const pivot = sign > 0 ? pose.frontBogie : pose.rearBogie;
+          const axle: Point2 = {
+            x: pivot.x + sign * Math.cos(pose.yaw) * COACH_BOGIE_WHEELBASE / 2,
+            z: pivot.z - sign * Math.sin(pose.yaw) * COACH_BOGIE_WHEELBASE / 2,
+          };
+          expect(Math.abs(dist(axle) - 0.5)).toBeGreaterThan(0.02);
+        }
+      }
+    }
+  });
+
+  it('wraps the turn into (-pi, pi]', () => {
+    expect(bogieTurn({ x: -1, z: 0 }, -Math.PI + 0.1)).toBeCloseTo(-0.1, 9);
+    expect(bogieTurn({ x: 1, z: 0 }, 0)).toBe(0);
+    for (const yaw of [-3, -1, 0, 1, 3, 3.1]) {
+      for (const a of [-3.1, -1.5, 0, 1.5, 3.1, 3.14]) {
+        const t = bogieTurn({ x: Math.cos(a), z: -Math.sin(a) }, yaw);
+        expect(t).toBeGreaterThan(-Math.PI);
+        expect(t).toBeLessThanOrEqual(Math.PI);
+      }
+    }
+  });
+
+  it('is a pure function of its inputs and leaves the body facing along the chord', () => {
+    const a = wagonPoses(circleSampler(0.5), 1.234, 3, [], COACH_SIZES);
+    expect(a).toEqual(wagonPoses(circleSampler(0.5), 1.234, 3, [], COACH_SIZES));
+    for (const p of a) {
+      expect(p.yaw).toBeCloseTo(Math.atan2(-(p.frontBogie.z - p.rearBogie.z), p.frontBogie.x - p.rearBogie.x), 12);
+    }
   });
 });

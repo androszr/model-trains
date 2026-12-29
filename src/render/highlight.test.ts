@@ -1,10 +1,12 @@
-import { MeshBasicMaterial, type Mesh } from 'three';
+import { MeshBasicMaterial, type Mesh, type PlaneGeometry } from 'three';
 import { describe, expect, it } from 'vitest';
 import { cellCenter } from '../track/geometry';
 import { cellKey } from '../track/pieces';
 import { sampleLayout } from '../layouts/sample';
-import { buildHighlights, HIGHLIGHT_Y, hillLift, REFUSED_PREFIX } from './highlight';
+import { gradeLine, roadHumpLayout } from '../track/testLayouts';
+import { BULLDOZE_AREA_NAME, BULLDOZE_NAME, BULLDOZE_PAD_PREFIX, BULLDOZE_Y, buildBulldozePreview, buildHighlights, buildSelection, HIGHLIGHT_Y, hillLift, REFUSED_PREFIX, SELECTION_NAME, SELECTION_Y } from './highlight';
 import { PALETTE } from './palette';
+import { PLATFORM_TOP } from './station';
 import { RAIL_TOP } from './track';
 
 describe('buildHighlights', () => {
@@ -76,5 +78,94 @@ describe('hillLift', () => {
 
   it('is 0 everywhere for a layout without a hill', () => {
     expect(hillLift({ ...sampleLayout, hill: undefined })({ col: 1, row: 1 })).toBe(0);
+  });
+});
+
+describe('buildSelection', () => {
+  const cells = [
+    { col: 4, row: 2 },
+    { col: 5, row: 2 },
+  ];
+
+  it('is a group named station-selection with one pad per cell, named by its key', () => {
+    const group = buildSelection(cells);
+    expect(group.name).toBe(SELECTION_NAME);
+    expect(group.children.map((c) => c.name)).toEqual([cellKey(4, 2), cellKey(5, 2)]);
+  });
+
+  it('stands above the platform slab, plus the lift, in the turnout pad amber', () => {
+    expect(SELECTION_Y).toBeGreaterThan(PLATFORM_TOP);
+    const pad = buildSelection(cells, () => 0.5).children[0] as Mesh;
+    const centre = cellCenter(4, 2);
+    expect(pad.position.x).toBe(centre.x);
+    expect(pad.position.z).toBe(centre.z);
+    expect(pad.position.y).toBeCloseTo(SELECTION_Y + 0.5);
+    expect((pad.material as MeshBasicMaterial).color.getHex()).toBe(PALETTE.turnoutPad);
+  });
+
+  it('is empty for no cells', () => {
+    expect(buildSelection([]).children).toEqual([]);
+  });
+});
+
+describe('buildBulldozePreview', () => {
+  const rect = { col: 2, row: 3, cols: 4, rows: 2 };
+  const marked = [{ col: 2, row: 3 }, { col: 5, row: 4 }];
+
+  it('is a group with one faint plane over the box and one strong pad per marked square', () => {
+    const group = buildBulldozePreview(rect, marked);
+    expect(group.name).toBe(BULLDOZE_NAME);
+    expect(group.children.map((c) => c.name)).toEqual([BULLDOZE_AREA_NAME, `${BULLDOZE_PAD_PREFIX}${cellKey(2, 3)}`, `${BULLDOZE_PAD_PREFIX}${cellKey(5, 4)}`]);
+    const plane = group.children[0] as Mesh;
+    expect(plane.position.x).toBe(4);
+    expect(plane.position.z).toBe(4);
+    const size = (plane.geometry as PlaneGeometry).parameters;
+    expect([size.width, size.height]).toEqual([4, 2]);
+    const pad = group.children[1] as Mesh;
+    const centre = cellCenter(2, 3);
+    expect([pad.position.x, pad.position.y, pad.position.z]).toEqual([centre.x, BULLDOZE_Y, centre.z]);
+    expect(BULLDOZE_Y).toBeGreaterThan(PLATFORM_TOP);
+  });
+
+  it('draws in the bulldoze colour, see-through, with no shadows, the pads stronger than the box', () => {
+    const group = buildBulldozePreview(rect, marked);
+    const faint = (group.children[0] as Mesh).material as MeshBasicMaterial;
+    const strong = (group.children[1] as Mesh).material as MeshBasicMaterial;
+    expect(faint.color.getHex()).toBe(PALETTE.bulldoze);
+    expect(strong.color.getHex()).toBe(PALETTE.bulldoze);
+    expect(strong.opacity).toBeGreaterThan(faint.opacity);
+    expect(faint.transparent && strong.transparent).toBe(true);
+    for (const child of group.children) expect((child as Mesh).castShadow).toBe(false);
+  });
+
+  it('gives only the plane when nothing is marked, and lifts a pad over the hill', () => {
+    expect(buildBulldozePreview(rect, []).children.map((c) => c.name)).toEqual([BULLDOZE_AREA_NAME]);
+    expect((buildBulldozePreview(rect, marked, () => 1).children[1] as Mesh).position.y).toBe(BULLDOZE_Y + 1);
+  });
+});
+
+describe('hillLift over raised track', () => {
+  it('lifts a pad over the crest square to the top of the track, and not over a flat square', () => {
+    const lift = hillLift(gradeLine());
+    // `gl-17` and `gl-18` meet at the crest (8 steps, 0.4) in columns 18 and 19 of row 1.
+    expect(lift({ col: 18, row: 1 })).toBeGreaterThanOrEqual(0.4);
+    expect(lift({ col: 19, row: 1 })).toBeGreaterThanOrEqual(0.4);
+    expect(lift({ col: 2, row: 1 })).toBe(0);
+  });
+
+  it('lifts the pads over the shipped hump and nowhere else on the south line', () => {
+    const lift = hillLift(sampleLayout);
+    expect(lift({ col: 16, row: 22 })).toBeGreaterThanOrEqual(0.15);
+    expect(lift({ col: 12, row: 22 })).toBe(0);
+  });
+});
+
+describe('hillLift over raised road', () => {
+  it('lifts a pad over the level top of a road hump and not over flat road', () => {
+    const layout = roadHumpLayout();
+    const lift = hillLift(layout);
+    expect(lift({ col: 5, row: 4 })).toBeGreaterThanOrEqual(0.05);
+    expect(lift({ col: 1, row: 4 })).toBe(0);
+    expect(hillLift(sampleLayout)({ col: 3, row: 19 })).toBe(0);
   });
 });

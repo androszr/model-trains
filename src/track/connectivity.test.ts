@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { carParkSquares, isSingleClosedLoop, roadConnected, roadRoute, traceLoops, traceSiding } from './connectivity';
-import { circle, makeLayout, passingLoop } from './testLayouts';
-import type { RoadPiece } from './types';
+import { sampleLayout } from '../layouts/sample';
+import { terminusLine, ySiding } from './testLayouts';
+import { carParkSquares, deadEnds, roadConnected, roadRoute, trackNetworks, traceLoops, traceSiding } from './connectivity';
+import { circle, junction, makeLayout, oval, passingLoop, twoLoops, yJunction, yJunctionLayout, openLine } from './testLayouts';
+import type { RoadPiece, TrackPiece } from './types';
 
 describe('traceLoops', () => {
   it('finds the 2 × 2 four-curve circle as one loop in travel order', () => {
     const layout = makeLayout(circle(0, 0));
     // c-nw leaves through its S port, so travel runs anticlockwise from above.
     expect(traceLoops(layout)).toEqual([['c-nw', 'c-sw', 'c-se', 'c-ne']]);
-    expect(isSingleClosedLoop(layout)).toBe(true);
   });
 
   it('finds no loop on an open run of three straights', () => {
@@ -16,28 +17,24 @@ describe('traceLoops', () => {
       [0, 1, 2].map((col) => ({ id: `s-${col}`, kind: 'straight' as const, col, row: 0, rotation: 0 as const })),
     );
     expect(traceLoops(layout)).toEqual([]);
-    expect(isSingleClosedLoop(layout)).toBe(false);
   });
 
-  it('finds two loops for two separate circles, which is not a single loop', () => {
+  it('finds two loops for two separate circles', () => {
     const layout = makeLayout([...circle(0, 0, 'a'), ...circle(2, 2, 'b')]);
     const loops = traceLoops(layout);
     expect(loops).toHaveLength(2);
     expect(loops[0]?.[0]).toBe('a-nw');
     expect(loops[1]?.[0]).toBe('b-nw');
-    expect(isSingleClosedLoop(layout)).toBe(false);
   });
 
-  it('does not count a loop plus a stray piece as a single loop', () => {
+  it('finds one loop beside a stray piece', () => {
     const layout = makeLayout([...circle(0, 0), { id: 'stray', kind: 'straight', col: 3, row: 3, rotation: 0 }]);
     expect(traceLoops(layout)).toHaveLength(1);
-    expect(isSingleClosedLoop(layout)).toBe(false);
   });
 
-  it('gives no loops and false for an empty layout', () => {
+  it('gives no loops for an empty layout', () => {
     const layout = makeLayout([]);
     expect(traceLoops(layout)).toEqual([]);
-    expect(isSingleClosedLoop(layout)).toBe(false);
   });
 
   it('terminates on overlapping and unreadable pieces', () => {
@@ -47,7 +44,82 @@ describe('traceLoops', () => {
       { id: 'odd', kind: 'loop' as never, col: 2, row: 2, rotation: 7 as never },
     ]);
     expect(traceLoops(layout)).toEqual([['c-nw', 'c-sw', 'c-se', 'c-ne']]);
-    expect(isSingleClosedLoop(layout)).toBe(false);
+  });
+});
+
+describe('trackNetworks', () => {
+  const straight = (id: string, col: number, row: number, rotation: 0 | 1 = 0): TrackPiece => ({ id, kind: 'straight', col, row, rotation });
+
+  it('is one group for every joined-up shape', () => {
+    for (const layout of [
+      makeLayout(circle(0, 0)),
+      makeLayout(passingLoop(), 4, 6),
+      makeLayout(junction(), 5, 4),
+      yJunctionLayout(),
+      makeLayout(twoLoops(), 10, 5),
+      openLine(),
+    ]) {
+      const groups = trackNetworks(layout);
+      expect(groups).toHaveLength(1);
+      expect(groups[0]).toHaveLength(layout.pieces.length);
+    }
+  });
+
+  it("counts a turnout's branch as a join", () => {
+    const [group] = trackNetworks(yJunctionLayout());
+    expect(group).toContain('y-b-7');
+    expect(group).toContain('y-b-c');
+  });
+
+  it('gives two groups for two circles, the earlier first on a tie', () => {
+    const groups = trackNetworks(makeLayout([...circle(0, 0, 'a'), ...circle(5, 0, 'b')], 8, 4));
+    expect(groups).toHaveLength(2);
+    expect(groups[0]?.[0]).toBe('a-nw');
+    expect(groups[1]?.[0]).toBe('b-nw');
+  });
+
+  it('puts the larger group first', () => {
+    const groups = trackNetworks(makeLayout([...circle(0, 0, 'a'), ...oval(4, 0, 2, 'b')], 10, 4));
+    expect(groups[0]?.[0]).toBe('b-nw');
+    expect(groups[0]).toHaveLength(8);
+    expect(groups[1]).toHaveLength(4);
+  });
+
+  it('leaves two side-by-side perpendicular straights as two groups', () => {
+    expect(trackNetworks(makeLayout([straight('a', 0, 0, 0), straight('b', 1, 0, 1)]))).toHaveLength(2);
+  });
+
+  it('is empty for an empty layout and never throws on nonsense', () => {
+    expect(trackNetworks(makeLayout([]))).toEqual([]);
+    expect(trackNetworks({ pieces: 'x' } as never)).toEqual([]);
+  });
+});
+
+describe('deadEnds', () => {
+  it('has none on a circle', () => {
+    expect(deadEnds(makeLayout(circle(0, 0)))).toEqual([]);
+  });
+
+  it('lists the three ends of the Y', () => {
+    expect(deadEnds(yJunctionLayout())).toEqual([
+      { pieceId: 'y-s-0', port: 'W' },
+      { pieceId: 'y-m-8', port: 'E' },
+      { pieceId: 'y-b-7', port: 'E' },
+    ]);
+    expect(yJunction().length).toBe(13);
+  });
+
+  it('lists two on the open line and two on a single straight', () => {
+    expect(deadEnds(openLine())).toHaveLength(2);
+    expect(deadEnds(makeLayout([{ id: 's', kind: 'straight', col: 1, row: 1, rotation: 0 }]))).toHaveLength(2);
+  });
+
+  it('does not list a port that meets a piece that does not connect back', () => {
+    const layout = makeLayout([
+      { id: 'a', kind: 'straight', col: 0, row: 0, rotation: 0 },
+      { id: 'b', kind: 'straight', col: 1, row: 0, rotation: 1 },
+    ]);
+    expect(deadEnds(layout).map((e) => `${e.pieceId}${e.port}`)).toEqual(['aW', 'bN', 'bS']);
   });
 });
 
@@ -87,7 +159,6 @@ describe('turnouts', () => {
     expect(loop).toContain('pl-t-n');
     expect(loop).toContain('pl-t-s');
     expect(loop.filter((id) => id.startsWith('pl-p-'))).toEqual([]);
-    expect(isSingleClosedLoop(passing())).toBe(false);
   });
 
   it('walks the siding from each turnout to the other', () => {
@@ -239,5 +310,33 @@ describe('roads with a tee', () => {
     const ending = makeLayout([], 4, 4, [], undefined, [r('a', 'straight', 0, 1, 0), r('p', 'car-park', 1, 1, 0)]);
     expect(roadRoute(ending)).toEqual(['a', 'p']);
     expect(roadRoute(makeLayout([], 4, 4, [], undefined, [r('p', 'car-park', 1, 1, 0)]))).toEqual(['p']);
+  });
+});
+
+describe('deadEnds on the terminus layouts', () => {
+  it('lists the two ends of the terminus line', () => {
+    expect(deadEnds(terminusLine())).toEqual([
+      { pieceId: 'tl-0', port: 'W' },
+      { pieceId: 'tl-17', port: 'E' },
+    ]);
+  });
+
+  it('lists the three loose ends of the Y with a siding', () => {
+    expect(deadEnds(ySiding())).toEqual([
+      { pieceId: 'ys-0', port: 'W' },
+      { pieceId: 'ys-11', port: 'E' },
+      { pieceId: 'ys-s-3', port: 'S' },
+    ]);
+  });
+
+  it('lists one loose end on the junction and none on the sample or a plain oval', () => {
+    expect(deadEnds(makeLayout(junction(), 5, 4))).toEqual([{ pieceId: 'j-s-2', port: 'S' }]);
+    expect(deadEnds(sampleLayout)).toEqual([]);
+    expect(deadEnds(makeLayout(oval(0, 0, 3), 5, 4))).toEqual([]);
+  });
+
+  it("reports a turnout's branch port when nothing joins it", () => {
+    const layout = makeLayout([{ id: 't', kind: 'turnout-right', col: 1, row: 1, rotation: 0 }, { id: 'a', kind: 'straight', col: 0, row: 1, rotation: 0 }, { id: 'b', kind: 'straight', col: 2, row: 1, rotation: 0 }]);
+    expect(deadEnds(layout)).toContainEqual({ pieceId: 't', port: 'S' });
   });
 });

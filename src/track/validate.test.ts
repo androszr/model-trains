@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { sampleLayout } from '../layouts/sample';
 import { formatIssues } from './issues';
-import { circle, makeLayout, passingLoop, WEST_RUN, westHill, westLoop } from './testLayouts';
+import { circle, makeLayout, openLine, passingLoop, roadOverTrack, terminusLine, twoLoops, WEST_RUN, westHill, westLoop, yJunctionLayout } from './testLayouts';
 import type { Hill, IssueCode, Layout, RoadPiece, Station, TrackPiece } from './types';
 import { validateLayout } from './validate';
 
@@ -103,22 +103,32 @@ describe('validateLayout', () => {
     expect(validateLayout(layout)).toEqual([expect.objectContaining({ code: 'overlap', id: 'extra' })]);
   });
 
-  it('reports a loose end leading to an empty square or off the board', () => {
+  it('allows a loose end leading to an empty square or off the board', () => {
     const layout = makeLayout([{ id: 's', kind: 'straight', col: 0, row: 0, rotation: 0 }]);
-    const issues = validateLayout(layout);
-    expect(issues.map((i) => i.code)).toEqual(['dangling-port', 'dangling-port']);
-    expect(issues[0]?.message).toContain('off the edge');
-    expect(issues[1]?.message).toContain('empty square');
+    expect(validateLayout(layout)).toEqual([]);
   });
 
-  it('reports dangling ports for two straights side by side but perpendicular', () => {
+  it('accepts an open line, a Y with a dead-end branch, two loops joined by points and three curves of a circle', () => {
+    expect(validateLayout(openLine())).toEqual([]);
+    expect(validateLayout(yJunctionLayout())).toEqual([]);
+    expect(validateLayout(makeLayout(twoLoops(), 10, 5))).toEqual([]);
+    expect(validateLayout(makeLayout(circle(0, 0).slice(1)))).toEqual([]);
+  });
+
+  it('refuses two separate circles, lighting the later group as not joined', () => {
+    const issues = validateLayout(makeLayout([...circle(0, 0, 'a'), ...circle(5, 0, 'b')], 8, 4));
+    expect(issues.every((i) => i.code === 'stray-piece')).toBe(true);
+    expect(issues.map((i) => i.id).sort()).toEqual(['b-ne', 'b-nw', 'b-se', 'b-sw']);
+    expect(issues[0]?.message).toContain('is not joined to the rest of the track');
+  });
+
+  it('still reports two straights side by side but perpendicular', () => {
     const layout = makeLayout([
       { id: 'a', kind: 'straight', col: 1, row: 1, rotation: 0 },
       { id: 'b', kind: 'straight', col: 2, row: 1, rotation: 1 },
     ]);
     const issues = validateLayout(layout);
-    expect(issues.every((i) => i.code === 'dangling-port')).toBe(true);
-    expect(issues.some((i) => i.id === 'a' && i.message.includes('does not connect back'))).toBe(true);
+    expect(issues.some((i) => i.code === 'dangling-port' && i.id === 'a' && i.message.includes('does not connect back'))).toBe(true);
   });
 
   it('reports scenery off the board and scenery on the track', () => {
@@ -331,7 +341,7 @@ describe('validateLayout', () => {
     it('does not report a piece twice for one mistake', () => {
       const run = [road('r-0', 'straight', 1, 0, 1), road('r-1', 'straight', 1, 1, 1)];
       const build = (extra: RoadPiece): Layout => makeLayout([], 4, 4, [], undefined, [...run, extra]);
-      const dup = codes(build(road('dup', 'straight', 1, 1, 0)));
+      const dup = codes(build(road('dup', 'straight', 1, 1, 1)));
       expect(dup).toEqual(['road-overlap']);
       expect(dup).not.toContain('road-disconnected');
       const off = codes(build(road('off', 'straight', 3, 5, 1)));
@@ -342,7 +352,7 @@ describe('validateLayout', () => {
       expect(bent).not.toContain('road-disconnected');
     });
 
-    it('judges a whole run on its own when an off-board or unreadable piece comes first in the array', () => {
+    it('reports only the off-board or unreadable piece when it comes first in the array', () => {
       const run = [road('r-0', 'straight', 1, 0, 1), road('r-1', 'straight', 1, 1, 1), road('r-2', 'straight', 1, 2, 1)];
       const offFirst = makeLayout([], 4, 4, [], undefined, [road('off', 'straight', 3, 5, 1), ...run]);
       expect(codes(offFirst)).toEqual(['road-out-of-bounds']);
@@ -352,13 +362,36 @@ describe('validateLayout', () => {
       expect(codes(strayed)).toEqual(['road-out-of-bounds']);
     });
 
+    const swap = (change: Partial<RoadPiece>): Layout => ({
+      ...sampleLayout,
+      road: sampleLayout.road?.map((p) => (p.id === 'r-south-10' ? { ...p, ...change } : p)),
+    });
+
     it('blames only the unreadable piece when it sits in the middle of the road', () => {
-      const swap = (change: Partial<RoadPiece>): Layout => ({
-        ...sampleLayout,
-        road: sampleLayout.road?.map((p) => (p.id === 'r-south-10' ? { ...p, ...change } : p)),
-      });
       expect(codes(swap({ rotation: 7 as never }))).toEqual(['bad-rotation']);
       expect(codes(swap({ kind: 'bogus' as never }))).toEqual(['unknown-kind']);
+    });
+
+    it('blames only the misplaced piece when it sits in the middle of the road', () => {
+      expect(codes(swap({ col: 10.5 }))).toEqual(['road-out-of-bounds']);
+      expect(codes(swap({ col: NaN }))).toEqual(['road-out-of-bounds']);
+      expect(codes(swap({ row: 999 }))).toEqual(['road-out-of-bounds']);
+      expect(codes(swap({ col: 10.5, rotation: 7 as never }))).toEqual(['bad-rotation', 'road-out-of-bounds']);
+      expect(validateLayout(swap({ row: 999 }))).toEqual([expect.objectContaining({ code: 'road-out-of-bounds', id: 'r-south-10' })]);
+      expect(formatIssues(validateLayout(swap({ col: 10.5 }))).startsWith('The track layout has 1 problem')).toBe(true);
+      const run = makeLayout([], 4, 4, [], undefined, [
+        road('r-0', 'straight', 1, 0, 1),
+        road('r-1', 'straight', 1, 1, 1),
+        road('r-2', 'straight', 1.5, 2, 1),
+        road('r-3', 'straight', 1, 3, 1),
+      ]);
+      expect(codes(run)).toEqual(['road-out-of-bounds']);
+      const bridged = roadOverTrack();
+      const moved: Layout = { ...bridged, road: bridged.road?.map((p) => (p.id === 'rot-5' ? { ...p, col: 11.5 } : p)) };
+      const movedCodes = codes(moved);
+      expect(movedCodes.filter((code) => code === 'road-out-of-bounds')).toHaveLength(1);
+      expect(movedCodes).not.toContain('road-disconnected');
+      expect(validateLayout(bridged)).toEqual([]);
     });
 
     it("(success criterion) names the sample road's pieces beyond a removed piece, and nothing when it is whole", () => {
@@ -655,40 +688,34 @@ describe('turnouts', () => {
     expect(validateLayout(passing())).toEqual([]);
   });
 
-  it('refuses a turnout that is not on a closed main line', () => {
+  it('accepts a lone turnout: its ends are dead ends', () => {
     const lone = makeLayout([{ id: 'x', kind: 'turnout-left', col: 1, row: 1, rotation: 0 }], 3, 3);
-    expect(validateLayout(lone)).toContainEqual(
-      expect.objectContaining({ code: 'main-route', id: 'x', message: expect.stringContaining('not on the main line') }),
-    );
+    expect(validateLayout(lone)).toEqual([]);
   });
 
-  it('refuses a branch that joins another turnout on its main side', () => {
-    const issues = validateLayout(passing(swap('pl-t-s', { kind: 'turnout-right', rotation: 2 })));
-    expect(issues).toContainEqual(
-      expect.objectContaining({ code: 'siding', id: 'pl-t-n', message: expect.stringContaining('on its main line instead of its branch') }),
-    );
+  it('no longer judges a branch joining another turnout on its main side', () => {
+    const codesOf = validateLayout(passing(swap('pl-t-s', { kind: 'turnout-right', rotation: 2 }))).map((i) => i.code);
+    expect(codesOf).not.toContain('stray-piece');
   });
 
-  it('refuses a siding whose two turnouts face the same way, once', () => {
+  it('allows a siding whose two turnouts face the same way', () => {
     // The south turnout turned round: toe N like the north one, branch still W into the siding.
     const issues = validateLayout(passing(swap('pl-t-s', { kind: 'turnout-right', rotation: 1 })));
-    const sidings = issues.filter((i) => i.code === 'siding');
-    expect(sidings).toHaveLength(1);
-    expect(sidings[0]?.message).toContain('would come back the way it came');
+    expect(issues.map((i) => i.code)).not.toContain('stray-piece');
+    expect(issues.every((i) => i.code === 'dangling-port')).toBe(true);
   });
 
   it('accepts the sample passing loop and a passing loop entered from either end', () => {
-    expect(validateLayout(sampleLayout).filter((i) => i.code === 'siding')).toEqual([]);
+    expect(validateLayout(sampleLayout)).toEqual([]);
     const mirrored = passing((pieces) => [...pieces].reverse());
     expect(validateLayout(mirrored)).toEqual([]);
   });
 
-  it('refuses a second turnout hidden inside a branch', () => {
-    const issues = validateLayout(passing(swap('pl-p-3', { kind: 'turnout-left', rotation: 1 })));
-    expect(issues).toContainEqual(expect.objectContaining({ code: 'siding', id: 'pl-t-n' }));
+  it('allows a second turnout inside a branch', () => {
+    expect(codes(passing(swap('pl-p-3', { kind: 'turnout-left', rotation: 1 })))).not.toContain('stray-piece');
   });
 
-  it('refuses a branch that comes back into its own turnout', () => {
+  it('allows a branch that comes back into its own turnout', () => {
     // Turnout-right at (1,1) rotation 1: toe N, through S, branch W. Its branch runs round three curves into its own toe.
     const ring = makeLayout(
       [
@@ -700,23 +727,24 @@ describe('turnouts', () => {
       3,
       3,
     );
-    expect(validateLayout(ring)).toContainEqual(
-      expect.objectContaining({ code: 'siding', id: 't', message: expect.stringContaining('comes back into the same turnout') }),
-    );
+    expect(validateLayout(ring)).toEqual([]);
   });
 
   it('refuses a detached circle of track beside a passing loop', () => {
     const layout = makeLayout([...passingLoop(), ...circle(5, 0, 'ring')], 8, 6);
     const strays = validateLayout(layout).filter((i) => i.code === 'stray-piece');
     expect(strays.map((i) => i.id).sort()).toEqual(['ring-ne', 'ring-nw', 'ring-se', 'ring-sw']);
-    expect(strays[0]?.message).toContain('neither the main line nor a branch');
+    expect(strays[0]?.message).toContain('is not joined to the rest of the track');
   });
 
-  it('reports a dangling branch as a loose end, not a siding fault', () => {
+  it('reports a stray piece stacked on another square as an overlap only', () => {
+    const layout = makeLayout([...circle(0, 0), { id: 'far', kind: 'straight', col: 3, row: 3, rotation: 0 }, { id: 'far2', kind: 'straight', col: 3, row: 3, rotation: 0 }], 4, 4);
+    expect(validateLayout(layout).filter((i) => i.id === 'far2').map((i) => i.code)).toEqual(['overlap']);
+  });
+
+  it('leaves a dangling branch end as a dead end', () => {
     const issues = validateLayout(passing((pieces) => pieces.filter((p) => p.id !== 'pl-p-3')));
-    const dangling = issues.filter((i) => i.code === 'dangling-port').map((i) => i.id);
-    expect(dangling).toEqual(expect.arrayContaining(['pl-p-2', 'pl-p-se']));
-    expect(issues.map((i) => i.code)).not.toContain('siding');
+    expect(issues).toEqual([]);
   });
 
   it('refuses a turnout in the road, a station or a tunnel', () => {
@@ -744,14 +772,13 @@ describe('turnouts', () => {
     expect(issues.map((i) => i.code)).toEqual(['overlap']);
   });
 
-  it('says which piece is loose when the sample loses a siding piece', () => {
+  it('treats the sample losing a siding piece as two dead ends', () => {
     const broken: Layout = { ...sampleLayout, pieces: sampleLayout.pieces.filter((p) => p.id !== 'p-loop-4') };
     const issues = validateLayout(broken);
     const text = formatIssues(issues);
-    expect(issues.filter((i) => i.code === 'dangling-port').map((i) => i.id).sort()).toEqual(['p-loop-3', 'p-loop-5']);
-    expect(text).toContain('p-loop-3');
-    expect(text).toContain('loose end');
-    expect(issues.map((i) => i.code)).not.toContain('siding');
+    // The siding's two halves are now just dead ends; the sample is still one joined network.
+    expect(issues).toEqual([]);
+    expect(text).toBe('');
   });
 
   it('shows a dangling piece when the sample turnout becomes a straight', () => {
@@ -760,5 +787,108 @@ describe('turnouts', () => {
       pieces: sampleLayout.pieces.map((p) => (p.id === 't-east-n' ? { ...p, kind: 'straight' as const } : p)),
     };
     expect(validateLayout(plain)).toContainEqual(expect.objectContaining({ code: 'dangling-port', id: 'p-loop-ne' }));
+  });
+});
+
+describe('station-overlap', () => {
+  const run = (prefix: string, row: number, count = 4): TrackPiece[] =>
+    Array.from({ length: count }, (_, i) => ({ id: `${prefix}-${i}`, kind: 'straight' as const, col: i + 1, row, rotation: 0 as const }));
+  const st = (id: string, ids: string[], side: Station['side']): Station => ({ id, kind: 'station', name: id, pieceIds: ids, side });
+
+  it('reports a second station naming a piece the first already serves, once, with the second id', () => {
+    const layout = makeLayout(run('a', 1), 8, 4, [], [st('one', ['a-0', 'a-1'], 'S'), st('two', ['a-1', 'a-2'], 'N')]);
+    const overlaps = validateLayout(layout).filter((i) => i.code === 'station-overlap');
+    expect(overlaps.filter((i) => i.message.includes('track piece'))).toEqual([
+      expect.objectContaining({ code: 'station-overlap', id: 'two', message: 'Station "two" shares track piece "a-1" with station "one".' }),
+    ]);
+  });
+
+  it('reports two platforms on one square (parallel tracks two rows apart, sides facing)', () => {
+    const layout = makeLayout([...run('a', 1), ...run('b', 3)], 8, 5, [], [st('one', ['a-0', 'a-1'], 'S'), st('two', ['b-0', 'b-1'], 'N')]);
+    const overlaps = validateLayout(layout).filter((i) => i.code === 'station-overlap');
+    expect(overlaps).toHaveLength(2);
+    expect(overlaps[0]).toEqual(expect.objectContaining({ id: 'two' }));
+    expect(overlaps[0]?.message).toContain('platform of station "one"');
+  });
+
+  it('is silent for the shipped layout, the terminus line and two stations on separate stretches', () => {
+    expect(codes(sampleLayout)).not.toContain('station-overlap');
+    expect(codes(terminusLine())).not.toContain('station-overlap');
+    const apart = makeLayout(run('a', 1, 6), 8, 4, [], [st('one', ['a-0', 'a-1'], 'S'), st('two', ['a-3', 'a-4'], 'S')]);
+    expect(codes(apart)).not.toContain('station-overlap');
+  });
+});
+
+describe('street furniture', () => {
+  const house = { id: 'h', kind: 'building' as const, col: 2, row: 1 };
+  const rd: RoadPiece = { id: 'rd', kind: 'straight', col: 1, row: 1, rotation: 1, sidewalks: true };
+  const furnished = (items: unknown[], scenery: Layout['scenery'] = [house], roads: RoadPiece[] = [rd]): Layout =>
+    ({ ...makeLayout(oval(), 4, 3, scenery, undefined, roads), furniture: items }) as Layout;
+  const fence = (id: string, col: number, row: number, side: string = 'N') => ({ id, kind: 'fence', col, row, side });
+  const lamp = (id: string, col: number, row: number, side: string = 'W') => ({ id, kind: 'lamp', col, row, side });
+
+  it('accepts a fence on a house and a lamp on a pavement', () => {
+    expect(codes(furnished([fence('f', 2, 1, 'N'), lamp('l', 1, 1, 'W')]))).toEqual([]);
+  });
+
+  it('refuses a fence on empty grass', () => {
+    expect(codes(furnished([fence('f', 2, 2)]))).toEqual(['fence-off-plot']);
+  });
+
+  it('refuses a fence on a tree', () => {
+    const tree = { id: 't', kind: 'tree' as const, col: 2, row: 1 };
+    expect(codes(furnished([fence('f', 2, 1)], [tree]))).toEqual(['fence-off-plot']);
+  });
+
+  it('refuses a lamp on grass', () => {
+    expect(codes(furnished([lamp('l', 2, 2)]))).toEqual(['lamp-off-pavement']);
+  });
+
+  it('refuses a lamp on a straight with no pavement', () => {
+    expect(codes(furnished([lamp('l', 1, 1)], [house], [{ ...rd, sidewalks: undefined }]))).toEqual(['lamp-off-pavement']);
+  });
+
+  it("refuses a lamp on a road square's open end", () => {
+    expect(codes(furnished([lamp('l', 1, 1, 'N')]))).toEqual(['lamp-off-pavement']);
+  });
+
+  it('refuses a lamp on a curve', () => {
+    expect(codes(furnished([lamp('l', 1, 1)], [house], [{ ...rd, kind: 'curve' }]))).toEqual(['lamp-off-pavement']);
+  });
+
+  it('refuses a lamp on a car park, with its own words', () => {
+    const park: RoadPiece = { id: 'rd', kind: 'car-park', col: 1, row: 1, rotation: 0, sidewalks: true };
+    const found = validateLayout(furnished([lamp('l', 1, 1, 'E')], [house], [park]));
+    expect(found.map((issue) => issue.code)).toEqual(['lamp-off-pavement']);
+    expect(found[0]?.message).toContain('car park');
+  });
+
+  it('refuses two details on one spot, once', () => {
+    expect(codes(furnished([lamp('l1', 1, 1), lamp('l2', 1, 1)]))).toEqual(['furniture-overlap']);
+  });
+
+  it('refuses a side that is not a heading', () => {
+    expect(codes(furnished([fence('f', 2, 1, 'X')]))).toEqual(['furniture-out-of-bounds']);
+  });
+
+  it('refuses a fence off the board', () => {
+    expect(codes(furnished([fence('f', 9, 9)]))).toEqual(['furniture-out-of-bounds']);
+  });
+
+  it('refuses an unknown kind', () => {
+    expect(codes(furnished([{ id: 'b', kind: 'bench', col: 2, row: 1, side: 'N' }]))).toEqual(['unknown-kind']);
+  });
+
+  it('refuses a fence that shares the house id', () => {
+    expect(codes(furnished([fence('h', 2, 1)]))).toEqual(['duplicate-id']);
+  });
+
+  it('reads a list that is not a list as none', () => {
+    expect(codes({ ...furnished([]), furniture: 'nope' as unknown as Layout['furniture'] })).toEqual([]);
+  });
+
+  it('a layout without the key is judged exactly as before', () => {
+    const bare = makeLayout(oval(), 4, 3);
+    expect(validateLayout(bare)).toEqual(validateLayout({ ...bare, furniture: [] }));
   });
 });

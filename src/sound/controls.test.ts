@@ -279,28 +279,29 @@ describe('attachSoundControls', () => {
     expect(order).toEqual(['unlock', 'action']);
   });
 
-  it('renders the mute state, writing text only on change', () => {
+  it('renders the mute state, writing only on change, in one word and a name for readers', () => {
     const { mute, controls } = setup();
     controls.render(true);
     expect(mute.attributes['aria-pressed']).toBeUndefined();
-    expect(mute.textContent).toBe('Unmute');
+    expect(mute.textContent).toBe('Sound');
+    expect(mute.attributes['aria-label']).toBe('Sound off');
     controls.render(true);
     expect(mute.textWrites).toBe(1);
     controls.render(false);
-    expect(mute.textContent).toBe('Mute');
+    expect(mute.attributes['aria-label']).toBe('Sound on');
   });
 
   it('writes the mute word into the label child and marks data-muted, so the icon stays', () => {
     const { mute, controls } = setup();
     mute.label = new FakeElement();
     controls.render(true);
-    expect(mute.label.textContent).toBe('Unmute');
+    expect(mute.label.textContent).toBe('Sound');
     expect(mute.textWrites).toBe(0);
     expect(mute.attributes['data-muted']).toBe('true');
     controls.render(true);
     expect(mute.label.textWrites).toBe(1);
     controls.render(false);
-    expect(mute.label.textContent).toBe('Mute');
+    expect(mute.attributes['aria-label']).toBe('Sound on');
     expect(mute.attributes['data-muted']).toBe('false');
   });
 

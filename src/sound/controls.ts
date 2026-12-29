@@ -126,11 +126,12 @@ export function attachSoundControls(
     render(muted) {
       if (muted === lastMuted) return;
       lastMuted = muted;
-      // The label says what a press does; no aria-pressed, which would read "Unmute, pressed".
+      // The label says how the sound is now; no aria-pressed, which would read "Sound off, pressed".
       if (muteButton) {
-        // The word goes into the `.label` child so the icon survives; older markup gets the button's own text.
+        // The tile keeps its one word; the crossed-out picture and the name say how the sound is.
         const label = muteButton.querySelector?.('.label') ?? muteButton;
-        label.textContent = muted ? 'Unmute' : 'Mute';
+        label.textContent = 'Sound';
+        muteButton.setAttribute('aria-label', muted ? 'Sound off' : 'Sound on');
         muteButton.setAttribute('data-muted', String(muted));
       }
     },

@@ -57,8 +57,18 @@ export function wagonMass(kind: WagonKind | string | undefined): number {
 /** Cells/s² of rate lost (uphill) or gained (downhill) per unit gradient. */
 export const GRADIENT_PULL = 4;
 
-/** The floor on either rate, so a train on any hill still sets off and stops. */
+/** The floor on acceleration, so a train on any hill still sets off. */
 export const MIN_RATE = 0.1;
+
+/** The floor on braking: above `MIN_RATE` so the longest stop stays inside the route window (`STOP_LOOKAHEAD`). */
+export const MIN_BRAKING = 0.2;
+
+/** Fraction of the notch's top speed lost per unit of climbing gradient (gained per unit of descent). */
+export const GRADIENT_SPEED_LOSS = 4;
+/** The slowest a steep climb takes a notch, as a fraction of its top speed. */
+export const MIN_SPEED_FACTOR = 0.25;
+/** The fastest a descent takes a notch, as a fraction of its top speed. */
+export const MAX_SPEED_FACTOR = 1.2;
 
 export function trainMass(load: TrainLoad): number {
   const count = Number.isFinite(load.wagonCount) && load.wagonCount >= 0 ? load.wagonCount : 0;
@@ -87,13 +97,20 @@ export function effectiveAcceleration(config: ThrottleConfig, load: TrainLoad): 
 
 /** Heavier is slower to stop; uphill quicker to stop, downhill runs on. */
 export function effectiveBraking(config: ThrottleConfig, load: TrainLoad): number {
-  return Math.max(MIN_RATE, config.braking / trainMass(load) + GRADIENT_PULL * finiteGradient(load));
+  return Math.max(MIN_BRAKING, config.braking / trainMass(load) + GRADIENT_PULL * finiteGradient(load));
+}
+
+/** What a held notch's top speed is scaled by on `gradient`: below 1 climbing, above 1 descending; 1 on the flat or for a non-finite gradient. */
+export function gradeSpeedFactor(gradient: number): number {
+  if (!Number.isFinite(gradient)) return 1;
+  return Math.min(MAX_SPEED_FACTOR, Math.max(MIN_SPEED_FACTOR, 1 - GRADIENT_SPEED_LOSS * gradient));
 }
 
 /** A new config with the loaded rates; never mutates its inputs. */
 export function loadedConfig(config: ThrottleConfig, load: TrainLoad): ThrottleConfig {
   return {
     ...config,
+    topSpeed: config.topSpeed * gradeSpeedFactor(finiteGradient(load)),
     acceleration: effectiveAcceleration(config, load),
     braking: effectiveBraking(config, load),
   };

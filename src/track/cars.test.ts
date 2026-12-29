@@ -16,6 +16,7 @@ import {
   stepTraffic,
   trafficPoses,
   trafficStops,
+  type Traffic,
   type TrafficCrossing,
   type StopLine,
   stopLines,
@@ -24,6 +25,7 @@ import { type CrossingState, createCrossingState, stepCrossing } from './crossin
 import { LANE_OFFSET } from './constants';
 import { MAX_STEP_SECONDS } from './motion';
 import { buildRoadPath, type RoadPath } from './roadPath';
+import { roadHumpLayout } from './testLayouts';
 
 const FRAME = 1 / 60;
 const SPACING = CAR_LENGTH + CAR_GAP;
@@ -343,5 +345,41 @@ describe('reverse traffic', () => {
   it('stepTraffic is deterministic', () => {
     const stops = { forward: closedAt(5), reverse: closedAt(9) };
     expect(stepTraffic(createTraffic(17), FRAME, stops, 17)).toEqual(stepTraffic(createTraffic(17), FRAME, stops, 17));
+  });
+});
+
+describe('car poses on a road hump', () => {
+  const path = (): RoadPath => {
+    const built = buildRoadPath(roadHumpLayout());
+    if (!built) throw new Error('expected a road');
+    return built;
+  };
+  const traffic = (distances: number[]): Traffic => ({
+    forward: distances.map((distance, id) => ({ distance, speed: 0, id })),
+    reverse: distances.map((distance, id) => ({ distance, speed: 0, id: id + distances.length })),
+  });
+
+  it('copies the drive pose height and pitch for the forward stream', () => {
+    const road = path();
+    // The car's centre is half a car behind its nose.
+    const [pose] = carPoses(road, traffic([3.5 + CAR_LENGTH / 2]).forward);
+    expect(pose?.y).toBeCloseTo(0.025, 12);
+    expect(pose?.pitch).toBeCloseTo(Math.atan(0.05), 12);
+  });
+
+  it('negates the pitch of the reverse stream at the same place, keeps the height, and is flat on flat road', () => {
+    const road = path();
+    for (const centre of [3.5, 6.5, 4.5, 0.5]) {
+      const nose = road.length - centre + CAR_LENGTH / 2;
+      const poses = trafficPoses(road, traffic([nose]));
+      const back = poses[1];
+      const drive = road.poseAt(centre, -LANE_OFFSET);
+      expect(back?.y).toBeCloseTo(drive.y ?? 0, 12);
+      expect(back?.pitch).toBeCloseTo(-(drive.pitch ?? 0), 12);
+      if (centre === 0.5) {
+        expect(back?.y).toBe(0);
+        expect(Object.is(back?.pitch, 0)).toBe(true);
+      } else if (centre !== 4.5) expect(back?.pitch).not.toBe(0);
+    }
   });
 });

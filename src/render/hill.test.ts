@@ -1,4 +1,4 @@
-import { Box3, Mesh, MeshBasicMaterial, type Object3D, Vector3 } from 'three';
+import { Box3, BoxGeometry, Mesh, MeshBasicMaterial, MeshStandardMaterial, type Object3D, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { LAYOUT_OFFSET, sampleLayout } from '../layouts/sample';
 import { ARCH_TOP, ARCH_WALL, ARCH_WIDTH } from '../track/constants';
@@ -8,7 +8,7 @@ import { buildLoopPath } from '../track/path';
 import { makeLayout } from '../track/testLayouts';
 import type { Hill, Layout, TrackPiece } from '../track/types';
 import { wagonPoses } from '../track/wagons';
-import { buildHill, FACADE_THICKNESS } from './hill';
+import { buildHill, FACADE_THICKNESS, SEE_THROUGH_OPACITY, setHillSeeThrough } from './hill';
 import { buildLocomotive, LOCOMOTIVE_LENGTH, placeLocomotive } from './locomotive';
 import { RAIL_TOP } from './track';
 import { buildWagons, placeWagons } from './wagons';
@@ -195,5 +195,49 @@ describe('buildHill', () => {
       }
     }
     expect(inside).toBeGreaterThan(20);
+  });
+});
+
+describe('setHillSeeThrough', () => {
+  const meshes = (root: Object3D): Mesh[] => {
+    const found: Mesh[] = [];
+    root.traverse((node) => {
+      if (node instanceof Mesh) found.push(node);
+    });
+    return found;
+  };
+
+  it('wears see-through copies of the materials and takes them off again, freeing them', () => {
+    const group = buildHill(sampleLayout);
+    const solid = meshes(group).map((m) => m.material as MeshBasicMaterial);
+    setHillSeeThrough(group, true);
+    setHillSeeThrough(group, true);
+    let freed = 0;
+    for (const [i, m] of meshes(group).entries()) {
+      const thin = m.material as MeshBasicMaterial;
+      expect(thin).not.toBe(solid[i]);
+      expect(thin).toMatchObject({ transparent: true, opacity: SEE_THROUGH_OPACITY, depthWrite: false });
+      expect(solid[i]).toMatchObject({ transparent: false, opacity: 1, depthWrite: true });
+      thin.addEventListener('dispose', () => (freed += 1));
+    }
+    setHillSeeThrough(group, false);
+    setHillSeeThrough(group, false);
+    expect(meshes(group).map((m) => m.material)).toEqual(solid);
+    expect(freed).toBe(solid.length);
+  });
+
+  it('keeps a glow written while faded', () => {
+    const material = new MeshStandardMaterial({ emissiveIntensity: 0 });
+    const window = new Mesh(new BoxGeometry(), material);
+    setHillSeeThrough(window, true);
+    (window.material as MeshStandardMaterial).emissiveIntensity = 1;
+    setHillSeeThrough(window, false);
+    expect(window.material).toBe(material);
+    expect(material.emissiveIntensity).toBe(1);
+  });
+
+  it('does nothing on a layout with no hill', () => {
+    const group = buildHill(makeLayout([]));
+    expect(() => setHillSeeThrough(group, true)).not.toThrow();
   });
 });

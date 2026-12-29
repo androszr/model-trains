@@ -8,6 +8,7 @@
  * checker reports the dangling ends a cut leaves. Pure: the input is never mutated, ids never change.
  */
 import { carParkSquares } from '../track/connectivity';
+import { pruneFurniture } from '../track/furniture';
 import { headingStep } from '../track/pieces';
 import { stationCells, stationsOf } from '../track/stations';
 import type { Hill, Layout, RoadPiece, SceneryItem, Station, TrackPiece } from '../track/types';
@@ -146,7 +147,15 @@ export function resizeLayout(layout: Layout, trim: Trim): { layout: Layout; remo
     } else removed.hill = 1;
   }
 
-  return { layout: result, removed };
+  // Fences and lamp posts travel with the squares they stand on; any that no longer fit or lost their ground go.
+  if (Array.isArray(layout.furniture)) {
+    result.furniture = layout.furniture.flatMap((item) => {
+      const moved = { ...item, col: item.col + dcol, row: item.row + drow };
+      return fits(moved.col, moved.row) ? [moved] : [];
+    });
+  }
+
+  return { layout: pruneFurniture(result), removed };
 }
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;

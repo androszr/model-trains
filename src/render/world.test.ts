@@ -5,17 +5,19 @@ import { traceLoops } from '../track/connectivity';
 import { ROAD_LINE_WIDTH } from '../track/constants';
 import { boardSize, cellCenter, sleeperPlacements } from '../track/geometry';
 import { buildLoopPath } from '../track/path';
-import { circle, junction, makeLayout, must, oval } from '../track/testLayouts';
+import { routeStartPose } from '../track/route';
+import { circle, junction, makeLayout, must, oval, roadHumpLayout, twoLoops, yJunctionLayout } from '../track/testLayouts';
 import type { Layout } from '../track/types';
 import { validateLayout } from '../track/validate';
+import { crowdOf } from './crowd';
 import { createLights, fitSun, SUN_NAME } from './lights';
 import { findLocomotive, LOCOMOTIVE_NAME } from './locomotive';
 import { buildRoad } from './road';
-import { RAIL_TOP } from './track';
+import { buildTrack, RAIL_TOP } from './track';
 import { applyTool } from '../edit/edit';
 import { setHillHeight, shapeHill } from '../edit/hill';
 import { emptyLayout } from '../edit/empty';
-import { buildWorld, disposeTree, rebuildAll, rebuildEditable, rebuildTable } from './world';
+import { buildWorld, disposeTree, rebuildAll, rebuildEditable, rebuildStations, rebuildTable } from './world';
 
 const size = boardSize(sampleLayout);
 
@@ -35,7 +37,7 @@ describe('buildWorld', () => {
   it('holds the board, the road, the track, the hill, the scenery, the stations, the crossings and the locomotive', () => {
     const world = built();
     expect(world.name).toBe('world');
-    expect(world.children.map((c) => c.name)).toEqual(['board', 'road', 'track', 'turnouts', 'hill', 'scenery', 'stations', 'crossings', 'locomotive']);
+    expect(world.children.map((c) => c.name)).toEqual(['board', 'road', 'track', 'turnouts', 'hill', 'scenery', 'furniture', 'stations', 'crossings', 'locomotive']);
   });
 
   it('shifts the hill with the rest of the board', () => {
@@ -144,6 +146,15 @@ describe('buildWorld', () => {
     expect(nose.z).toBeCloseTo(start.tangent.z, 9);
   });
 
+  it('pins routeStartPose to where the loop path starts', () => {
+    const pose = must(routeStartPose(sampleLayout));
+    const old = must(buildLoopPath(sampleLayout)).poseAt(0);
+    expect(pose.point.x).toBeCloseTo(old.point.x, 9);
+    expect(pose.point.z).toBeCloseTo(old.point.z, 9);
+    expect(pose.heading).toBeCloseTo(old.heading, 9);
+    expect(routeStartPose(makeLayout([], 3, 3))).toBeNull();
+  });
+
   it('finds the engine, not a scenery item that happens to be named locomotive', () => {
     const layout = makeLayout(circle(0, 0), 4, 4, [{ id: LOCOMOTIVE_NAME, kind: 'tree', col: 3, row: 3 }]);
     expect(validateLayout(layout)).toEqual([]);
@@ -168,12 +179,14 @@ describe('buildWorld', () => {
     expect(loco.position.z).toBeCloseTo(start.point.z, 9);
   });
 
-  it('builds no locomotive for a layout with no loop', () => {
+  it('builds a locomotive on an open line, a Y and two loops joined by points, and none on an empty table', () => {
     const open = makeLayout(
       [0, 1, 2].map((col) => ({ id: `s-${col}`, kind: 'straight' as const, col, row: 0, rotation: 0 as const })),
     );
-    const world = buildWorld(open);
-    expect(world.children.map((c) => c.name)).toEqual(['board', 'road', 'track', 'turnouts', 'hill', 'scenery', 'stations', 'crossings']);
+    for (const layout of [open, yJunctionLayout(), makeLayout(twoLoops(), 10, 5)]) {
+      expect(findLocomotive(buildWorld(layout))).not.toBeNull();
+    }
+    const world = buildWorld(makeLayout([], 3, 3));
     expect(find(world, 'hill').children).toHaveLength(0);
     expect(findLocomotive(world)).toBeNull();
   });
@@ -211,11 +224,18 @@ describe('buildWorld', () => {
     expect(box.min.y).toBeGreaterThan(0);
   });
 
+  /** Every item of a world's scenery, each as a group standing on its own where the crowd draws it. */
+  const items = (world: Group): Object3D[] => {
+    const crowd = must(crowdOf(find(world, 'scenery')));
+    return crowd.ids().map((id) => must(crowd.objectOf(id)));
+  };
+
   it('puts buildings on their cell centre and trees inside their cell', () => {
-    const scenery = find(built(), 'scenery');
-    expect(scenery.children.map((c) => c.name)).toEqual(sampleLayout.scenery.map((s) => s.id));
-    for (const item of sampleLayout.scenery) {
-      const position = find(scenery, item.id).getWorldPosition(new Vector3());
+    const world = built();
+    const standing = items(world);
+    expect(standing.map((c) => c.name)).toEqual(sampleLayout.scenery.map((s) => s.id));
+    for (const [n, item] of sampleLayout.scenery.entries()) {
+      const position = must(standing[n]).position.clone().add(world.position);
       const centre = cellCenter(item.col, item.row);
       const dx = position.x - (centre.x - size.width / 2);
       const dz = position.z - (centre.z - size.depth / 2);
@@ -231,10 +251,10 @@ describe('buildWorld', () => {
   });
 
   it('grows trees in all three shapes', () => {
-    const scenery = find(built(), 'scenery');
+    const crowd = must(crowdOf(find(built(), 'scenery')));
     const counts = new Map<string, number>();
     for (const item of sampleLayout.scenery.filter((s) => s.kind === 'tree')) {
-      for (const part of find(scenery, item.id).children) {
+      for (const part of must(crowd.objectOf(item.id)).children) {
         if (part.name.startsWith('crown-') && part.name !== 'crown-pine-top') {
           counts.set(part.name, (counts.get(part.name) ?? 0) + 1);
         }
@@ -252,21 +272,19 @@ describe('buildWorld', () => {
     expect((find(world, 'grass') as Mesh).receiveShadow).toBe(true);
     expect(find(world, 'rails').castShadow).toBe(true);
     expect(find(world, 'sleepers').castShadow).toBe(true);
-    for (const item of find(world, 'scenery').children) {
-      const meshes = item.children.filter((c): c is Mesh => c instanceof Mesh);
-      expect(meshes.length).toBeGreaterThan(0);
-      for (const mesh of meshes) expect(mesh.castShadow).toBe(true);
-    }
+    const blocks = find(world, 'scenery').children as Mesh[];
+    expect(blocks.length).toBeGreaterThan(0);
+    for (const block of blocks) expect([block.name, block.castShadow, block.receiveShadow]).toEqual([block.name, true, true]);
   });
 
   it('builds identical scenery every time (deterministic)', () => {
     const snapshot = () =>
-      find(built(), 'scenery').children.map((c) => [c.name, c.matrixWorld.toArray(), c.children.map((m) => m.matrix.toArray())]);
+      (find(built(), 'scenery').children as InstancedMesh[]).map((c) => [c.name, c.count, [...c.instanceMatrix.array], [...(c.instanceColor?.array ?? [])]]);
     expect(snapshot()).toEqual(snapshot());
   });
 
   it('varies the scenery a little from item to item', () => {
-    const rotations = find(built(), 'scenery').children.map((c) => c.rotation.y);
+    const rotations = items(built()).map((c) => c.rotation.y);
     expect(new Set(rotations).size).toBeGreaterThan(1);
   });
 });
@@ -308,7 +326,7 @@ describe('createLights', () => {
 describe('buildWorld and the room', () => {
   it('has no room inside it: the room is a sibling in the scene', () => {
     const names = built().children.map((c) => c.name);
-    expect(names).toEqual(['board', 'road', 'track', 'turnouts', 'hill', 'scenery', 'stations', 'crossings', 'locomotive']);
+    expect(names).toEqual(['board', 'road', 'track', 'turnouts', 'hill', 'scenery', 'furniture', 'stations', 'crossings', 'locomotive']);
     expect(names).not.toContain('room');
   });
 });
@@ -316,7 +334,7 @@ describe('buildWorld and the room', () => {
 describe('rebuildEditable', () => {
   const edited = (): Layout => applyTool(applyTool(sampleLayout, 'tree', { col: 0, row: 0 }).layout, 'straight', { col: 1, row: 0 }).layout;
 
-  it('swaps the road, track, scenery and hill for fresh builds and keeps every other part', () => {
+  it('redraws the road, track, scenery and hill and keeps every other part', () => {
     const world = buildWorld(sampleLayout);
     const before = new Map(world.children.map((c) => [c.name, c]));
     const next = edited();
@@ -324,10 +342,24 @@ describe('rebuildEditable', () => {
     for (const name of ['board', 'turnouts', 'stations', 'crossings', 'locomotive']) expect(world.getObjectByName(name)).toBe(before.get(name));
     expect(world.getObjectByName('road')).not.toBe(before.get('road'));
     expect(world.getObjectByName('track')).not.toBe(before.get('track'));
-    expect(world.getObjectByName('scenery')).not.toBe(before.get('scenery'));
+    // Scenery and furniture are changed where they differ, never rebuilt whole.
+    expect(world.getObjectByName('scenery')).toBe(before.get('scenery'));
+    expect(crowdOf(world.getObjectByName('scenery'))?.ids().sort()).toEqual(next.scenery.map((s) => s.id).sort());
     expect(world.getObjectByName('hill')).not.toBe(before.get('hill'));
     expect(world.children.filter((c) => c.name === 'track')).toHaveLength(1);
     expect(world.children.filter((c) => c.name === 'scenery')).toHaveLength(1);
+  });
+
+  it('redraws the furniture when a house is taken away with its fence', () => {
+    const world = buildWorld(sampleLayout);
+    const before = world.getObjectByName('furniture');
+    const house = must(sampleLayout.scenery.find((item) => item.id === 'building-10'));
+    const next = applyTool(sampleLayout, 'remove', { col: house.col, row: house.row }).layout;
+    rebuildEditable(world, next);
+    const after = world.getObjectByName('furniture');
+    expect(after).toBe(before);
+    expect(crowdOf(after)?.has('fence-10-e')).toBe(false);
+    expect(crowdOf(after)?.ids()).toHaveLength(9);
   });
 
   it('draws the new piece: one more piece of sleepers, and the scenery named by the new ids', () => {
@@ -339,7 +371,7 @@ describe('rebuildEditable', () => {
     if (!added) throw new Error('a piece was added');
     rebuildEditable(world, next);
     expect(sleepers()).toBe(was + sleeperPlacements(added).length);
-    expect(world.getObjectByName('scenery')?.children.map((c) => c.name).sort()).toEqual(next.scenery.map((s) => s.id).sort());
+    expect(crowdOf(world.getObjectByName('scenery'))?.ids().sort()).toEqual(next.scenery.map((s) => s.id).sort());
   });
 
   it('redraws the road in its own place among the children, freeing the old one', () => {
@@ -368,7 +400,7 @@ describe('rebuildEditable', () => {
   it('disposes every geometry it drops', () => {
     const world = buildWorld(sampleLayout);
     const dropped = new Set<Mesh>();
-    for (const name of ['track', 'scenery']) world.getObjectByName(name)?.traverse((n) => (n as Mesh).isMesh && dropped.add(n as Mesh));
+    for (const name of ['track', 'hill']) world.getObjectByName(name)?.traverse((n) => (n as Mesh).isMesh && dropped.add(n as Mesh));
     let disposed = 0;
     for (const mesh of dropped) mesh.geometry.addEventListener('dispose', () => (disposed += 1));
     const geometries = new Set([...dropped].map((m) => m.geometry));
@@ -460,7 +492,7 @@ describe('rebuildAll', () => {
     const names = world.children.map((c) => c.name);
     rebuildAll(world, emptyLayout(sampleLayout));
     expect(world.children.map((c) => c.name)).toEqual(names);
-    for (const name of ['road', 'track', 'turnouts', 'hill', 'scenery', 'stations', 'crossings']) expect(world.getObjectByName(name)).not.toBe(before.get(name));
+    for (const name of ['road', 'track', 'turnouts', 'hill', 'scenery', 'furniture', 'stations', 'crossings']) expect(world.getObjectByName(name)).not.toBe(before.get(name));
     for (const name of ['board', 'locomotive']) expect(world.getObjectByName(name)).toBe(before.get(name));
     expect(findLocomotive(world)).not.toBeNull();
   });
@@ -468,14 +500,14 @@ describe('rebuildAll', () => {
   it('leaves nothing drawn from the old layout', () => {
     const world = buildWorld(sampleLayout);
     rebuildAll(world, emptyLayout(sampleLayout));
-    for (const name of ['road', 'hill', 'scenery', 'stations', 'crossings', 'turnouts']) expect(find(world, name).children).toHaveLength(0);
+    for (const name of ['road', 'hill', 'scenery', 'furniture', 'stations', 'crossings', 'turnouts']) expect(find(world, name).children).toHaveLength(0);
     expect((find(world, 'track').getObjectByName('sleepers') as InstancedMesh | undefined)?.count ?? 0).toBe(0);
   });
 
   it('frees every dropped geometry and material', () => {
     const world = buildWorld(sampleLayout);
     const dropped: Mesh[] = [];
-    for (const name of ['road', 'track', 'hill', 'scenery', 'stations']) find(world, name).traverse((n) => (n as Mesh).isMesh && dropped.push(n as Mesh));
+    for (const name of ['road', 'track', 'hill', 'scenery', 'furniture', 'stations']) find(world, name).traverse((n) => (n as Mesh).isMesh && dropped.push(n as Mesh));
     expect(dropped.length).toBeGreaterThan(0);
     const freed = new Set<unknown>();
     for (const mesh of dropped) {
@@ -560,5 +592,78 @@ describe('fitSun', () => {
     fitSun(sun, { width: 80, depth: 48 });
     expect(sun.position.clone().normalize().distanceTo(direction)).toBeLessThan(1e-9);
     expect(sun.position.length()).not.toBeCloseTo(length, 3);
+  });
+});
+
+describe('rebuildStations', () => {
+  const dots = (group: Object3D): number => {
+    let n = 0;
+    group.traverse((o) => {
+      if (o instanceof InstancedMesh && o.name.startsWith('letters')) n += o.count;
+    });
+    return n;
+  };
+  const renamed = (name: string): Layout => ({ ...sampleLayout, structures: (sampleLayout.structures ?? []).map((s) => (s.id === 'station-1' ? { ...s, name } : s)) });
+
+  it('swaps only the stations child, in the same place among the children', () => {
+    const world = buildWorld(sampleLayout);
+    const stations = must(world.getObjectByName('stations'));
+    const track = world.getObjectByName('track');
+    const road = world.getObjectByName('road');
+    const index = world.children.indexOf(stations);
+    rebuildStations(world, renamed('Hilltop'));
+    expect(world.getObjectByName('stations')).not.toBe(stations);
+    expect(world.getObjectByName('track')).toBe(track);
+    expect(world.getObjectByName('road')).toBe(road);
+    expect(world.children.indexOf(must(world.getObjectByName('stations')))).toBe(index);
+  });
+
+  it('draws the renamed sign like a fresh build and unlike the old one', () => {
+    const world = buildWorld(sampleLayout);
+    const before = dots(must(world.getObjectByName('stations')));
+    rebuildStations(world, renamed('Hilltop Halt'));
+    const after = dots(must(world.getObjectByName('stations')));
+    expect(after).toBe(dots(must(buildWorld(renamed('Hilltop Halt')).getObjectByName('stations'))));
+    expect(after).not.toBe(before);
+  });
+});
+
+describe('buildTrack on raised track', () => {
+  it('stands the shipped hump on an embankment spanning columns 14 to 20 of row 22', () => {
+    const track = buildTrack(sampleLayout);
+    const bank = must(track.getObjectByName('embankment')) as Mesh;
+    const box = new Box3().setFromObject(bank);
+    expect(box.min.x).toBeGreaterThanOrEqual(14 - 1e-9);
+    expect(box.max.x).toBeLessThanOrEqual(20 + 1e-9);
+    expect(box.max.x - box.min.x).toBeCloseTo(6, 6);
+    expect(box.min.z).toBeGreaterThanOrEqual(22 - 1e-9);
+    expect(box.max.z).toBeLessThanOrEqual(23 + 1e-9);
+    expect(box.max.y).toBeCloseTo(0.15, 6);
+    expect(box.min.y).toBeCloseTo(0, 6);
+    const rails = new Box3().setFromObject(must(track.getObjectByName('rails')));
+    expect(rails.max.y).toBeCloseTo(0.15 + RAIL_TOP, 6);
+  });
+
+  it('draws no embankment for a flat layout', () => {
+    expect(buildTrack(makeLayout(circle(0, 0), 3, 3)).getObjectByName('embankment')).toBeUndefined();
+  });
+});
+
+describe('raised road', () => {
+  it('stands on a road-embankment inside its squares and lifts the asphalt over it', () => {
+    const road = buildRoad(roadHumpLayout());
+    const bank = new Box3().setFromObject(find(road, 'road-embankment'));
+    expect(bank.max.y).toBeCloseTo(0.05, 6);
+    expect(bank.min.x).toBeGreaterThanOrEqual(4 - 1e-6);
+    expect(bank.max.x).toBeLessThanOrEqual(8 + 1e-6);
+    const asphalt = new Box3().setFromObject(find(road, 'asphalt'));
+    expect(asphalt.max.y).toBeCloseTo(0.05 + 0.015, 6);
+    expect(road.children[0]?.name).toBe('road-embankment');
+  });
+
+  it('draws the shipped road without a bank', () => {
+    const road = buildRoad(sampleLayout);
+    expect(road.getObjectByName('road-embankment')).toBeUndefined();
+    expect(new Box3().setFromObject(find(road, 'asphalt')).max.y).toBeCloseTo(0.015, 9);
   });
 });

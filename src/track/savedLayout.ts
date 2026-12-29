@@ -1,4 +1,4 @@
-import type { Hill, Layout, RoadPiece, SceneryItem, Station, TrackPiece } from './types';
+import type { FurnitureItem, Hill, Layout, RoadPiece, SceneryItem, Station, TrackPiece } from './types';
 
 /**
  * The saved layout: a short written note holding one `Layout` inside an envelope with its own
@@ -107,6 +107,10 @@ function readPiece(item: unknown): (TrackPiece & RoadPiece) | null {
   // `kind` and `rotation` may be outside their unions here; `validateLayout` reports them.
   const piece = { id, kind, col, row, rotation } as unknown as TrackPiece & RoadPiece;
   if (raw.sidewalks === true || raw.sidewalks === false) piece.sidewalks = raw.sidewalks;
+  const level = num(raw.level);
+  if (level !== null) piece.level = level;
+  const rise = num(raw.rise);
+  if (rise !== null) piece.rise = rise;
   return piece;
 }
 
@@ -119,6 +123,18 @@ function readScenery(item: unknown): SceneryItem | null {
   const row = num(raw.row);
   if (id === null || kind === null || col === null || row === null) return null;
   return { id, kind, col, row } as SceneryItem;
+}
+
+function readFurniture(item: unknown): FurnitureItem | null {
+  const raw = asObject(item);
+  if (!raw) return null;
+  const id = str(raw.id);
+  const kind = str(raw.kind);
+  const side = str(raw.side);
+  const col = num(raw.col);
+  const row = num(raw.row);
+  if (id === null || kind === null || side === null || col === null || row === null) return null;
+  return { id, kind, col, row, side } as FurnitureItem;
 }
 
 function readStation(item: unknown): Station | null {
@@ -171,6 +187,11 @@ export function coerceLayout(value: unknown): Layout | null {
     if (structures === null) return null;
     layout.structures = structures;
   }
+  if (raw.furniture !== undefined) {
+    const furniture = list(raw.furniture, readFurniture);
+    if (furniture === null) return null;
+    layout.furniture = furniture;
+  }
   if (raw.road !== undefined) {
     const road = list(raw.road, readPiece);
     if (road === null) return null;
@@ -182,4 +203,14 @@ export function coerceLayout(value: unknown): Layout | null {
     layout.hill = hill;
   }
   return layout;
+}
+
+/** True when two layouts would be stored as the same drawing, whatever order their keys were built in. */
+export function sameDrawing(a: Layout, b: Layout): boolean {
+  if (a === b) return true;
+  const text = (layout: Layout): string => {
+    const decoded = decodeSavedLayout(encodeSavedLayout(layout));
+    return decoded.kind === 'layout' ? encodeSavedLayout(decoded.layout) : '';
+  };
+  return text(a) === text(b);
 }

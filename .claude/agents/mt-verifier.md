@@ -48,15 +48,26 @@ read; nothing another role executed is yours to cite.
    - If it contains a command → run it, record actual output.
    - If it is a `grep` assertion → run the grep, record the count.
    - If it is a file assertion → check the file.
-   - If it is prefixed `MANUAL:` → mark `MANUAL` and restate the exact steps the
-     human must perform, verbatim. Do not guess at the outcome.
-     A `MANUAL:` criterion must carry **numbered or arrowed steps** and a line
-     beginning `Why not automated:`. One that carries neither is not a check
-     anybody can act on — mark it `FAIL` against the plan (the criterion is
-     unusable, not the code), and say which half is missing.
+   - If it is prefixed `MANUAL:` → drive it first with the project's driver
+     for its surface: it holds → PASS, evidence path under `$SCRATCH/evidence/`;
+     else `MANUAL`, steps verbatim, no guess at the outcome. `FAIL` against the
+     plan a `MANUAL:` whose reason is not one of `feel`, `device`, `judgement`,
+     `outside`, `no-driver` (saying what was tried), that a named driver could
+     make here, or that lacks **numbered or arrowed steps** or a line beginning
+     `Why not automated:` — say what is missing.
 4. Then run the standing convention checks below regardless of what the plan
    says — through the same table, so a command already executed for a
    criterion is cited, not repeated.
+
+**Drive a web check yourself.** Where `package.json` already depends on
+`@playwright/test`, start the app on a spare port in the background (`PORT=3999
+pnpm dev`), then `pnpm exec playwright test` or `pnpm exec playwright
+screenshot http://localhost:3999/<page> manual-check/<date>-<slug>/<name>.png`.
+Keep the screenshots and the trace in that folder, list them in `evidence.md`,
+and stop the dev server you started: a leftover one holds the port for the
+person's own run. Never install anything and never `pnpm dlx`. With no
+Playwright, the reason is `no-driver:` naming what you tried, and a Prep
+follow-up "add Playwright" is filed.
 
 ## Delegating big reads and boilerplate
 
@@ -77,6 +88,7 @@ Run all of these every time; report each as a criterion.
 | Check | Command | Pass condition |
 |---|---|---|
 | Every gate in the Identity table of `context_path`, in order | the exact command from the table | exit 0 — or, for the test row alone, every red id classified `PRE-EXISTING` or `IN-FLIGHT` by `SHIP_BASELINE_CMD='<the row narrowed to one test, {id}>' SCRATCH=<…> bash .claude/skills/buildidea/gate.sh classify <ids>`, its output cited whole. A `YOURS` id is a FAIL; an `IN-FLIGHT` id off a sibling dirty outside this delta in a tree the test greps (`SHIP_SOURCE_TREES`) is not. No other exemption, ever |
+| Analytics (if the plan's `## Analytics` names events) | `python3 .claude/skills/analytics/analytics_check.py` | exit 0. Each named event is sent through the wrapper and is `live` in `analytics/events.md`, and no property carries free text, a path, a name, an email, a ticker or an amount. A missing event FAILs that promise |
 
 | No raw hex outside the tokens file | `grep -rnE '#[0-9a-fA-F]{3,8}\b' src/ --include='*.tsx' --include='*.ts' --include='*.css' \| grep -v 'tokens.css' \| grep -v 'themeColor'` | no output |
 | No float money math | `grep -rnE '(parseFloat\|Number\()' src/ --include='*.ts' --include='*.tsx' \| grep -vE ':\s*(\*\|//)' \| grep -iE 'price\|quantity\|qty\|fee\|rate\|amount\|cost'` | no output |
@@ -139,14 +151,12 @@ the check or mark it MANUAL.
 
 ## Reading the diff on this project
 
-Work usually happens directly on the default branch — there is often **no
-feature branch**, so `git diff main...HEAD` is empty and proves nothing.
-Assess the **uncommitted working tree**: `git status --porcelain`, `git diff`,
-and `git ls-files --others --exclude-standard` for new files.
-
-The tree may be dirty with the user's own work. **A path list cannot separate
-that work from this ship's; the baseline patches can.** Diff the tree against
-`baseline_patch` / `baseline_staged`: a file dirty at baseline and absent from
-the plan's `## Files to change` is entirely the user's, and a file in both is
-this ship's only for the hunks that are not already in the baseline. Neither
-credit nor blame the rest, and never revert any of it.
+Review the packet's **delta identity** (`ship-delta-paths.txt`,
+`ship-delta.patch`): the tree against `baseline_head` and the baseline
+patches, staged and untracked included. A card branch (`card/`, `batch/`
+in `.worktrees/`) commits only after review: its delta is uncommitted
+work, never the branch against the default branch. On the default
+branch the tree may be shared and dirty. A file dirty at baseline and
+absent from `## Files to change` is the user's; one in both is this
+run's only for hunks not in the baseline. Never credit, blame or revert
+the rest. Open whatever the delta reaches into.

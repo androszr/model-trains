@@ -7,15 +7,16 @@ import {
   BARRIER_LOWER_SECONDS,
   BARRIER_RAISE_SECONDS,
   createCrossingState,
-  crossingSpan,
   type CrossingState,
   lampLit,
   levelCrossings,
   stepCrossing,
   trainExtent,
 } from './crossings';
+import { runAlong, walkMainRoute } from './mainRoute';
 import { buildLoopPath } from './path';
-import { circle, makeLayout } from './testLayouts';
+import { routeStart } from './route';
+import { bridgeEight, makeLayout, trackOverRoad } from './testLayouts';
 import type { RoadPiece, TrackPiece } from './types';
 
 const straight = (id: string, col: number, row: number, rotation: 0 | 1 | 2 | 3): TrackPiece & RoadPiece => ({ id, kind: 'straight', col, row, rotation });
@@ -54,24 +55,21 @@ describe('levelCrossings', () => {
   });
 });
 
-describe('crossingSpan', () => {
-  it('measures the crossing piece along the loop', () => {
+describe('a crossing along the main route', () => {
+  it('measures the crossing piece the way the loop path does', () => {
     const path = buildLoopPath(sampleLayout);
     const i = path?.pieceIds.indexOf('s-southeast-17') ?? -1;
     expect(i).toBeGreaterThanOrEqual(0);
     const start = path?.starts[i] ?? NaN;
     const crossing = levelCrossings(sampleLayout).find((c) => c.trackPieceId === 's-southeast-17');
-    expect(crossing && crossingSpan(sampleLayout, crossing)).toEqual({ start, end: start + 1 });
+    const begin = routeStart(sampleLayout);
+    const along = crossing && begin ? runAlong(walkMainRoute(sampleLayout, begin), sampleLayout, [crossing.trackPieceId]) : undefined;
+    expect(along).toMatchObject({ start, end: start + 1 });
   });
 
   it('is undefined for an unknown piece', () => {
-    const crossing = { id: 'x', col: 0, row: 0, trackPieceId: 'nope', roadPieceId: 'r' };
-    expect(crossingSpan(sampleLayout, crossing)).toBeUndefined();
-  });
-
-  it('is undefined for a layout of two loops', () => {
-    const two = makeLayout([...circle(0, 0, 'a'), ...circle(2, 0, 'b')], 6, 4);
-    expect(crossingSpan(two, { id: 'x', col: 0, row: 0, trackPieceId: 'a-nw', roadPieceId: 'r' })).toBeUndefined();
+    const begin = routeStart(sampleLayout);
+    expect(begin && runAlong(walkMainRoute(sampleLayout, begin), sampleLayout, ['nope'])).toBeUndefined();
   });
 });
 
@@ -220,5 +218,60 @@ describe('lampLit', () => {
     expect([lampLit({ barrier: 1, warning: 0.1 }, 0), lampLit({ barrier: 1, warning: 0.1 }, 1)]).toEqual([true, false]);
     expect([lampLit({ barrier: 1, warning: 0.6 }, 0), lampLit({ barrier: 1, warning: 0.6 }, 1)]).toEqual([false, true]);
     expect(lampLit({ barrier: 1, warning: 1.1 }, 0)).toBe(true);
+  });
+});
+
+describe('barriersWanted with no loop length', () => {
+  const span = { start: 10, end: 11 };
+  const train = (front: number) => ({ front, rear: front - 2.24 });
+
+  it('is not wanted far ahead, wanted within the approach, and wanted on the crossing', () => {
+    expect(barriersWanted(span, train(2.9), 1)).toBe(false);
+    expect(barriersWanted(span, train(3.1), 1)).toBe(true);
+    expect(barriersWanted(span, { front: 11.5, rear: 9.26 }, 1)).toBe(true);
+  });
+
+  it('is not wanted once the rear is past the clearance, and does not wrap round', () => {
+    expect(barriersWanted(span, { front: 13.64, rear: 11.4 }, 1)).toBe(true);
+    expect(barriersWanted(span, { front: 13.84, rear: 11.6 }, 1)).toBe(false);
+    expect(barriersWanted({ start: 0, end: 1 }, train(19.5), 1)).toBe(false);
+  });
+
+  it('mirrors in reverse', () => {
+    expect(barriersWanted(span, { front: 20.34, rear: 18.1 }, -1)).toBe(false);
+    expect(barriersWanted(span, { front: 20.14, rear: 17.9 }, -1)).toBe(true);
+    expect(barriersWanted(span, { front: 9.6, rear: 7.36 }, -1)).toBe(true);
+    expect(barriersWanted(span, { front: 9.4, rear: 7.16 }, -1)).toBe(false);
+  });
+});
+
+describe('levelCrossings and raised pieces', () => {
+  const track = (extra: Partial<TrackPiece> = {}): TrackPiece => ({ id: 't', kind: 'straight', col: 2, row: 2, rotation: 1, ...extra });
+  const road = (extra: Partial<RoadPiece> = {}): RoadPiece => ({ id: 'r', kind: 'straight', col: 2, row: 2, rotation: 0, ...extra });
+
+  it('finds a crossing where both stand on the ground', () => {
+    expect(levelCrossings(makeLayout([track()], 5, 5, [], undefined, [road()]))).toHaveLength(1);
+  });
+
+  it('skips a square whose road or track piece is raised', () => {
+    expect(levelCrossings(makeLayout([track()], 5, 5, [], undefined, [road({ level: 1 })]))).toEqual([]);
+    expect(levelCrossings(makeLayout([track({ level: 1 })], 5, 5, [], undefined, [road()]))).toEqual([]);
+  });
+
+  it('still finds the shipped four crossings', () => {
+    expect(levelCrossings(sampleLayout)).toHaveLength(4);
+  });
+});
+
+describe('levelCrossings and bridges', () => {
+  it('names the level crossing under a railway bridge layout only, never the bridge square', () => {
+    const layout = trackOverRoad();
+    expect(levelCrossings(layout).map((c) => `${c.col},${c.row}`)).toEqual(['7,1']);
+  });
+
+  it('finds no level crossing on a square holding two track pieces', () => {
+    const eight = bridgeEight();
+    const road: RoadPiece = { id: 'r', kind: 'straight', col: 11, row: 11, rotation: 1 };
+    expect(levelCrossings({ ...eight, road: [road] })).toEqual([]);
   });
 });

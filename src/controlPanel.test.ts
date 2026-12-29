@@ -2,10 +2,13 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { type KeyLike, throttleActionForKey } from './drive/keys';
 import { editActionForKey } from './edit/keys';
-import { STROKE_TOOLS, TOOLS } from './edit/edit';
+import { ICON_LETTERS, PIXEL_ICONS } from './drive/pixelIcons';
+import { AREA_TOOLS, SCENERY_TOOLS, SLOPE_TOOLS, STATION_TOOLS, STROKE_TOOLS, TOOLS } from './edit/edit';
 import { cameraActionForKey } from './render/cameraKeys';
+import { ICON_COLOURS } from './render/palette';
 import { followKeyPressed } from './render/follow';
 import { soundActionForKey } from './sound/keys';
+import { must } from './track/testLayouts';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const css = readFileSync(new URL('../styles/controls.css', import.meta.url), 'utf8');
@@ -59,11 +62,11 @@ function pressFor(token: string): KeyLike {
 }
 
 describe('the page contract', () => {
-  const ids = [
-    'scene', 'message', 'throttle', 'view', 'timetable', 'throttle-readout', 'stop-readout', 'reset-view', 'time-of-day', 'follow-train', 'mute',
-    'train', 'wagons', 'wagons-readout', 'run-day', 'timetable-station', 'timetable-stop-name', 'timetable-next', 'timetable-waiting', 'timetable-carried', 'timetable-punctuality',
-    'driving-body', 'train-body', 'timetable-body', 'view-body',
-  ];
+  it('has a colour for every letter of the pixel pictures, and no spare one', () => {
+    expect(Object.keys(ICON_COLOURS).sort()).toEqual([...ICON_LETTERS].sort());
+  });
+
+  const ids = ['scene', 'message', 'throttle', 'throttle-gauge', 'go-stop', 'mute', 'reset-view', 'time-of-day', 'follow-train', 'build-mine', 'my-railways', 'ideas-toggle', 'wish-card', 'wish-line', 'wish-stars', 'prize-bar', 'gate-note'];
   it.each(ids)('has #%s exactly once', (id) => {
     expect(idCount(id)).toBe(1);
   });
@@ -72,84 +75,109 @@ describe('the page contract', () => {
     const values = (name: string): string[] => buttons.map((b) => b.attrs[name]).filter((v): v is string => v !== undefined);
     expect(values('data-action').sort()).toEqual(['notch-down', 'notch-up', 'reverse', 'stop']);
     expect(values('data-sound')).toEqual(['whistle']);
-    expect(values('data-train').sort()).toEqual(['freight', 'passenger']);
-    expect(values('data-wagons').sort()).toEqual(['add-wagon', 'remove-wagon']);
   });
 
-  it('puts the stop line in the driving panel, hidden until a stop is scored, and keeps the phase tint off it', () => {
-    expect(inside('stop-readout', 'driving')).toBe(true);
-    expect(html).toMatch(/<output\b[^>]*\sid="stop-readout"[^>]*\shidden[\s>]/);
-    expect(css).toMatch(/#stop-readout\[hidden\]\s*\{\s*display: none/);
-    for (const m of css.matchAll(/([^{}]*data-phase="[a-z]+"[^{}]*)\{/g)) expect(m[1]).not.toContain('.readout');
+  it('puts every driving button in one bottom row, in order, each with one visible word', () => {
+    for (const id of ['build-mine', 'my-railways', 'ideas-toggle', 'go-stop', 'follow-train', 'reset-view', 'time-of-day', 'mute', 'throttle-gauge']) expect(inside(id, 'throttle'), id).toBe(true);
+    const bar = html.slice(...elementSpan('throttle'));
+    const labels = [...bar.matchAll(/<span class="label">([^<]*)<\/span>/g)].map((m) => m[1]);
+    expect(labels).toEqual(['Build', 'Railways', 'Ideas', 'Slower', 'Faster', 'GO', 'Back', 'Whistle', 'Train', 'Table', 'Day', 'Sound']);
+    expect(css).not.toMatch(/\.drive-bar[^{}]*\.label[^{}]*\{[^}]*(clip|display:\s*none)/);
+    expect(css).not.toMatch(/\.tile[^{}]*\.label[^{}]*\{[^}]*(clip|display:\s*none)/);
+    // Every button of the row is a piece of card.
+    for (const [, tag = ''] of bar.matchAll(/<button\b([^>]*)>/g)) expect(tag).toMatch(/class="piece( tile)?"/);
+    // A new railway is started inside My railways, not from the driving screen.
+    expect(idCount('build-new')).toBe(0);
   });
 
-  it('nests what the focus rules need and keeps the timetable out of the view panel', () => {
-    for (const id of ['train', 'wagons', 'mute']) expect(inside(id, 'throttle')).toBe(true);
-    expect(inside('timetable', 'view')).toBe(false);
+  it('gives the ticket a line that is never empty, and the stars piece a count from 0', () => {
+    expect(html).toMatch(/<output id="wish-line" aria-live="polite">[^<]+<\/output>/);
+    expect(inside('wish-stars', 'prize-bar')).toBe(true);
+    expect(html).toMatch(/<output id="wish-stars" aria-label="0 stars"><span id="star-count">0<\/span><\/output>/);
   });
 
-  it('has the next-stop sign inside the timetable, announced politely', () => {
-    expect(inside('timetable-station', 'timetable')).toBe(true);
-    expect(html).toMatch(/<output id="timetable-station" aria-live="polite"/);
-    expect(html).toMatch(/<output id="timetable-station"[^>]*>Next stop: Northfield</);
+  it('says the view buttons in words, and keeps the help, timetable and train choice off the screen', () => {
+    const bar = html.slice(...elementSpan('throttle'));
+    for (const word of ['Train', 'Table', 'Day']) expect(bar).toContain(`>${word}<`);
+    for (const gone of ['timetable', 'stop-readout', 'look-desk', 'run-day', 'train-panel', 'view', 'build-entry']) expect(idCount(gone)).toBe(0);
+    expect(html).not.toMatch(/data-train|data-wagons|view-help|<kbd class="cap">/);
+    expect(css).toMatch(/#edit-toggle\s*\{\s*display: none/);
   });
 
   it('titles every group', () => {
     const groups = [...html.matchAll(/<[a-z]+\b[^>]*role="group"[^>]*>/g)].map((m) => attrsOf(m[0]));
-    expect(groups.length).toBeGreaterThanOrEqual(7);
+    expect(groups.length).toBeGreaterThanOrEqual(5);
     for (const g of groups) {
       if (g['aria-label']) continue;
       const by = g['aria-labelledby'];
       expect(by, JSON.stringify(g)).toBeTruthy();
       expect(idCount(by as string)).toBe(1);
     }
-    expect(count(/class="panel-title"/g)).toBe(4);
-    for (const title of ['Driving', 'Train', 'View', 'Objective']) expect(html).toMatch(new RegExp(`class="panel-title"[^>]*>${title}<`));
   });
 
   it('gives every button type, an icon from the sprite, and a name', () => {
     expect(buttons.length).toBeGreaterThanOrEqual(15);
-    const symbols = new Set([...html.matchAll(/<symbol id="(i-[\w-]+)"/g)].map((m) => m[1]));
+    // Two places hold the pictures: the sprite on the page and the pixel maps.
+    const symbols = new Set([...html.matchAll(/<symbol id="(i-[\w-]+)"/g)].map((m) => m[1]).concat(Object.keys(PIXEL_ICONS).map((name) => `p-${name}`)));
+    const renameForm = html.slice(html.indexOf('<form id="edit-rename"'), html.indexOf('</form>', html.indexOf('<form id="edit-rename"')));
     for (const b of buttons) {
-      expect(b.attrs.type, b.open).toBe('button');
-      const uses = [...b.inner.matchAll(/<svg class="icon[^"]*"[^>]*>\s*<use href="#(i-[\w-]+)"/g)].map((m) => m[1]);
+      // The one submit button is the Rename form's: Enter and the phone keyboard's Done reach it.
+      expect(b.attrs.type, b.open).toBe(renameForm.includes(b.open) ? 'submit' : 'button');
+      const uses = [...b.inner.matchAll(/<svg class="icon[^"]*"[^>]*>\s*<use href="#([ip]-[\w-]+)"/g)].map((m) => m[1]);
       expect(uses.length, b.open).toBeGreaterThanOrEqual(1);
       for (const u of uses) expect(symbols.has(u), `${b.open} -> ${u}`).toBe(true);
-      expect(b.inner.includes('class="label"') || b.attrs['aria-label'] !== undefined, b.open).toBe(true);
+      // A word, seen or only read out, or a name.
+      expect(/class="label[" ]/.test(b.inner) || b.attrs['aria-label'] !== undefined, b.open).toBe(true);
     }
-  });
-
-  it('folds only the objective, whose head keeps the next stop, and leaves the cab and the view toolbar open', () => {
-    const toggles = buttons.filter((b) => b.attrs.class === 'panel-toggle');
-    expect(toggles.length).toBe(1);
-    const toggle = toggles[0] as Button;
-    expect(toggle.attrs['aria-expanded']).toBe('true');
-    expect(toggle.attrs['aria-keyshortcuts']).toBeUndefined();
-    expect(toggle.attrs['aria-controls']).toBe('timetable-body');
-    expect(inside('timetable-body', 'timetable')).toBe(true);
-    // Folded, the body goes and the head stays: the next stop lives in the head, the instruction in the body.
-    const [headStart] = elementSpan('timetable');
-    const headEnd = html.indexOf('</div>', html.indexOf('class="panel-head"', headStart));
-    const stop = html.indexOf('id="timetable-stop"', headStart);
-    expect(stop).toBeGreaterThan(headStart);
-    expect(stop).toBeLessThan(headEnd);
-    expect(inside('delivery-readout', 'timetable-body')).toBe(true);
-    expect(count(/class="panel-head"/g)).toBe(4);
-    expect(count(/class="panel-body"/g)).toBe(4);
-  });
-
-  it('keeps the how-to behind a help button rather than always on screen', () => {
-    expect(html).toMatch(/<details class="view-help">\s*<summary[^>]*>[\s\S]*?<\/summary>\s*<p class="view-hint">/);
-    expect(inside('view-body', 'view')).toBe(true);
   });
 
   it('hides every key cap from readers and gives the keyed buttons aria-keyshortcuts', () => {
     expect(count(/<kbd class="cap"/g)).toBe(count(/<kbd class="cap" aria-hidden="true">/g));
     const capped = buttons.filter((b) => b.inner.includes('<kbd class="cap"'));
     const keyed = buttons.filter((b) => b.attrs['aria-keyshortcuts'] !== undefined);
-    // Nine driving, sound and view buttons, the Edit layout toggle, the six tap tools, Paint and Erase, and the Track button (T flips the layer).
-    expect(keyed.length).toBe(19);
+    // Eight driving, sound and view buttons, the Edit layout toggle, the six tap tools, Paint, Erase and Bulldoze, Slope, Scenery, the Station tool, and the Track button (T flips the layer).
+    expect(keyed.length).toBe(22);
     expect(capped).toEqual(keyed);
+  });
+
+  it('gives Bulldoze the key D on its cap and in aria-keyshortcuts, and names it in the hint', () => {
+    const button = must(buttons.find((b) => b.attrs['data-tool'] === 'bulldoze'));
+    expect(button.attrs['aria-keyshortcuts']).toBe('D');
+    expect(button.inner).toMatch(/<kbd class="cap" aria-hidden="true">D<\/kbd>/);
+    expect(html).toMatch(/<p class="edit-hint">[^<]*Bulldoze/);
+  });
+
+  it('gives Slope the key G on its cap and in aria-keyshortcuts, with a Raise and a Lower button in a hidden row, and names it in the hint', () => {
+    const button = must(buttons.find((b) => b.attrs['data-tool'] === 'slope'));
+    expect(button.attrs['aria-keyshortcuts']).toBe('G');
+    expect(button.inner).toMatch(/<kbd class="cap" aria-hidden="true">G<\/kbd>/);
+    expect(html).toMatch(/<p class="edit-hint">[^<]*Slope/);
+    expect(count(/id="edit-slope-raise"/g)).toBe(1);
+    expect(count(/id="edit-slope-lower"/g)).toBe(1);
+    const rowStart = html.indexOf('class="edit-slope"');
+    expect(html.slice(rowStart - 5, rowStart + 40)).toContain('hidden');
+    const row = html.slice(rowStart, html.indexOf('</div>', rowStart));
+    expect(row).toContain('id="edit-slope-raise"');
+    expect(row).toContain('id="edit-slope-lower"');
+    expect(row).toMatch(/id="edit-slope-raise" aria-pressed="true"/);
+    expect(row).toMatch(/id="edit-slope-lower" aria-pressed="false"/);
+    expect(css).toMatch(/#edit \.edit-slope\[hidden\]/);
+    expect(html).not.toMatch(/<symbol id="i-slope"[^>]*#[0-9a-fA-F]{3,8}\b/);
+  });
+
+  it('gives Scenery the key C on its cap and in aria-keyshortcuts, with six brush buttons in a hidden row, and names it in the hint', () => {
+    const button = must(buttons.find((b) => b.attrs['data-tool'] === 'scenery'));
+    expect(button.attrs['aria-keyshortcuts']).toBe('C');
+    expect(button.inner).toMatch(/<kbd class="cap" aria-hidden="true">C<\/kbd>/);
+    expect(html).toMatch(/<p class="edit-hint">[^<]*Scenery/);
+    expect(count(/id="edit-brush-(tree|building|erase|small|medium|large)"/g)).toBe(6);
+    const rowStart = html.indexOf('class="edit-brush"');
+    expect(html.slice(rowStart, rowStart + 40)).toContain('hidden');
+    const row = html.slice(rowStart, html.indexOf('</div>', rowStart));
+    expect(row).toMatch(/id="edit-brush-tree" aria-pressed="true"/);
+    expect(row).toMatch(/id="edit-brush-medium" aria-pressed="true"/);
+    expect(row).toMatch(/id="edit-brush-erase" aria-pressed="false"/);
+    expect(css).toMatch(/#edit \.edit-brush\[hidden\]/);
   });
 
   it('has caps whose shortcuts really drive the button', () => {
@@ -162,7 +190,6 @@ describe('the page contract', () => {
         else if (b.open.includes('id="mute"')) expect(soundActionForKey(press), token).toBe('mute');
         else if (b.open.includes('id="follow-train"')) expect(followKeyPressed(press), token).toBe(true);
         else if (b.open.includes('id="reset-view"')) expect(cameraActionForKey(press), token).toBe('reset');
-        else if (b.open.includes('id="look-desk"')) expect(cameraActionForKey(press), token).toBe('look-desk');
         else if (b.open.includes('id="edit-toggle"')) expect(editActionForKey(press), token).toEqual({ type: 'toggle' });
         else if (b.attrs['data-layer']) expect(editActionForKey(press), token).toEqual({ type: 'layer' });
         else if (b.attrs['data-tool']) expect(editActionForKey(press), token).toEqual({ type: 'tool', tool: b.attrs['data-tool'] });
@@ -178,12 +205,15 @@ describe('the page contract', () => {
     }
   });
 
-  it('puts the timetable and view side by side in one top strip, neither inside the other', () => {
-    expect(inside('timetable', 'top-strip')).toBe(true);
-    expect(inside('view', 'top-strip')).toBe(true);
-    expect(inside('view', 'timetable')).toBe(false);
-    expect(css).not.toMatch(/#view\s*\{[^}]*position:\s*fixed/);
-    expect(css).not.toMatch(/#timetable\s*\{[^}]*position:\s*fixed/);
+  it('puts the ticket and the stars in one top strip, neither inside the other', () => {
+    expect(inside('wish-card', 'top-strip')).toBe(true);
+    expect(inside('prize-bar', 'top-strip')).toBe(true);
+    expect(inside('prize-bar', 'wish-card')).toBe(false);
+    expect(css).not.toMatch(/#prize-bar\s*\{[^}]*position:\s*fixed/);
+    expect(css).not.toMatch(/#wish-card\s*\{[^}]*position:\s*fixed/);
+    // The ticket takes no pointer; the small ticket beside it does.
+    expect(css).toMatch(/#wish-card\s*\{[^}]*pointer-events:\s*none/);
+    expect(css).toMatch(/button\.wish-choice\s*\{[^}]*pointer-events:\s*auto/);
   });
 
   it('holds both strips in one fixed overlay, so top and bottom panels cannot overlap', () => {
@@ -192,14 +222,26 @@ describe('the page contract', () => {
     expect(css).toMatch(/#overlay\s*\{[^}]*position:\s*fixed[^}]*inset:\s*0/);
     const fixed = [...css.matchAll(/([^{}]+)\{[^}]*position:\s*fixed/g)].map((m) => (m[1] as string).trim().split('\n').pop());
     // The station hover tag follows the pointer, not a strip; it takes no clicks, so it never covers a control.
-    expect(fixed.sort()).toEqual(['#message', '#overlay', '#station-tag']);
+    // The building strip stands under the shortened picture, a question is a small card in the middle, the drawn
+    // hand takes no pointer and the My railways screen covers everything until it is closed. The layer of station
+    // bubbles lies over the canvas, under the panels, and takes no pointer either. The cheer lies over the
+    // picture for a few seconds and takes no pointer, so no button under it is lost. The prize banner stands in
+    // the same place and darkens nothing; My prizes covers everything until its one button is pressed.
+    expect(css).toMatch(/#cheer\s*\{[^}]*pointer-events:\s*none/);
+    expect(fixed.sort()).toEqual(['#build-bar', '#draw-hint', '#message', '#overlay', '#prize-message', '#prize-screen', '#railways-ask', '#railways-screen', '#station-tag', '#stop-tag', '.station-bubbles']);
+    // On a phone held upright My railways stands two across: four would leave pictures too small to tell apart.
+    expect(css).toMatch(/@media \(max-width: 40rem\) \{\s*#railways-list\s*\{[^}]*repeat\(2,/);
+    expect(css).toMatch(/#draw-hint\s*\{[^}]*pointer-events:\s*none/);
     expect(css).toMatch(/#station-tag\s*\{[^}]*pointer-events:\s*none/);
+    expect(css).toMatch(/#stop-tag\s*\{[^}]*pointer-events:\s*none/);
+    // Painted under the panels and messages: it comes before them on the page and lifts itself no higher.
+    expect(html.indexOf('id="stop-tag"')).toBeLessThan(html.indexOf('id="overlay"'));
+    expect(css).toMatch(/#stop-tag\s*\{[^}]*z-index:\s*0;/);
+    expect(css).toMatch(/\.station-bubbles\s*\{[^}]*pointer-events:\s*none/);
   });
 
-  it('keeps every word visible on a phone, hides the hint only on short screens, and scrolls rather than clips', () => {
+  it('keeps every word visible on a phone and scrolls rather than clips', () => {
     expect(css).not.toMatch(/clip:\s*rect/);
-    const short = css.slice(css.indexOf('@media (max-height: 30rem)'));
-    expect(short).toMatch(/\.view-hint\s*\{\s*display:\s*none/);
     expect(css).toMatch(/@media \(max-width: 40rem\), \(max-height: 30rem\)/);
     expect(css).toMatch(/#overlay\s*\{[^}]*overflow-y:\s*auto/);
   });
@@ -213,25 +255,17 @@ describe('the page contract', () => {
 });
 
 describe('the stylesheet', () => {
-  it.each(['stopped', 'running', 'braking', 'reversing'])('has a rule for phase %s', (phase) => {
-    expect(css).toContain(`data-phase="${phase}"`);
-  });
-  it('has the direction, punctuality and preference rules', () => {
-    expect(css).toContain('data-direction="reverse"');
-    for (const state of ['due', 'on-time', 'late']) expect(css).toContain(`data-state="${state}"`);
-    expect(css).toContain('color-scheme: light dark');
+  it('has the preference rules', () => {
+    expect(css).toContain('color-scheme: light;');
+    expect(css).not.toContain('prefers-color-scheme');
     expect(css).toContain('prefers-reduced-motion');
     expect(css).toContain('forced-colors');
     expect(css).toMatch(/@media \(pointer: coarse\)\s*\{[\s\S]*?\.cap\s*\{\s*display: none/);
     expect(css).toContain('max-width: 40rem');
   });
-  it('has the folded-tab rule and the timetable peek rule', () => {
-    expect(css).toContain('.panel[data-collapsed="true"]');
-    expect(css).toContain('#timetable[data-peek="true"]');
-  });
   it('leaves the focus ring on lit buttons in forced colours', () => {
     const block = css.slice(css.indexOf('@media (forced-colors: active)'));
-    const lit = /#throttle\[data-direction="reverse"\] \[data-action="reverse"\]\s*\{([^}]*)\}/.exec(block)?.[1] ?? '';
+    const lit = /button\[aria-pressed="true"\],\s*\.drive-bar #go-stop\[data-face="stop"\]\s*\{([^}]*)\}/.exec(block)?.[1] ?? '';
     expect(lit).toContain('Highlight');
     expect(lit).toContain('forced-color-adjust: none');
     expect(lit).not.toContain('outline');
@@ -250,9 +284,8 @@ function tokensIn(block: string): Tokens {
   for (const m of block.matchAll(/(--[\w-]+):\s*([^;]+);/g)) out[m[1] as string] = (m[2] as string).trim();
   return out;
 }
-const lightBlock = /:root\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
-const darkBlock = /prefers-color-scheme: dark\)\s*\{\s*:root\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
-const schemes: Record<string, Tokens> = { light: tokensIn(lightBlock), dark: tokensIn(darkBlock) };
+// One look, whatever the computer is set to.
+const schemes: Record<string, Tokens> = { only: tokensIn(/:root\s*\{([^}]*)\}/.exec(css)?.[1] ?? '') };
 
 type Rgb = [number, number, number];
 function rgb(hex: string): Rgb {
@@ -272,26 +305,32 @@ function contrast(a: Rgb, b: Rgb): number {
 }
 const mix = (a: Rgb, b: Rgb, share: number): Rgb => a.map((v, i) => v * share + (b[i] as number) * (1 - share)) as Rgb;
 
-describe.each(Object.keys(schemes))('contrast in the %s scheme', (name) => {
+describe.each(Object.keys(schemes))('contrast in the %s look', (name) => {
   const t = schemes[name] as Tokens;
   const c = (fg: string, bg: string): number => contrast(rgb(t[fg] as string), rgb(t[bg] as string));
 
   it('defines every token as a six-digit hex', () => {
-    expect(Object.keys(t).length).toBeGreaterThanOrEqual(16);
-    for (const v of Object.values(t)) expect(v).toMatch(/^#[0-9a-fA-F]{6}$/);
+    expect(Object.keys(t).length).toBeGreaterThanOrEqual(15);
+    for (const [name, v] of Object.entries(t)) if (name !== '--font') expect(v, name).toMatch(/^#[0-9a-fA-F]{6}$/);
   });
   it.each([
     ['--panel-ink', '--panel-bg'],
     ['--panel-muted', '--panel-bg'],
     ['--btn-ink', '--btn-bg'],
     ['--lit-ink', '--lit-bg'],
+    ['--go-ink', '--go-bg'],
+    ['--halt-ink', '--halt-bg'],
+    ['--ink', '--card'],
+    ['--ink', '--gold'],
+    ['--card', '--timber'],
+    ['--card', '--timber-dark'],
   ])('%s on %s reads at 4.5:1', (fg, bg) => {
     expect(c(fg, bg)).toBeGreaterThanOrEqual(4.5);
   });
   it('shows the focus ring at 3:1 against the panel', () => {
     expect(c('--focus', '--panel-bg')).toBeGreaterThanOrEqual(3);
   });
-  it.each(['--state-running', '--state-braking', '--state-reversing', '--state-due', '--state-on-time', '--state-late'])('keeps the ink readable on the %s tint', (state) => {
+  it.each(['--state-running'])('keeps the ink readable on the %s tint', (state) => {
     const tint = mix(rgb(t[state] as string), rgb(t['--panel-bg'] as string), 0.25);
     expect(contrast(rgb(t['--panel-ink'] as string), tint)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(rgb(t['--btn-ink'] as string), tint)).toBeGreaterThanOrEqual(4.5);
@@ -308,10 +347,23 @@ describe('overlay scrolling', () => {
 
 describe('the editor panel', () => {
   it('has one button per tool, in key order, and one toggle and problems output', () => {
-    expect(buttons.filter((b) => b.attrs['data-tool']).map((b) => b.attrs['data-tool'])).toEqual([...TOOLS, ...STROKE_TOOLS]);
+    expect(buttons.filter((b) => b.attrs['data-tool']).map((b) => b.attrs['data-tool'])).toEqual([...TOOLS, ...STROKE_TOOLS, ...AREA_TOOLS, ...SLOPE_TOOLS, ...SCENERY_TOOLS, ...STATION_TOOLS]);
     expect(buttons.filter((b) => b.attrs['data-layer']).map((b) => b.attrs['data-layer'])).toEqual(['track', 'road']);
     expect(count(/id="edit-toggle"/g)).toBe(1);
     expect(count(/id="edit-problems"/g)).toBe(1);
+    expect(count(/id="edit-remove-station"/g)).toBe(1);
+    expect(count(/id="edit-station-name"/g)).toBe(1);
+    const rowStart = html.indexOf('class="edit-station"');
+    const row = html.slice(rowStart, html.indexOf('</div>', rowStart));
+    for (const id of ['edit-rename', 'edit-station-rename', 'edit-move-station', 'edit-flip-station', 'edit-platform-length', 'edit-platform-shorter', 'edit-platform-longer']) {
+      expect(idCount(id)).toBe(1);
+      expect(row).toContain(`id="${id}"`);
+    }
+    expect(html).toMatch(/<form id="edit-rename"/);
+    const field = /<input\b[^>]*id="edit-station-rename"[^>]*>/.exec(html)?.[0] ?? '';
+    expect(field).toContain('type="text"');
+    expect(field).toContain('enterkeyhint="done"');
+    expect(html).not.toMatch(/maxlength/i);
   });
 
   it('has one Wide and one Deep stepper row inside the question, and still one Yes and one No', () => {

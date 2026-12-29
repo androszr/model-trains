@@ -112,8 +112,9 @@ export function placeCars(group: Group, poses: CarPose[], roadTop: number, decks
       return;
     }
     car.visible = true;
-    car.position.set(pose.position.x, carHeightAt(pose.distance, roadTop, decks), pose.position.z);
-    car.rotation.y = pose.yaw;
+    car.position.set(pose.position.x, carHeightAt(pose.distance, roadTop, decks) + (pose.y ?? 0), pose.position.z);
+    // Yaw first, then pitch, as the engine: nothing rolls.
+    car.rotation.set(0, pose.yaw, pose.pitch ?? 0, 'YZX');
   });
 }
 

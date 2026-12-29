@@ -5,10 +5,9 @@
  * lamps. Renderer-free; `src/render/crossing.ts` draws what this decides.
  */
 import { CROSSING_APPROACH, CROSSING_CLEARANCE } from './constants';
-import { traceLoops } from './connectivity';
-import { pieceLength } from './geometry';
+import { isRaised } from './grade';
 import { MAX_STEP_SECONDS } from './motion';
-import type { Layout, RoadPiece, TrackPiece } from './types';
+import type { Layout, RoadPiece } from './types';
 
 /** Seconds the lamps flash before the arms start to lower. */
 export const LIGHTS_LEAD_SECONDS = 1;
@@ -32,8 +31,8 @@ export interface LevelCrossing {
 
 /**
  * Every square where a straight road crosses a straight piece of track at
- * right angles, in `layout.road` order. The checker already allows nothing
- * else to share a square.
+ * right angles, in `layout.road` order. A raised piece on either layer, or a
+ * square holding more than one piece, is a bridge (plans 12 and 13), never a crossing.
  */
 export function levelCrossings(layout: Layout): LevelCrossing[] {
   const stored: unknown = (layout as { road?: unknown }).road;
@@ -45,33 +44,15 @@ export function levelCrossings(layout: Layout): LevelCrossing[] {
     const track = under.length === 1 ? under[0] : undefined;
     if (!track || track.kind !== 'straight') continue;
     if (Math.abs(piece.rotation - track.rotation) % 2 !== 1) continue;
+    // A crossing stands on the ground: where either piece is raised the square is a bridge (Milestone 5), not a crossing.
+    if (isRaised(track) || isRaised(piece)) continue;
     found.push({ id: `crossing-${piece.id}`, col: piece.col, row: piece.row, trackPieceId: track.id, roadPieceId: piece.id });
   }
   return found;
 }
 
 /**
- * Where the crossing's track piece lies along `traceLoops(layout)[0]`;
- * `undefined` when the layout is not one loop or the piece is not on it.
- */
-export function crossingSpan(layout: Layout, crossing: LevelCrossing): { start: number; end: number } | undefined {
-  const loops = traceLoops(layout);
-  const loop = loops[0];
-  if (loops.length !== 1 || !loop) return undefined;
-  const byId = new Map<string, TrackPiece>();
-  for (const piece of layout.pieces) if (!byId.has(piece.id)) byId.set(piece.id, piece);
-  let start = 0;
-  for (const id of loop) {
-    const piece = byId.get(id);
-    if (!piece) return undefined;
-    if (id === crossing.trackPieceId) return { start, end: start + pieceLength(piece) };
-    start += pieceLength(piece);
-  }
-  return undefined;
-}
-
-/**
- * The two ends of the train along the loop: the engine's front buffer and
+ * The two ends of the train along its route: the engine's front buffer and
  * the last wagon's rear, from the same gap sum `wagonPoses` walks.
  */
 export function trainExtent(
@@ -91,17 +72,19 @@ export function trainExtent(
 /**
  * Whether the barriers should be down: the train claims the stretch from
  * `CROSSING_APPROACH` ahead of its leading end back to `CROSSING_CLEARANCE`
- * behind its trailing end, wrapped round the lap; down when that touches the
- * crossing's span. A claim longer than the lap always touches it.
+ * behind its trailing end; down when that touches the crossing's span. With a
+ * finite `loopLength` the claim is wrapped round the lap and one longer than
+ * the lap always touches it; the default, `Infinity`, is no wrap.
  */
 export function barriersWanted(
   span: { start: number; end: number },
   extent: { front: number; rear: number },
   direction: 1 | -1,
-  loopLength: number,
+  loopLength: number = Number.POSITIVE_INFINITY,
 ): boolean {
   const lo = direction > 0 ? extent.rear - CROSSING_CLEARANCE : extent.rear - CROSSING_APPROACH;
   const hi = direction > 0 ? extent.front + CROSSING_APPROACH : extent.front + CROSSING_CLEARANCE;
+  if (loopLength === Number.POSITIVE_INFINITY) return lo <= span.end && hi >= span.start;
   if (!(loopLength > 0) || hi - lo >= loopLength) return true;
   const from = ((lo % loopLength) + loopLength) % loopLength;
   const to = from + (hi - lo);
@@ -116,6 +99,8 @@ export interface CrossingState {
   readonly barrier: number;
   /** Seconds since the lamps started; `null` when they are dark. */
   readonly warning: number | null;
+  /** Real seconds the lamps have run, kept when the arms are hurried (`pace.ts`): they flash by this, so they never strobe. */
+  readonly flash?: number;
 }
 
 export function createCrossingState(): CrossingState {
@@ -141,5 +126,5 @@ export function stepCrossing(state: CrossingState, wanted: boolean, dt: number):
 
 /** Whether lamp 0 or 1 is lit: they alternate every half period while the lamps are running. */
 export function lampLit(state: CrossingState, lamp: 0 | 1): boolean {
-  return state.warning !== null && Math.floor(state.warning / FLASH_HALF_PERIOD_SECONDS) % 2 === lamp;
+  return state.warning !== null && Math.floor((state.flash ?? state.warning) / FLASH_HALF_PERIOD_SECONDS) % 2 === lamp;
 }

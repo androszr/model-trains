@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { sampleLayout } from '../layouts/sample';
-import { carParkSquares } from '../track/connectivity';
+import { carParkSquares, deadEnds } from '../track/connectivity';
 import { decodeSavedLayout, encodeSavedLayout } from '../track/savedLayout';
 import { makeLayout, oval, WEST_RUN, westHill, westLoop } from '../track/testLayouts';
 import type { Layout, RoadPiece, Station } from '../track/types';
@@ -112,7 +112,7 @@ describe('resizeLayout', () => {
     });
   });
 
-  it('an east shrink drops exactly the pieces in the cut columns and the checker reports dangling-port', () => {
+  it('an east shrink drops exactly the pieces in the cut columns and leaves loose ends as dead ends', () => {
     const layout = makeLayout(oval(3, 1, 2), 8, 6);
     const { layout: next, removed } = resizeLayout(layout, trim({ east: -2 }));
     expect(next.board.cols).toBe(6);
@@ -122,7 +122,8 @@ describe('resizeLayout', () => {
     expect(next.pieces.map((p) => p.id)).toEqual(layout.pieces.filter((p) => !cut.includes(p.id)).map((p) => p.id));
     const old = byId(layout);
     for (const piece of next.pieces) expect(piece).toEqual(old.get(piece.id));
-    expect(validateLayout(next).some((issue) => issue.code === 'dangling-port')).toBe(true);
+    expect(validateLayout(next)).toEqual([]);
+    expect(deadEnds(next).length).toBeGreaterThan(0);
   });
 
   it('an east shrink that cuts nothing still makes a new, smaller layout', () => {

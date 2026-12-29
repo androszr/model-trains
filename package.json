@@ -13,7 +13,9 @@
     "preview": "vite preview",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "play": "node scripts/play/run.mjs",
+    "nightly": "node scripts/nightly/nightly.mjs"
   },
   "dependencies": {
     "three": "0.187.0"

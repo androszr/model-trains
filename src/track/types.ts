@@ -24,6 +24,10 @@ export interface TrackPiece {
   col: number;
   row: number;
   rotation: Rotation;
+  /** Optional, additive: whole steps (`LEVEL_HEIGHT` board units each) above the grass at the first port, `portsOf(piece)[0]`. Absent = 0. */
+  level?: number;
+  /** Optional, additive: steps gained from the first port to the second (−1, 0 or 1). Absent = 0. */
+  rise?: number;
 }
 
 export type SceneryKind = 'tree' | 'building';
@@ -79,6 +83,26 @@ export interface RoadPiece {
   row: number;
   rotation: Rotation;
   sidewalks?: boolean;
+  /** Optional, additive: whole steps (`LEVEL_HEIGHT` board units each) above the grass at the first port, `roadPortsOf(piece)[0]`. Absent = 0. Only a plain straight may be raised (`roadGradeIssues`). */
+  level?: number;
+  /** Optional, additive: steps gained from the first port to the second (−1, 0 or 1). Absent = 0. */
+  rise?: number;
+}
+
+/** What a piece of street furniture is: a garden fence or a lamp post. */
+export type FurnitureKind = 'fence' | 'lamp';
+
+/**
+ * A small street detail. A fence runs along the `side` edge of the house
+ * square it stands on; a lamp stands on the pavement of the road square on its
+ * `side`.
+ */
+export interface FurnitureItem {
+  id: string;
+  kind: FurnitureKind;
+  col: number;
+  row: number;
+  side: Heading;
 }
 
 export interface Layout {
@@ -89,6 +113,8 @@ export interface Layout {
   scenery: SceneryItem[];
   /** Optional and additive: a layout without the key has no structures. */
   structures?: Structure[];
+  /** Street furniture, optional and additive: a layout without the key has none. */
+  furniture?: FurnitureItem[];
   /**
    * The road, optional: a layout stored before roads existed has no `road`
    * key, and every reader treats a missing key as `[]`.
@@ -133,6 +159,8 @@ export interface SleeperPlacement {
   x: number;
   z: number;
   angle: number;
+  /** Lift above the grass, in board units; absent = 0. */
+  y?: number;
 }
 
 /** Where a tunnel mouth stands, and the direction it faces (outward, away from the hill). */
@@ -169,9 +197,16 @@ export type IssueCode =
   | 'scenery-under-hill'
   | 'road-under-hill'
   | 'station-under-hill'
-  | 'main-route'
-  | 'siding'
-  | 'stray-piece';
+  | 'station-overlap'
+  | 'stray-piece'
+  | 'grade-step'
+  | 'grade-piece'
+  | 'grade-join'
+  | 'bridge'
+  | 'furniture-out-of-bounds'
+  | 'fence-off-plot'
+  | 'lamp-off-pavement'
+  | 'furniture-overlap';
 
 export interface LayoutIssue {
   code: IssueCode;

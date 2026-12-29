@@ -206,3 +206,28 @@ describe('chimneyTop', () => {
     expect(top.z).toBeCloseTo(4 + 0.19, 6);
   });
 });
+
+describe('placeLocomotive on a grade', () => {
+  const pose = (extra: Partial<Pose>): Pose => ({ point: { x: 1, z: 2 }, tangent: { x: 1, z: 0 }, heading: 0.3, ...extra });
+
+  it('lifts the engine by the pose height and tilts it, yaw first, then pitch', () => {
+    const loco = new Group();
+    placeLocomotive(loco, pose({ y: 0.1, pitch: 0.05 }));
+    expect(loco.position.y).toBeCloseTo(RAIL_TOP + 0.1, 12);
+    expect(loco.rotation.z).toBeCloseTo(0.05, 12);
+    expect(loco.rotation.y).toBeCloseTo(0.3, 12);
+    expect(loco.rotation.x).toBe(0);
+    expect(loco.rotation.order).toBe('YZX');
+  });
+
+  it('is unchanged on a pose without them', () => {
+    const loco = new Group();
+    placeLocomotive(loco, pose({}));
+    expect(loco.position.y).toBe(RAIL_TOP);
+    expect(loco.rotation.z).toBe(0);
+  });
+
+  it('raises the chimney top by the pose height', () => {
+    expect(chimneyTop(pose({ y: 0.1 })).y - chimneyTop(pose({})).y).toBeCloseTo(0.1, 12);
+  });
+});

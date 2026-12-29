@@ -7,6 +7,7 @@ export default tseslint.config(
     // Flat config walks dot-folders; the agent pack's folders are not ours to lint.
     ignores: [
       'dist/',
+      'build/',
       'coverage/',
       'node_modules/',
       '.claude/',
@@ -29,6 +30,13 @@ export default tseslint.config(
     files: ['eslint.config.js', 'vite.config.ts'],
     languageOptions: {
       globals: { ...globals.node },
+    },
+  },
+  {
+    // The play command drives a browser from Node, and hands it snippets to run in the page.
+    files: ['scripts/**/*.mjs'],
+    languageOptions: {
+      globals: { ...globals.node, ...globals.browser },
     },
   },
   {

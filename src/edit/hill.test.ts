@@ -120,7 +120,7 @@ describe('shapeHill', () => {
     expect(next.hill?.tunnel.pieceIds).toHaveLength(5);
     const check = checkLayout(next);
     expect(check.issues).toEqual([]);
-    expect(check.singleLoop).toBe(true);
+    expect(check.startable).toBe(true);
   });
 
   it('stretching south keeps the old list and the checker says the tunnel is wrong, for the hill and the buried piece', () => {

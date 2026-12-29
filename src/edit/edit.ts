@@ -4,14 +4,19 @@
  * when the tap did nothing). The input is never mutated. Imports `src/track/`
  * only — no three, no DOM.
  */
-import { isSingleClosedLoop, traceLoops } from '../track/connectivity';
+import { pruneFurniture } from '../track/furniture';
 import type { Cell } from '../track/geometry';
+import { isRaised } from '../track/grade';
 import { isTurnout } from '../track/pieces';
+import { routeStart } from '../track/route';
 import type { Layout, LayoutIssue, RoadPiece, Rotation, SceneryItem, TrackPiece } from '../track/types';
 import { validateLayout } from '../track/validate';
-import { eraseStroke } from './paint';
+import { bulldozeArea } from './bulldoze';
+import { healJunctions } from './junction';
+import { BRIDGE_SQUARE_NOTE, eraseStroke, RAISED_NOTE, RAISED_ROAD_NOTE, RAISED_ROAD_PIECE_NOTE, TRACK_ON_RAISED_ROAD_NOTE, upperPiece } from './paint';
+import { ROAD_SLOPE_HINT, SLOPE_HINT } from './slope';
 
-export type Tool = 'straight' | 'curve' | 'tree' | 'building' | 'rotate' | 'remove' | 'paint' | 'erase';
+export type Tool = 'straight' | 'curve' | 'tree' | 'building' | 'rotate' | 'remove' | 'paint' | 'erase' | 'bulldoze' | 'slope' | 'scenery' | 'station';
 
 /** Which list the straight, curve, turn and remove tools act on. Trees and buildings are the same on both. */
 export type Layer = 'track' | 'road';
@@ -24,11 +29,31 @@ export const TOOLS: readonly Tool[] = ['straight', 'curve', 'tree', 'building', 
 /** The stroke tools, after the tap tools in the strip: a press-and-drag paints or erases a line (keys P and X). */
 export const STROKE_TOOLS: readonly Tool[] = ['paint', 'erase'];
 
+/** The area tool, after the stroke tools in the strip (key D): a press-and-drag draws a box and letting go clears everything inside it. */
+export const AREA_TOOLS: readonly Tool[] = ['bulldoze'];
+
+/** The Slope tool, after Bulldoze in the strip (key G): a press-and-drag along a straight stretch of track raises or lowers it. */
+export const SLOPE_TOOLS: readonly Tool[] = ['slope'];
+
+/** The Scenery brush, after the Slope tool in the strip (key C): a press-and-drag scatters trees or buildings (plan 14, `sceneryBrush.ts`). */
+export const SCENERY_TOOLS: readonly Tool[] = ['scenery'];
+
+/** The Station tool, after the Slope tool in the strip (key N): the app routes its taps to `station.ts`, not to `applyTool`. */
+export const STATION_TOOLS: readonly Tool[] = ['station'];
+
 export interface EditResult {
   /** The input object itself when nothing changed, a new object otherwise. */
   layout: Layout;
   /** A one-line plain sentence when the tap did nothing; `null` otherwise. */
   note: string | null;
+}
+
+/**
+ * The note line after a tap with `tool`. A Scenery brush press that planted nothing ends as a tap, and its release already
+ * said why ("Nothing new to plant here."): that line survives, as does what a Paint click said on release, where every other tool shows the tap's own note.
+ */
+export function tapNote(tool: Tool, held: string | null, result: EditResult): string | null {
+  return tool === 'scenery' || tool === 'paint' ? held : result.note;
 }
 
 /** The smallest `prefix-n` (n from 1) that is no id anywhere in the layout. Deterministic: never random, never a clock. */
@@ -73,7 +98,8 @@ const TURNOUT_NOTE = "Turnouts can't be edited yet.";
 function applyRoad(layout: Layout, tool: Tool, cell: Cell, track: TrackPiece | undefined, item: SceneryItem | undefined, origin?: Layout): EditResult {
   const here = (piece: { col: number; row: number }): boolean => piece.col === cell.col && piece.row === cell.row;
   const roadList = Array.isArray(layout.road) ? layout.road : [];
-  const roadHere = roadList.find(here);
+  const stack = roadList.filter(here);
+  const roadHere = upperPiece(stack);
   const withRoad = (road: RoadPiece[]): EditResult => changed(layout, { road });
   /** The piece the starting layout had here, when it is the same kind and its id is free now: lifting and laying it back restores it whole (its sidewalks included). */
   const former = (kind: RoadPiece['kind']): RoadPiece | undefined => {
@@ -84,6 +110,22 @@ function applyRoad(layout: Layout, tool: Tool, cell: Cell, track: TrackPiece | u
     return held ? undefined : old;
   };
   const turnedRoad = (road: RoadPiece): RoadPiece => ({ ...road, rotation: turned(road.rotation) });
+
+  // A square where two roads cross: the turning tools refuse, Remove lifts the upper road.
+  if (stack.length > 1) {
+    if (tool === 'straight' || tool === 'curve' || tool === 'rotate') return unchanged(layout, BRIDGE_SQUARE_NOTE);
+    if (tool === 'remove') {
+      return changed(layout, {
+        road: roadList.filter((r) => r !== roadHere),
+        ...(item ? { scenery: layout.scenery.filter((s) => s !== item) } : {}),
+      });
+    }
+  }
+
+  // A raised road piece is never turned or swapped: that would flip what its heights mean or drop them.
+  if (roadHere && isRaised(roadHere) && (tool === 'straight' || tool === 'curve' || tool === 'rotate')) return unchanged(layout, RAISED_ROAD_PIECE_NOTE);
+  if ((tool === 'straight' || tool === 'curve') && track && isRaised(track)) return unchanged(layout, RAISED_ROAD_NOTE);
+  if (tool === 'rotate' && roadHere && track && isRaised(track)) return unchanged(layout, RAISED_ROAD_NOTE);
 
   if (tool === 'straight' || tool === 'curve') {
     if (item) return unchanged(layout, 'That square has a tree or building on it — remove it first.');
@@ -125,8 +167,17 @@ function applyScenery(layout: Layout, tool: 'tree' | 'building', cell: Cell, tra
   return changed(layout, { scenery: layout.scenery.map((s) => (s === item ? swapped : s)) });
 }
 
-/** Applies `tool` to `cell` on `layer`. Rules: see the editor plans; stations and the hill are never touched, and a layer leaves the other's list alone. */
+/** Applies `tool` to `cell` on `layer`. Rules: see the editor plans; stations are edited by `station.ts` and the hill is never touched, and a layer leaves the other's list alone. */
 export function applyTool(layout: Layout, tool: Tool, cell: Cell, origin?: Layout, layer: Layer = 'track'): EditResult {
+  const result = applyToolHere(layout, tool, cell, origin, layer);
+  // A fence or a lamp post whose house or pavement this tap took away goes with it.
+  return result.layout === layout ? result : { ...result, layout: pruneFurniture(result.layout) };
+}
+
+function applyToolHere(layout: Layout, tool: Tool, cell: Cell, origin?: Layout, layer: Layer = 'track'): EditResult {
+  // A Station tap is routed by the app to `stationTap` (station.ts); this line keeps the tool from
+  // falling through to Remove below, which would lift whatever track is on the square.
+  if (tool === 'station') return unchanged(layout, null);
   // The stroke tools first, on both layers, so neither can fall through to Remove below:
   // a tap with Paint lays nothing, and a tap with Erase lifts the one piece tapped.
   if (tool === 'paint') return unchanged(layout, null);
@@ -134,17 +185,46 @@ export function applyTool(layout: Layout, tool: Tool, cell: Cell, origin?: Layou
     const erased = eraseStroke(layout, [cell], layer);
     return { layout: erased.layout, note: erased.note };
   }
+  // A tap with Bulldoze clears the one square, both layers and its scenery, whichever layer is chosen.
+  if (tool === 'bulldoze') {
+    const cleared = bulldozeArea(layout, { col: cell.col, row: cell.row, cols: 1, rows: 1 });
+    return { layout: cleared.layout, note: cleared.note };
+  }
+  // A tap with Slope changes nothing: the drag does the work, and the tap must not fall through to Remove.
+  if (tool === 'slope') return unchanged(layout, layer === 'road' ? ROAD_SLOPE_HINT : SLOPE_HINT);
+  // A tap with the Scenery brush changes nothing: the drag does the work, and the tap must not fall through to Remove.
+  if (tool === 'scenery') return unchanged(layout, null);
   const here = (item: { col: number; row: number }): boolean => item.col === cell.col && item.row === cell.row;
   const track = layout.pieces.find(here);
   const item = layout.scenery.find(here);
-  if (layer === 'road') return applyRoad(layout, tool, cell, track, item, origin);
+  if (layer === 'road') {
+    const r = applyRoad(layout, tool, cell, track, item, origin);
+    return tool === 'remove' && r.layout !== layout ? { layout: healJunctions(layout, r.layout), note: r.note } : r;
+  }
   const roadHere = (layout.road ?? []).some(here);
+  const raisedRoadHere = (layout.road ?? []).some((r) => here(r) && isRaised(r));
+  // A bridge square holds two lines: the turning tools refuse, Remove lifts the upper one.
+  const stack = layout.pieces.filter(here);
+  if (stack.length > 1) {
+    if (tool === 'straight' || tool === 'curve' || tool === 'rotate') return unchanged(layout, BRIDGE_SQUARE_NOTE);
+    if (tool === 'remove') {
+      const upper = upperPiece(stack);
+      return changed(layout, { pieces: layout.pieces.filter((p) => p !== upper), ...(item ? { scenery: layout.scenery.filter((s) => s !== item) } : {}) });
+    }
+  }
+  // The line under a raised road is a bridge square too: Turn would swing it out from under the deck.
+  if (tool === 'rotate' && track && raisedRoadHere) return unchanged(layout, BRIDGE_SQUARE_NOTE);
   if (track && isTurnout(track.kind)) {
     // Turn flips which side the branch leaves, keeping the toe: points the painter made can be put right.
     if (tool !== 'rotate') return unchanged(layout, TURNOUT_NOTE);
     const flipped: TrackPiece = { ...track, kind: track.kind === 'turnout-left' ? 'turnout-right' : 'turnout-left' };
     return changed(layout, { pieces: layout.pieces.map((p) => (p === track ? flipped : p)) });
   }
+
+  if (raisedRoadHere && (tool === 'straight' || tool === 'curve')) return unchanged(layout, TRACK_ON_RAISED_ROAD_NOTE);
+
+  // A raised piece is never turned or swapped: that would flip what its heights mean or drop them.
+  if (track && isRaised(track) && (tool === 'straight' || tool === 'curve' || tool === 'rotate')) return unchanged(layout, RAISED_NOTE);
 
   if (tool === 'straight' || tool === 'curve') {
     if (item) return unchanged(layout, 'That square has a tree or building on it — remove it first.');
@@ -176,52 +256,47 @@ export function applyTool(layout: Layout, tool: Tool, cell: Cell, origin?: Layou
 
 export interface LayoutCheck {
   issues: LayoutIssue[];
-  singleLoop: boolean;
+  /** The train has a starting place (`routeStart(layout) !== null`). */
+  startable: boolean;
   /** How many track pieces there are; 0 reads as an empty table. */
   pieceCount: number;
 }
 
-/**
- * Is there exactly one closed loop for the train to run on? Without turnouts that loop must hold
- * every piece; with them the siding's pieces lie off the main loop, and the checker's own
- * `siding` and `stray-piece` rules already account for each one.
- */
-function oneLoop(layout: Layout): boolean {
-  if (layout.pieces.some((piece) => isTurnout(piece.kind))) return traceLoops(layout).length === 1;
-  return isSingleClosedLoop(layout);
-}
-
-/** The checker's verdict plus the editor's own question: is the track one closed loop? */
+/** The checker's verdict plus the editor's own question: has the train somewhere to start? */
 export function checkLayout(layout: Layout): LayoutCheck {
-  return { issues: validateLayout(layout), singleLoop: oneLoop(layout), pieceCount: Array.isArray(layout.pieces) ? layout.pieces.length : 0 };
+  return {
+    issues: validateLayout(layout),
+    startable: routeStart(layout) !== null,
+    pieceCount: Array.isArray(layout.pieces) ? layout.pieces.length : 0,
+  };
 }
 
-/** The train may come back only when the checker has no complaint and the track is one closed loop. */
+/** The train may come back only when the checker has no complaint and there is somewhere to start. */
 export function canLeaveEditing(check: LayoutCheck): boolean {
-  return check.issues.length === 0 && check.singleLoop;
+  return check.issues.length === 0 && check.startable;
 }
 
-export const EMPTY_BOARD_LINE = 'The table is empty — lay some track; the train waits until it forms one closed loop.';
-export const NO_LOOP_LINE = 'No closed loop yet — the train waits until the track forms one loop.';
+export const EMPTY_BOARD_LINE = 'The table is empty — lay some track for the train to run on.';
+export const NO_START_LINE = 'There is no track the train can stand on yet.';
 
-/** Why the train is not back: `null` when the track is one closed loop; the empty-table wording on a bare table. */
-export function loopLine(check: LayoutCheck): string | null {
-  if (check.singleLoop) return null;
-  return check.pieceCount === 0 ? EMPTY_BOARD_LINE : NO_LOOP_LINE;
+/** Why the train is not back: `null` when it has somewhere to start; the empty-table wording on a bare table. */
+export function startLine(check: LayoutCheck): string | null {
+  if (check.startable) return null;
+  return check.pieceCount === 0 ? EMPTY_BOARD_LINE : NO_START_LINE;
 }
 
-/** The note shown when Done editing is refused: `''` when it may be left; the loop's own reason when that is all that is wrong. */
+/** The note shown when Done editing is refused: `''` when it may be left; the start's own reason when that is all that is wrong. */
 export function leaveRefusal(check: LayoutCheck): string {
   if (canLeaveEditing(check)) return '';
   if (check.issues.length > 0) return 'Fix these before the train can come back.';
-  return loopLine(check) ?? '';
+  return startLine(check) ?? '';
 }
 
-/** `''` when the layout may be left; otherwise a count line, then one `- ` line per problem, the loop line last. */
+/** `''` when the layout may be left; otherwise a count line, then one `- ` line per problem, the start line last. */
 export function describeProblems(check: LayoutCheck): string {
   if (canLeaveEditing(check)) return '';
   const lines = check.issues.map((issue) => `- ${issue.message}`);
-  const loop = loopLine(check);
-  if (loop) lines.push(`- ${loop}`);
+  const start = startLine(check);
+  if (start) lines.push(`- ${start}`);
   return [lines.length === 1 ? '1 problem:' : `${lines.length} problems:`, ...lines].join('\n');
 }

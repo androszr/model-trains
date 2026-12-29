@@ -5,7 +5,6 @@ import { loadedConfig } from './load';
 import {
   createThrottle,
   DEFAULT_THROTTLE_CONFIG,
-  NOTCH_COUNT,
   notchUp,
   reverse,
   stepThrottle,
@@ -103,8 +102,9 @@ describe('formatFraction', () => {
 
 describe('the page markup', () => {
   const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
-  it('holds one gauge with as many pips as there are notches', () => {
-    expect(html.split('class="pip"').length - 1).toBe(NOTCH_COUNT);
+  it('holds one gauge: a speed bar with no notch pips', () => {
+    expect(html.split('class="pip"').length - 1).toBe(0);
+    expect(html.split('class="gauge-fill"').length - 1).toBe(1);
     expect(html.split('id="throttle-gauge"').length - 1).toBe(1);
   });
 });

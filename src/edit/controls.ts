@@ -6,10 +6,13 @@
  */
 import { MAX_HILL_HEIGHT, MIN_HILL_HEIGHT } from '../track/constants';
 import { type BoardAxis, type BoardSize, sameBoardSize, stepBoardSize } from './boardSize';
-import { type Layer, LAYERS, STROKE_TOOLS, type Tool, TOOLS } from './edit';
+import { AREA_TOOLS, type Layer, LAYERS, SCENERY_TOOLS, SLOPE_TOOLS, STATION_TOOLS, STROKE_TOOLS, type Tool, TOOLS } from './edit';
 import { HILL_HEIGHT_STEP } from './hill';
 import { editActionForKey } from './keys';
 import { type HistoryAction, historyActionForKey } from './historyKeys';
+import { type BrushMode, type BrushSize } from './sceneryBrush';
+import { type SlopeMode } from './slope';
+import { MAX_STATION_NAME_LENGTH, type PlatformLength } from './station';
 import { isNoTrim, type Side, SIDES, sameTrim, stepTrim, type Trim } from './resize';
 
 export interface EditElements {
@@ -35,6 +38,32 @@ export interface EditElements {
   /** The size line and the removal sentence inside the resize question. */
   resizeSize?: HTMLElement | null;
   resizeRemoval?: HTMLElement | null;
+  /** The `.edit-slope` row and its Raise and Lower buttons; shown only while the Slope tool is chosen. */
+  slope?: HTMLElement | null;
+  slopeRaise?: HTMLButtonElement | null;
+  slopeLower?: HTMLButtonElement | null;
+  /** The `.edit-brush` row: Trees / Buildings / Erase and Small / Medium / Large; shown only while the Scenery brush is chosen. */
+  brush?: HTMLElement | null;
+  brushTree?: HTMLButtonElement | null;
+  brushBuilding?: HTMLButtonElement | null;
+  brushErase?: HTMLButtonElement | null;
+  brushSmall?: HTMLButtonElement | null;
+  brushMedium?: HTMLButtonElement | null;
+  brushLarge?: HTMLButtonElement | null;
+  /** The `.edit-station` row: the picked station's name and Remove station; shown only while the Station tool is chosen. */
+  station?: HTMLElement | null;
+  stationName?: HTMLElement | null;
+  /** The Remove station button. */
+  removeStation?: HTMLButtonElement | null;
+  /** The Move and Flip side buttons, and the rename form with its text field (its submit button is the form's). */
+  moveStation?: HTMLButtonElement | null;
+  flipStation?: HTMLButtonElement | null;
+  renameForm?: HTMLFormElement | null;
+  renameField?: HTMLInputElement | null;
+  /** The Shorter and Longer buttons and the line saying how long the picked platform is. */
+  platformShorter?: HTMLButtonElement | null;
+  platformLonger?: HTMLButtonElement | null;
+  platformLength?: HTMLElement | null;
 }
 
 export interface EditHandlers {
@@ -47,6 +76,14 @@ export interface EditHandlers {
   onClear(): void;
   onConfirmClear(): void;
   onCancelClear(): void;
+  /** Escape with no question open: throws away a Bulldoze box, a Slope drag or a Scenery brush stroke being held; nothing else. */
+  onCancelDrag(): void;
+  /** The Raise or Lower button: what the next Slope drag does. */
+  onSlopeMode?(mode: SlopeMode): void;
+  /** The Trees, Buildings or Erase button: what the next Scenery brush stroke does. */
+  onBrushMode?(mode: BrushMode): void;
+  /** The Small, Medium or Large button: how wide the next Scenery brush stroke is. */
+  onBrushSize?(size: BrushSize): void;
   /** A − or + under Wide or Deep inside the question. */
   onSizeStep(axis: BoardAxis, delta: -1 | 1): void;
   onResize(): void;
@@ -54,6 +91,18 @@ export interface EditHandlers {
   onResizeStep(side: Side, delta: -1 | 1): void;
   onConfirmResize(): void;
   onCancelResize(): void;
+  /** The Remove station button: takes the picked station away. */
+  onRemoveStation(): void;
+  /** The Move button: arms or disarms tap-to-move for the picked station. */
+  onMoveStation(): void;
+  /** The Flip side button: the picked station's platform goes to the other side of the track. */
+  onFlipStation(): void;
+  /** Shorter (-1) or Longer (1): the picked station's platform changes by one square. */
+  onPlatformLength(delta: -1 | 1): void;
+  /** The rename form was submitted with `name` as typed; the app's rule normalises and judges it. */
+  onRenameStation(name: string): void;
+  /** When given, a tool or layer key it answers `false` to does nothing. */
+  keyTool?(key: Tool | 'layer'): boolean;
 }
 
 /** What the open resize question shows: the trim so far, the current table, the table it gives, and what it removes. */
@@ -82,6 +131,18 @@ export interface EditView {
   resizing: boolean;
   /** What the resize question shows while it is open, `null` otherwise. */
   resize: ResizeView | null;
+  /** Which way the Slope tool works, `null` when it is not the chosen tool (or not editing): the row is hidden. */
+  slopeMode?: SlopeMode | null;
+  /** The Scenery brush's setting, `null` when it is not the chosen tool (or not editing): its rows are hidden. */
+  brush?: { mode: BrushMode; size: BrushSize } | null;
+  /** The picked station's name, `null` when none is picked: Remove station is greyed out. */
+  stationName?: string | null;
+  /** The line the station row shows (the name, or how to pick one). */
+  stationLabel?: string;
+  /** Move is armed: the next tap on a straight moves the picked station. */
+  stationMoving?: boolean;
+  /** The picked platform's length and limits, `null` when none is picked. */
+  platform?: PlatformLength | null;
 }
 
 export interface EditControls {
@@ -94,7 +155,7 @@ function asHistory(value: string | undefined): HistoryAction | null {
 }
 
 function asTool(value: string | undefined): Tool | null {
-  return [...TOOLS, ...STROKE_TOOLS].find((tool) => tool === value) ?? null;
+  return [...TOOLS, ...STROKE_TOOLS, ...AREA_TOOLS, ...SLOPE_TOOLS, ...SCENERY_TOOLS, ...STATION_TOOLS].find((tool) => tool === value) ?? null;
 }
 
 function asAxis(value: string | undefined): BoardAxis | null {
@@ -137,7 +198,9 @@ function keepFocusOff(target: HTMLElement | null): (event: MouseEvent) => void {
 
 /** Every element may be `null`: the keyboard still works and nothing is painted. */
 export function attachEditControls(elements: EditElements | undefined, handlers: EditHandlers): EditControls {
-  const { panel = null, toggle = null, tools = null, problems = null, hill = null, hillHeight = null, hillValue = null, clear = null, confirm = null, sizeCols = null, sizeRows = null, resize = null, resizeConfirm = null, resizeSize = null, resizeRemoval = null } = elements ?? {};
+  const { panel = null, toggle = null, tools = null, problems = null, hill = null, hillHeight = null, hillValue = null, clear = null, confirm = null, sizeCols = null, sizeRows = null, resize = null, resizeConfirm = null, resizeSize = null, resizeRemoval = null, slope = null, slopeRaise = null, slopeLower = null, brush = null, brushTree = null, brushBuilding = null, brushErase = null, brushSmall = null, brushMedium = null, brushLarge = null, station = null, stationName = null, removeStation = null, moveStation = null, flipStation = null, renameForm = null, renameField = null, platformShorter = null, platformLonger = null, platformLength = null } = elements ?? {};
+  // The page carries no number of its own: the limit is the editor's rule.
+  if (renameField) renameField.maxLength = MAX_STATION_NAME_LENGTH;
   if (hillHeight) {
     // The page carries no number of its own: the range is the checker's.
     hillHeight.min = String(MIN_HILL_HEIGHT);
@@ -171,6 +234,63 @@ export function attachEditControls(elements: EditElements | undefined, handlers:
   const onClearClick = (): void => {
     if (prompting()) return;
     handlers.onClear();
+  };
+  const onSlopeRaiseClick = (): void => {
+    if (prompting()) return;
+    handlers.onSlopeMode?.('raise');
+  };
+  const onSlopeLowerClick = (): void => {
+    if (prompting()) return;
+    handlers.onSlopeMode?.('lower');
+  };
+  const brushModeClick = (mode: BrushMode) => (): void => {
+    if (prompting()) return;
+    handlers.onBrushMode?.(mode);
+  };
+  const brushSizeClick = (size: BrushSize) => (): void => {
+    if (prompting()) return;
+    handlers.onBrushSize?.(size);
+  };
+  const onBrushTreeClick = brushModeClick('tree');
+  const onBrushBuildingClick = brushModeClick('building');
+  const onBrushEraseClick = brushModeClick('erase');
+  const onBrushSmallClick = brushSizeClick('small');
+  const onBrushMediumClick = brushSizeClick('medium');
+  const onBrushLargeClick = brushSizeClick('large');
+  const onRemoveStationClick = (): void => {
+    if (prompting()) return;
+    handlers.onRemoveStation();
+  };
+  const stationNamed = (): boolean => (lastView?.stationName ?? null) !== null;
+  const onMoveStationClick = (): void => {
+    if (prompting() || !stationNamed()) return;
+    handlers.onMoveStation();
+  };
+  const onFlipStationClick = (): void => {
+    if (prompting() || !stationNamed()) return;
+    handlers.onFlipStation();
+  };
+  const onShorterClick = (): void => {
+    if (prompting() || !stationNamed()) return;
+    handlers.onPlatformLength(-1);
+  };
+  const onLongerClick = (): void => {
+    if (prompting() || !stationNamed()) return;
+    handlers.onPlatformLength(1);
+  };
+  const onRenameSubmit = (event: Event): void => {
+    event.preventDefault();
+    if (prompting() || !stationNamed() || !renameField) return;
+    const typed = renameField.value;
+    // Out of the field first, so the render that follows may write the new name into it.
+    renameField.blur();
+    handlers.onRenameStation(typed);
+    renameField.value = lastView?.stationName ?? '';
+  };
+  const onRenameKeyDown = (event: KeyboardEvent): void => {
+    if (event.key !== 'Escape' || !renameField) return;
+    renameField.value = lastView?.stationName ?? '';
+    renameField.blur();
   };
   const onResizeButtonClick = (): void => {
     if (prompting()) return;
@@ -210,6 +330,9 @@ export function attachEditControls(elements: EditElements | undefined, handlers:
   const onToggleMouseDown = keepFocusOff(toggle);
   const onResizeMouseDown = keepFocusOff(resize);
   const onResizeConfirmMouseDown = keepFocusOff(resizeConfirm);
+  const onStationMouseDown = keepFocusOff(station);
+  const onSlopeMouseDown = keepFocusOff(slope);
+  const onBrushMouseDown = keepFocusOff(brush);
   const onKeyDown = (event: KeyboardEvent): void => {
     if (prompting()) {
       // A question is open: Escape answers No and nothing else reaches the editor until it is answered.
@@ -231,6 +354,15 @@ export function attachEditControls(elements: EditElements | undefined, handlers:
     }
     const action = editActionForKey(event);
     if (!action) return;
+    if (action.type === 'cancel') {
+      // Escape belongs to the page unless the editor is open.
+      if (lastView?.editing) {
+        event.preventDefault();
+        handlers.onCancelDrag();
+      }
+      return;
+    }
+    if ((action.type === 'tool' && handlers.keyTool?.(action.tool) === false) || (action.type === 'layer' && handlers.keyTool?.('layer') === false)) return;
     event.preventDefault();
     if (action.type === 'toggle') handlers.onToggle();
     else if (action.type === 'hill-height') handlers.onHillStep(action.delta);
@@ -253,7 +385,39 @@ export function attachEditControls(elements: EditElements | undefined, handlers:
   resize?.addEventListener('mousedown', onResizeMouseDown);
   resizeConfirm?.addEventListener('click', onResizeClick);
   resizeConfirm?.addEventListener('mousedown', onResizeConfirmMouseDown);
+  slopeRaise?.addEventListener('click', onSlopeRaiseClick);
+  slopeLower?.addEventListener('click', onSlopeLowerClick);
+  slope?.addEventListener('mousedown', onSlopeMouseDown);
+  brushTree?.addEventListener('click', onBrushTreeClick);
+  brushBuilding?.addEventListener('click', onBrushBuildingClick);
+  brushErase?.addEventListener('click', onBrushEraseClick);
+  brushSmall?.addEventListener('click', onBrushSmallClick);
+  brushMedium?.addEventListener('click', onBrushMediumClick);
+  brushLarge?.addEventListener('click', onBrushLargeClick);
+  brush?.addEventListener('mousedown', onBrushMouseDown);
+  removeStation?.addEventListener('click', onRemoveStationClick);
+  station?.addEventListener('mousedown', onStationMouseDown);
+  moveStation?.addEventListener('click', onMoveStationClick);
+  flipStation?.addEventListener('click', onFlipStationClick);
+  platformShorter?.addEventListener('click', onShorterClick);
+  platformLonger?.addEventListener('click', onLongerClick);
+  renameForm?.addEventListener('submit', onRenameSubmit);
+  renameField?.addEventListener('keydown', onRenameKeyDown);
 
+  let lastSlopeShown: boolean | undefined;
+  let lastSlopeMode: SlopeMode | null | undefined;
+  let lastBrushShown: boolean | undefined;
+  let lastBrushMode: BrushMode | null | undefined;
+  let lastBrushSize: BrushSize | null | undefined;
+  let lastStationShown: boolean | undefined;
+  let lastStationLabel: string | undefined;
+  let lastStationDisabled: boolean | undefined;
+  let lastMoving: boolean | undefined;
+  let lastRenameDisabled: boolean | undefined;
+  let lastCanShorter: boolean | undefined;
+  let lastCanLonger: boolean | undefined;
+  let lastPlatformText: string | undefined;
+  let lastRenameName: string | null | undefined;
   let lastEditing: boolean | undefined;
   let lastTool: Tool | undefined;
   let lastLayer: Layer | undefined;
@@ -375,6 +539,66 @@ export function attachEditControls(elements: EditElements | undefined, handlers:
         }
       }
       lastHill = view.hillHeight;
+      const slopeMode = view.editing ? (view.slopeMode ?? null) : null;
+      const slopeShown = slopeMode !== null;
+      if (slopeShown !== lastSlopeShown && slope) slope.hidden = !slopeShown;
+      lastSlopeShown = slopeShown;
+      if (slopeMode !== lastSlopeMode) {
+        slopeRaise?.setAttribute('aria-pressed', String(slopeMode === 'raise'));
+        slopeLower?.setAttribute('aria-pressed', String(slopeMode === 'lower'));
+      }
+      lastSlopeMode = slopeMode;
+      const brushView = view.editing ? (view.brush ?? null) : null;
+      const brushShown = brushView !== null;
+      if (brushShown !== lastBrushShown && brush) brush.hidden = !brushShown;
+      lastBrushShown = brushShown;
+      const brushMode = brushView?.mode ?? null;
+      if (brushMode !== lastBrushMode) {
+        brushTree?.setAttribute('aria-pressed', String(brushMode === 'tree'));
+        brushBuilding?.setAttribute('aria-pressed', String(brushMode === 'building'));
+        brushErase?.setAttribute('aria-pressed', String(brushMode === 'erase'));
+      }
+      lastBrushMode = brushMode;
+      const brushSize = brushView?.size ?? null;
+      if (brushSize !== lastBrushSize) {
+        brushSmall?.setAttribute('aria-pressed', String(brushSize === 'small'));
+        brushMedium?.setAttribute('aria-pressed', String(brushSize === 'medium'));
+        brushLarge?.setAttribute('aria-pressed', String(brushSize === 'large'));
+      }
+      lastBrushSize = brushSize;
+      const stationShown = view.editing && view.tool === 'station';
+      if (stationShown !== lastStationShown && station) station.hidden = !stationShown;
+      lastStationShown = stationShown;
+      const stationLabel = view.stationLabel ?? '';
+      if (stationLabel !== lastStationLabel && stationName) stationName.textContent = stationLabel;
+      lastStationLabel = stationLabel;
+      const stationDisabled = (view.stationName ?? null) === null || promptOpen;
+      if (stationDisabled !== lastStationDisabled && removeStation) removeStation.disabled = stationDisabled;
+      lastStationDisabled = stationDisabled;
+      const moving = view.stationMoving === true;
+      if (moving !== lastMoving) moveStation?.setAttribute('aria-pressed', String(moving));
+      lastMoving = moving;
+      const renameName = view.stationName ?? null;
+      if (stationDisabled !== lastRenameDisabled) {
+        if (moveStation) moveStation.disabled = stationDisabled;
+        if (flipStation) flipStation.disabled = stationDisabled;
+        if (renameField) renameField.disabled = stationDisabled;
+        const submit = renameForm?.querySelector<HTMLButtonElement>('button[type="submit"]');
+        if (submit) submit.disabled = stationDisabled;
+      }
+      lastRenameDisabled = stationDisabled;
+      const canShorter = !stationDisabled && view.platform?.canShorter === true;
+      const canLonger = !stationDisabled && view.platform?.canLonger === true;
+      if (canShorter !== lastCanShorter && platformShorter) platformShorter.disabled = !canShorter;
+      if (canLonger !== lastCanLonger && platformLonger) platformLonger.disabled = !canLonger;
+      lastCanShorter = canShorter;
+      lastCanLonger = canLonger;
+      const platformText = view.platform ? `Platform: ${view.platform.length} squares` : '';
+      if (platformText !== lastPlatformText && platformLength) platformLength.textContent = platformText;
+      lastPlatformText = platformText;
+      // The field shows the picked station's name, but is never overwritten while it has focus: that would eat keystrokes.
+      if (renameName !== lastRenameName && renameField && document.activeElement !== renameField) renameField.value = renameName ?? '';
+      if (document.activeElement !== renameField) lastRenameName = renameName;
       const text = view.note ? (view.problems ? `${view.note}\n${view.problems}` : view.note) : view.problems;
       if (text !== lastText && problems) {
         problems.textContent = text;
@@ -397,6 +621,24 @@ export function attachEditControls(elements: EditElements | undefined, handlers:
       resize?.removeEventListener('mousedown', onResizeMouseDown);
       resizeConfirm?.removeEventListener('click', onResizeClick);
       resizeConfirm?.removeEventListener('mousedown', onResizeConfirmMouseDown);
+      slopeRaise?.removeEventListener('click', onSlopeRaiseClick);
+      slopeLower?.removeEventListener('click', onSlopeLowerClick);
+      slope?.removeEventListener('mousedown', onSlopeMouseDown);
+      brushTree?.removeEventListener('click', onBrushTreeClick);
+      brushBuilding?.removeEventListener('click', onBrushBuildingClick);
+      brushErase?.removeEventListener('click', onBrushEraseClick);
+      brushSmall?.removeEventListener('click', onBrushSmallClick);
+      brushMedium?.removeEventListener('click', onBrushMediumClick);
+      brushLarge?.removeEventListener('click', onBrushLargeClick);
+      brush?.removeEventListener('mousedown', onBrushMouseDown);
+      removeStation?.removeEventListener('click', onRemoveStationClick);
+      station?.removeEventListener('mousedown', onStationMouseDown);
+      moveStation?.removeEventListener('click', onMoveStationClick);
+      flipStation?.removeEventListener('click', onFlipStationClick);
+      platformShorter?.removeEventListener('click', onShorterClick);
+      platformLonger?.removeEventListener('click', onLongerClick);
+      renameForm?.removeEventListener('submit', onRenameSubmit);
+      renameField?.removeEventListener('keydown', onRenameKeyDown);
     },
   };
 }

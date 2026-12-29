@@ -1,4 +1,5 @@
-import { allPortsOf, carParkSides, cellKey, divergingPort, headingStep, isCarParkKind, isPieceKind, isRoadKind, isRotation, isTurnout, oppositeHeading, portsOf, roadPortsOf } from './pieces';
+import { allPortsOf, carParkSides, divergingPort, headingStep, isCarParkKind, isPieceKind, isRoadKind, isRotation, isTurnout, oppositeHeading, portsOf, roadPortsOf } from './pieces';
+import { roadCellIndex, trackCells } from './trackCells';
 import type { Heading, Layout, RoadPiece, TrackPiece } from './types';
 
 /** The entries of `list` that are pieces of a known shape on a whole square; `[]` when it is not an array. */
@@ -28,17 +29,13 @@ function readablePieces(layout: Layout): TrackPiece[] {
  */
 export function traceLoops(layout: Layout): string[][] {
   const pieces = readablePieces(layout);
-  const byCell = new Map<string, TrackPiece>();
-  for (const piece of pieces) {
-    const key = cellKey(piece.col, piece.row);
-    if (!byCell.has(key)) byCell.set(key, piece);
-  }
+  const cells = trackCells(pieces);
 
   const inLoop = new Set<TrackPiece>();
   const loops: string[][] = [];
 
   for (const start of pieces) {
-    if (inLoop.has(start) || byCell.get(cellKey(start.col, start.row)) !== start) continue;
+    if (inLoop.has(start) || !cells.owns(start)) continue;
     const [entry, firstExit] = portsOf(start);
     const path: TrackPiece[] = [start];
     const onPath = new Set<TrackPiece>(path);
@@ -48,9 +45,9 @@ export function traceLoops(layout: Layout): string[][] {
 
     for (let steps = 0; steps <= pieces.length; steps += 1) {
       const step = headingStep(exit);
-      const next = byCell.get(cellKey(current.col + step.dcol, current.row + step.drow));
-      if (!next) break;
       const arriving = oppositeHeading(exit);
+      const next = cells.facing(current.col + step.dcol, current.row + step.drow, arriving);
+      if (!next) break;
       const [a, b] = portsOf(next);
       if (a !== arriving && b !== arriving) break;
       if (next === start) {
@@ -96,12 +93,8 @@ export interface SidingTrace {
  */
 export function traceSiding(layout: Layout, turnoutId: string): SidingTrace {
   const pieces = readablePieces(layout);
-  const byCell = new Map<string, TrackPiece>();
-  for (const piece of pieces) {
-    const key = cellKey(piece.col, piece.row);
-    if (!byCell.has(key)) byCell.set(key, piece);
-  }
-  const start = pieces.find((piece) => piece.id === turnoutId && byCell.get(cellKey(piece.col, piece.row)) === piece);
+  const cells = trackCells(pieces);
+  const start = pieces.find((piece) => piece.id === turnoutId && cells.owns(piece));
   const first = start ? divergingPort(start) : undefined;
   if (!start || first === undefined) return { pieceIds: [], end: 'loose' };
 
@@ -111,8 +104,8 @@ export function traceSiding(layout: Layout, turnoutId: string): SidingTrace {
   let exit: Heading = first;
   for (let steps = 0; steps <= pieces.length; steps += 1) {
     const step = headingStep(exit);
-    const next = byCell.get(cellKey(current.col + step.dcol, current.row + step.drow));
     const arriving = oppositeHeading(exit);
+    const next = cells.facing(current.col + step.dcol, current.row + step.drow, arriving);
     const ids = walked.map((piece) => piece.id);
     if (!next || !allPortsOf(next).includes(arriving)) return { pieceIds: ids, end: 'loose' };
     if (next === start) return { pieceIds: ids, end: 'self' };
@@ -129,11 +122,71 @@ export function traceSiding(layout: Layout, turnoutId: string): SidingTrace {
   return { pieceIds: walked.map((piece) => piece.id), end: 'repeat' };
 }
 
-/** True only when the layout is exactly one closed loop holding every piece. */
-export function isSingleClosedLoop(layout: Layout): boolean {
-  const loops = traceLoops(layout);
-  const total = Array.isArray((layout as { pieces?: unknown } | null)?.pieces) ? layout.pieces.length : 0;
-  return loops.length === 1 && total > 0 && loops[0]?.length === total;
+/**
+ * The layout's track split into joined-up groups, as piece ids. Two
+ * neighbouring pieces are joined when each lists the shared edge among its
+ * `allPortsOf` (a turnout's branch counts; direction and setting do not).
+ * Only the first piece on a square is read, except that a bridge's two pieces are both read, each joined through the port that meets it. Groups list ids in discovery order,
+ * seeded in `layout.pieces` order, and come largest first; a tie goes to the
+ * group whose first piece is earlier in `layout.pieces`. Never throws; `[]`
+ * when nothing is readable.
+ */
+export function trackNetworks(layout: Layout): string[][] {
+  const pieces = readablePieces(layout);
+  const cells = trackCells(pieces);
+  const seen = new Set<TrackPiece>();
+  const groups: { ids: string[]; first: number }[] = [];
+  pieces.forEach((seed, index) => {
+    if (seen.has(seed) || !cells.owns(seed)) return;
+    const ids: string[] = [];
+    const queue: TrackPiece[] = [seed];
+    seen.add(seed);
+    for (let head = 0; head < queue.length; head += 1) {
+      const piece = queue[head] as TrackPiece;
+      ids.push(piece.id);
+      for (const port of allPortsOf(piece)) {
+        const step = headingStep(port);
+        const next = cells.facing(piece.col + step.dcol, piece.row + step.drow, oppositeHeading(port));
+        if (!next || seen.has(next) || !allPortsOf(next).includes(oppositeHeading(port))) continue;
+        seen.add(next);
+        queue.push(next);
+      }
+    }
+    groups.push({ ids, first: index });
+  });
+  return groups.sort((a, b) => b.ids.length - a.ids.length || a.first - b.first).map((g) => g.ids);
+}
+
+/** A port that leads nowhere: an empty square or off the board. */
+export interface DeadEnd {
+  readonly pieceId: string;
+  readonly port: Heading;
+}
+
+/**
+ * Every port of a readable, first-on-its-square piece whose neighbouring
+ * square holds no piece or lies off the board, in `layout.pieces` order then
+ * `allPortsOf` order. A port meeting a piece that does not connect back is a
+ * fault, not a dead end, and is not listed.
+ */
+export function deadEnds(layout: Layout): DeadEnd[] {
+  const pieces = readablePieces(layout);
+  const cells = trackCells(pieces);
+  const board = (layout as { board?: { cols?: unknown; rows?: unknown } } | null)?.board;
+  const cols = typeof board?.cols === 'number' ? board.cols : Infinity;
+  const rows = typeof board?.rows === 'number' ? board.rows : Infinity;
+  const ends: DeadEnd[] = [];
+  for (const piece of pieces) {
+    if (!cells.owns(piece)) continue;
+    for (const port of allPortsOf(piece)) {
+      const step = headingStep(port);
+      const col = piece.col + step.dcol;
+      const row = piece.row + step.drow;
+      const off = col < 0 || row < 0 || col >= cols || row >= rows;
+      if (off || !cells.has(col, row)) ends.push({ pieceId: piece.id, port });
+    }
+  }
+  return ends;
 }
 
 /** The entries of `list` that are road pieces of a known shape on a whole square; `[]` when it is not an array. */
@@ -191,17 +244,14 @@ function tarmacJoined(a: RoadPiece, b: RoadPiece): boolean {
 
 function roadGraph(layout: Layout): RoadGraph {
   const pieces = readableRoad((layout as { road?: unknown } | null)?.road);
-  const byCell = new Map<string, RoadPiece>();
-  for (const piece of pieces) {
-    const key = cellKey(piece.col, piece.row);
-    if (!byCell.has(key)) byCell.set(key, piece);
-  }
-  const roads = pieces.filter((piece) => byCell.get(cellKey(piece.col, piece.row)) === piece);
+  const cells = roadCellIndex(pieces);
+  const roads = pieces.filter((piece) => cells.owns(piece));
 
   const joined = (piece: RoadPiece, port: Heading): RoadPiece | undefined => {
     const step = headingStep(port);
-    const next = byCell.get(cellKey(piece.col + step.dcol, piece.row + step.drow));
-    return next && roadPortsOf(next).includes(oppositeHeading(port)) ? next : undefined;
+    const back = oppositeHeading(port);
+    const next = cells.facing(piece.col + step.dcol, piece.row + step.drow, back);
+    return next && roadPortsOf(next).includes(back) ? next : undefined;
   };
 
   const tarmacNeighbours = (piece: RoadPiece): RoadPiece[] => {
@@ -209,8 +259,8 @@ function roadGraph(layout: Layout): RoadGraph {
     const found: RoadPiece[] = [];
     for (const side of carParkSides(piece)) {
       const step = headingStep(side);
-      const next = byCell.get(cellKey(piece.col + step.dcol, piece.row + step.drow));
-      if (next && tarmacJoined(piece, next)) found.push(next);
+      const next = cells.on(piece.col + step.dcol, piece.row + step.drow).find((candidate) => tarmacJoined(piece, candidate));
+      if (next) found.push(next);
     }
     return found;
   };

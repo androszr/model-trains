@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { sampleLayout } from '../layouts/sample';
-import { isSingleClosedLoop } from '../track/connectivity';
-import { circle, makeLayout } from '../track/testLayouts';
+import { circle, makeLayout, must } from '../track/testLayouts';
 import { resizeLayout } from './resize';
 import { validateLayout } from '../track/validate';
 import { canLeaveEditing, checkLayout, describeProblems, EMPTY_BOARD_LINE, leaveRefusal } from './edit';
 import { decodeSavedLayout, encodeSavedLayout } from '../track/savedLayout';
-import { emptyLayout, isBare, isWholeSwap } from './empty';
+import { emptyLayout, isBare, isWholeSwap, onlyStationsChanged } from './empty';
+import { flipStation, moveStation, placeStation, removeStation, replaceStation } from './station';
+import { stationsOf } from '../track/stations';
 import { createHistory, pushEdit, redo, undo } from './history';
 import { setHillHeight, shapeHill } from './hill';
 
@@ -36,15 +37,15 @@ describe('emptyLayout', () => {
     expect(sampleLayout).toEqual(before);
   });
 
-  it('the checker has no complaint and there is no loop', () => {
+  it('the checker has no complaint and there is nowhere to start', () => {
     expect(validateLayout(empty)).toEqual([]);
-    expect(isSingleClosedLoop(empty)).toBe(false);
+    expect(checkLayout(empty).startable).toBe(false);
   });
 
   it('cannot be left, and says why', () => {
     const check = checkLayout(empty);
     expect(check.issues).toEqual([]);
-    expect(check.singleLoop).toBe(false);
+    expect(check.startable).toBe(false);
     expect(check.pieceCount).toBe(0);
     expect(canLeaveEditing(check)).toBe(false);
     expect(describeProblems(check)).toContain(EMPTY_BOARD_LINE);
@@ -53,6 +54,7 @@ describe('emptyLayout', () => {
 
   it('may be left once a closed circle of four curves is laid on it', () => {
     const check = checkLayout({ ...empty, pieces: circle(3, 3) });
+    expect(check.startable).toBe(true);
     expect(canLeaveEditing(check)).toBe(true);
     expect(describeProblems(check)).toBe('');
   });
@@ -146,5 +148,32 @@ describe('a bare table of a chosen size', () => {
     const result = decodeSavedLayout(encodeSavedLayout(emptyLayout(sampleLayout, { cols: 60, rows: 30 })));
     expect(result.kind).toBe('layout');
     if (result.kind === 'layout') expect(result.layout.board).toEqual({ cols: 60, rows: 30 });
+  });
+});
+
+describe('onlyStationsChanged', () => {
+  const base = sampleLayout;
+  const first = must(stationsOf(base)[0]);
+  const lineLayout = makeLayout(
+    Array.from({ length: 12 }, (_, i) => ({ id: `p-${i}`, kind: 'straight' as const, col: 2 + i, row: 3, rotation: 0 as const })),
+    20,
+    8,
+    [],
+    [],
+  );
+  it('is true for a station moved, flipped or renamed', () => {
+    expect(onlyStationsChanged(base, replaceStation(base, { ...first, name: 'Hilltop' }))).toBe(true);
+    expect(onlyStationsChanged(base, flipStation(base, first.id).layout)).toBe(true);
+    const moved = moveStation(base, 'station-1', { col: 14, row: 6 }).layout;
+    if (moved !== base) expect(onlyStationsChanged(base, moved)).toBe(true);
+  });
+  it('is false when a station is added or removed, for a track edit, a resize and the same layout', () => {
+    expect(onlyStationsChanged(base, removeStation(base, first.id).layout)).toBe(false);
+    const placed = placeStation(lineLayout, { col: 6, row: 3 });
+    expect(placed.layout).not.toBe(lineLayout);
+    expect(onlyStationsChanged(lineLayout, placed.layout)).toBe(false);
+    expect(onlyStationsChanged(base, { ...base, pieces: [...base.pieces] })).toBe(false);
+    expect(onlyStationsChanged(base, { ...base, board: { cols: base.board.cols + 1, rows: base.board.rows }, structures: [...(base.structures ?? [])] })).toBe(false);
+    expect(onlyStationsChanged(base, base)).toBe(false);
   });
 });

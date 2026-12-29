@@ -14,7 +14,9 @@ const SHADOW_MARGIN = 1;
  */
 export function fitSun(sun: DirectionalLight, size: { width: number; depth: number }): void {
   const reach = Math.hypot(size.width, size.depth) / 2 + SHADOW_MARGIN;
-  sun.position.setLength(sunDistance(reach));
+  sun.position.sub(sun.target.position).setLength(sunDistance(reach));
+  sun.target.position.set(0, 0, 0);
+  sun.target.updateMatrixWorld();
   const camera = sun.shadow.camera;
   camera.left = -reach;
   camera.right = reach;

@@ -11,7 +11,9 @@
  * not driven: it has no port, so `roadRoute` never reaches it.
  */
 import { roadRoute } from './connectivity';
+import { LEVEL_HEIGHT } from './constants';
 import { pieceLength, pointAlong } from './geometry';
+import { heightAlong, pieceRise } from './grade';
 import { headingStep, oppositeHeading, portsOf, roadPortsOf } from './pieces';
 import type { Pose } from './path';
 import type { Heading, Layout, RoadPiece, Rotation, TrackPiece } from './types';
@@ -28,7 +30,7 @@ export interface RoadPath {
 }
 
 /** The shape a car drives across a road piece: a straight or curve, or for a tee the leg its route uses. */
-type DriveShape = Pick<TrackPiece, 'kind' | 'col' | 'row' | 'rotation'>;
+type DriveShape = Pick<TrackPiece, 'kind' | 'col' | 'row' | 'rotation' | 'level' | 'rise'>;
 
 interface Segment {
   piece: DriveShape;
@@ -130,7 +132,11 @@ export function buildRoadPath(layout: Layout): RoadPath | null {
     const t = Math.min(1, Math.max(0, (d - seg.start) / seg.length));
     const along = pointAlong(seg.piece, seg.reversed ? 1 - t : t);
     const tangent = seg.reversed ? { x: -along.tangent.x, z: -along.tangent.z } : along.tangent;
-    return { point: along.point, tangent, heading: Math.atan2(-tangent.z, tangent.x) };
+    // A straight's heights are in port order; a reversed segment is driven from its second port to its first.
+    const straight = seg.piece.kind === 'straight';
+    const y = straight ? heightAlong(seg.piece, seg.reversed ? 1 - t : t) : 0;
+    const pitch = straight ? Math.atan(((seg.reversed ? -1 : 1) * pieceRise(seg.piece) * LEVEL_HEIGHT) / seg.length) || 0 : 0;
+    return { point: along.point, tangent, heading: Math.atan2(-tangent.z, tangent.x), y, pitch };
   };
 
   const poseAt = (distance: number, lane = 0): Pose => {
@@ -146,6 +152,8 @@ export function buildRoadPath(layout: Layout): RoadPath | null {
       },
       tangent: base.tangent,
       heading: base.heading,
+      y: base.y,
+      pitch: base.pitch,
     };
   };
 

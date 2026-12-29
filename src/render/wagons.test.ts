@@ -6,9 +6,14 @@ import { PALETTE } from './palette';
 import { buildLocomotive } from './locomotive';
 import { goodsRun, sampleLayout } from '../layouts/sample';
 import { createDelivery, loadAboard, type DeliveryState, type Stop, stepDelivery } from '../drive/delivery';
-import { buildLoopPath } from '../track/path';
-import { stationSpan, stationsOf } from '../track/stations';
+import { stationAlong, walkMainRoute } from '../track/mainRoute';
+import { routeStart } from '../track/route';
+import { spanContains, stationsOf } from '../track/stations';
 import { buildCoaches } from './coaches';
+import { addBogieUnderframe, bogieGeometry, WAGON_WHEEL_RADIUS } from './wagons';
+import { COACH_BOGIE_SPAN, COACH_BOGIE_WHEELBASE } from '../track/wagons';
+import { TRACK_GAUGE } from '../track/constants';
+import { underframeGeometry } from './wagons';
 import { addTailLamp, addUnderframe, buildWagons, MAX_UNITS, placeWagons, setConsistLength, showLoad } from './wagons';
 
 const railTop = 0.075;
@@ -115,7 +120,7 @@ describe('placeWagons', () => {
 
   it('applies a turned pose', () => {
     const group = buildWagons(1);
-    const pose = { position: { x: 1, z: 2 }, yaw: 0.7, frontBogie: { x: 0, z: 0 }, rearBogie: { x: 0, z: 0 } };
+    const pose = { position: { x: 1, z: 2 }, yaw: 0.7, frontBogie: { x: 0, z: 0 }, rearBogie: { x: 0, z: 0 }, y: 0, pitch: 0, frontBogieTurn: 0, rearBogieTurn: 0 };
     placeWagons(group, [pose], railTop);
     expect(at(group.children, 0).rotation.y).toBeCloseTo(0.7, 9);
     expect(at(group.children, 0).position.toArray()).toEqual([1, railTop, 2]);
@@ -400,13 +405,14 @@ describe('showLoad', () => {
   });
 
   it('success criterion: the first wagon shows crates, then sacks, then logs while aboard and nothing between', () => {
-    const path = buildLoopPath(sampleLayout);
+    const begin = routeStart(sampleLayout);
+    const lap = begin ? walkMainRoute(sampleLayout, begin).length : 0;
     const span = (id: string): Stop => {
       const st = stationsOf(sampleLayout).find((s) => s.id === id);
-      const sp = st && stationSpan(sampleLayout, st);
+      const sp = st && stationAlong(sampleLayout, st, begin);
       return { id, name: st?.name ?? '', start: sp?.start ?? 0, end: sp?.end ?? 0, length: sp?.length ?? 0 };
     };
-    let state = createDelivery(goodsRun.stopIds.map(span), path?.length ?? 0) as DeliveryState;
+    let state = createDelivery(goodsRun.stopIds.map(span), lap) as DeliveryState;
     const g = buildWagons();
     const shown = () => {
       const out: string[] = [];
@@ -415,9 +421,10 @@ describe('showLoad', () => {
       });
       return out;
     };
-    const frame = (seconds: number, loopDistance: number, speed: number) => {
+    const frame = (seconds: number, along: number, speed: number) => {
       for (let t = 0; t < seconds * 10 - 1e-9; t += 1) {
-        state = stepDelivery(state, { dt: 0.1, loopDistance, speed, onLoop: true });
+        const beside = state.run.stops.filter((stop) => spanContains(stop, along, lap)).map((stop) => stop.id);
+        state = stepDelivery(state, { dt: 0.1, speed, beside, clearOfBranches: true });
         showLoad(g, loadAboard(state));
       }
     };
@@ -529,5 +536,79 @@ describe('showLoad', () => {
     placeWagons(coaches, wagonPoses(lineSampler(10), 3), railTop);
     coaches.updateMatrixWorld(true);
     expect(crateNames(coaches)).toHaveLength(0);
+  });
+});
+
+describe('placeWagons on a grade', () => {
+  it('lifts a wagon by its pose height and tilts it, yaw first', () => {
+    const group = buildWagons(1);
+    const pose = { position: { x: 1, z: 2 }, yaw: 0.7, frontBogie: { x: 0, z: 0 }, rearBogie: { x: 0, z: 0 }, y: 0.1, pitch: 0.05, frontBogieTurn: 0, rearBogieTurn: 0 };
+    placeWagons(group, [pose], railTop);
+    const wagon = at(group.children, 0);
+    expect(wagon.position.y).toBeCloseTo(railTop + 0.1, 12);
+    expect(wagon.rotation.z).toBeCloseTo(0.05, 12);
+    expect(wagon.rotation.y).toBeCloseTo(0.7, 12);
+    expect(wagon.rotation.order).toBe('YZX');
+  });
+});
+
+describe('addBogieUnderframe', () => {
+  function bogieCoach(): Group {
+    const vehicle = new Group();
+    const parts = {
+      iron: new MeshStandardMaterial({ color: PALETTE.wheelIron }),
+      mark: new MeshStandardMaterial({ color: PALETTE.wheelMark }),
+      ...underframeGeometry(0.8),
+      ...bogieGeometry(COACH_BOGIE_WHEELBASE),
+    };
+    addBogieUnderframe(vehicle, parts, COACH_BOGIE_SPAN, COACH_BOGIE_WHEELBASE);
+    return vehicle;
+  }
+
+  it('adds a chassis and two bogies of four marked wheels, a pair of frames and a bolster', () => {
+    const vehicle = bogieCoach();
+    expect(vehicle.children.filter((c) => c.name === 'chassis')).toHaveLength(1);
+    for (const [end, x] of [['front', COACH_BOGIE_SPAN / 2], ['rear', -COACH_BOGIE_SPAN / 2]] as const) {
+      const bogie = vehicle.getObjectByName(`bogie-${end}`);
+      expect(bogie?.parent).toBe(vehicle);
+      expect(bogie?.position.x).toBeCloseTo(x, 9);
+      const names = (bogie?.children ?? []).map((c) => c.name).sort();
+      expect(names).toEqual(
+        [
+          'bolster', 'frame-left', 'frame-right',
+          `wheel-${end}-lead-left`, `wheel-${end}-lead-right`, `wheel-${end}-trail-left`, `wheel-${end}-trail-right`,
+        ].sort(),
+      );
+      for (const wheel of (bogie?.children ?? []).filter((c) => c.name.startsWith('wheel-'))) {
+        expect(Math.abs(wheel.position.x)).toBeCloseTo(COACH_BOGIE_WHEELBASE / 2, 9);
+        expect(wheel.position.x > 0).toBe(wheel.name.includes('-lead-'));
+        expect(Math.abs(wheel.position.z)).toBeCloseTo(TRACK_GAUGE / 2, 9);
+        expect(wheel.children.some((c) => c.name === 'mark')).toBe(true);
+      }
+    }
+  });
+
+  it('keeps every frame part below the chassis underside, in palette colours', () => {
+    const vehicle = bogieCoach();
+    vehicle.updateMatrixWorld(true);
+    const palette = Object.values(PALETTE) as number[];
+    for (const m of meshes(vehicle).filter((o) => o.name.startsWith('frame-') || o.name === 'bolster')) {
+      expect(new Box3().setFromObject(m).max.y).toBeLessThanOrEqual(2 * WAGON_WHEEL_RADIUS + 1e-9);
+      expect(palette).toContain((m.material as MeshStandardMaterial).color.getHex());
+    }
+  });
+
+  it('turns each bogie by its pose and leaves the body and a wagon alone', () => {
+    const coaches = buildCoaches(1);
+    const pose = { position: { x: 1, z: 2 }, yaw: 0.7, frontBogie: { x: 0, z: 0 }, rearBogie: { x: 0, z: 0 }, y: 0, pitch: 0, frontBogieTurn: 0.3, rearBogieTurn: -0.2 };
+    placeWagons(coaches, [pose], railTop);
+    const coach = at(coaches.children, 0);
+    expect(coach.getObjectByName('bogie-front')?.rotation.y).toBeCloseTo(0.3, 9);
+    expect(coach.getObjectByName('bogie-rear')?.rotation.y).toBeCloseTo(-0.2, 9);
+    expect(coach.rotation.y).toBeCloseTo(0.7, 9);
+    const wagons = buildWagons(1);
+    const before = meshes(at(wagons.children, 0)).map((m) => m.position.toArray());
+    expect(() => placeWagons(wagons, [pose], railTop)).not.toThrow();
+    expect(meshes(at(wagons.children, 0)).map((m) => m.position.toArray())).toEqual(before);
   });
 });

@@ -140,6 +140,21 @@ export function stepThrottle(
   return { ...s, speed };
 }
 
+/**
+ * Holds the engine short of a buffer stop: a speed above `limit` (cells/s, in
+ * either direction) is cut to it. At a limit of 0 or less the engine stands,
+ * the regulator is shut (notch 0) and a pending reverse is carried out. A
+ * state already under a positive limit comes back as the same object.
+ */
+export function holdShort(s: ThrottleState, limit: number): ThrottleState {
+  if (limit > 0) {
+    if (Math.abs(s.speed) <= limit) return s;
+    return { ...s, speed: Math.sign(s.speed) * limit };
+  }
+  const direction: Direction = s.pendingReverse ? (s.direction === 'forward' ? 'reverse' : 'forward') : s.direction;
+  return { ...s, speed: 0, notch: 0, direction, pendingReverse: false };
+}
+
 export function throttlePhase(s: ThrottleState): ThrottlePhase {
   if (s.pendingReverse) return 'reversing';
   if (s.notch === 0 && s.speed === 0) return 'stopped';

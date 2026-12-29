@@ -1,12 +1,13 @@
-import { Box3, InstancedMesh, Matrix4, Mesh, type MeshStandardMaterial, type Object3D, PointLight, Scene, Vector3 } from 'three';
+import { Box3, InstancedMesh, Matrix4, Mesh, type MeshStandardMaterial, type Object3D, PointLight, Quaternion, Scene, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { STOP_MARK_INSET, stopMark } from '../drive/stopScore';
 import { LAYOUT_OFFSET as O, sampleLayout } from '../layouts/sample';
 import { PLATFORM_EDGE_OFFSET, TRACK_GAUGE } from '../track/constants';
 import { boardSize, cellCenter } from '../track/geometry';
+import { stationAlong } from '../track/mainRoute';
 import { besidePath, buildLoopPath } from '../track/path';
-import { stationSpan, stationsOf } from '../track/stations';
-import { makeLayout, oval } from '../track/testLayouts';
+import { stationsOf } from '../track/stations';
+import { makeLayout, must, openLine, oval } from '../track/testLayouts';
 import type { Layout } from '../track/types';
 import { validateLayout } from '../track/validate';
 import { applyDaylight } from './daylight';
@@ -259,7 +260,7 @@ describe('buildStations', () => {
 
 describe('stop boards', () => {
   const first = stationsOf(sampleLayout)[0];
-  const span = first ? stationSpan(sampleLayout, first) : undefined;
+  const span = first ? stationAlong(sampleLayout, first) : undefined;
   const path = buildLoopPath(sampleLayout);
   if (!first || !span || !path) throw new Error('expected a sample station on a loop');
   const directions = ['forward', 'reverse'] as const;
@@ -318,16 +319,47 @@ describe('stop boards', () => {
     expect(boards).toHaveLength(4);
   });
 
-  it('gives a station on no loop no boards and does not throw', () => {
-    const pieces = [0, 1, 2].map((col) => ({ id: `s-${col}`, kind: 'straight' as const, col, row: 1, rotation: 0 as const }));
-    const station = { id: 'lone', kind: 'station' as const, name: 'L', pieceIds: ['s-0', 's-1', 's-2'], side: 'S' as const };
-    const fixture = makeLayout(pieces, 4, 4, [], [station]);
+  it('stands a one-piece station\'s boards at the ends the main route reaches them by', () => {
+    // The oval's top row is run east to west, against the straight's own port order.
+    const pieces = oval(0, 0, 1);
+    const one = { id: 'st-one', kind: 'station' as const, name: 'One', pieceIds: ['o-top-1'], side: 'N' as const };
+    const fixture = makeLayout(pieces, 3, 3, [], [one]);
+    const loop = must(buildLoopPath(fixture));
+    const along = must(stationAlong(fixture, one));
+    const root = buildStations(fixture);
+    root.updateMatrixWorld(true);
+    for (const direction of ['forward', 'reverse'] as const) {
+      const at = besidePath(loop, stopMark(along, direction), one.side, PLATFORM_EDGE_OFFSET + STOP_BOARD.across);
+      const board = find(root, `stop-board-${direction}`);
+      const position = board.getWorldPosition(new Vector3());
+      expect(position.x).toBeCloseTo(at.x, 6);
+      expect(position.z).toBeCloseTo(at.z, 6);
+      // It faces along the route, the way the train runs past it.
+      const facing = new Vector3(1, 0, 0).applyQuaternion(board.getWorldQuaternion(new Quaternion()));
+      expect(facing.x).toBeCloseTo(Math.cos(at.heading), 6);
+      expect(facing.z).toBeCloseTo(-Math.sin(at.heading), 6);
+    }
+  });
+
+  it('gives a station on an open line two boards, half a square inside each end, and does not throw', () => {
+    const fixture = openLine();
     let built: ReturnType<typeof buildStations> | undefined;
     expect(() => {
       built = buildStations(fixture);
     }).not.toThrow();
-    expect(built?.children).toHaveLength(1);
-    expect(built?.getObjectByName('stop-board-forward')).toBeUndefined();
+    const root = must(built);
+    expect(root.children).toHaveLength(1);
+    root.updateMatrixWorld(true);
+    const forward = find(root, 'stop-board-forward').getWorldPosition(new Vector3());
+    const reverse = find(root, 'stop-board-reverse').getWorldPosition(new Vector3());
+    // The station stands on l-3..l-6 (columns 3 to 6) with its platform to the south: the marks are 6.5 and 3.5 along the line.
+    const first = cellCenter(3, 1);
+    const last = cellCenter(6, 1);
+    const across = PLATFORM_EDGE_OFFSET + STOP_BOARD.across;
+    expect(forward.x).toBeCloseTo(last.x + 0.5 - STOP_MARK_INSET, 6);
+    expect(reverse.x).toBeCloseTo(first.x - 0.5 + STOP_MARK_INSET, 6);
+    expect(forward.z).toBeCloseTo(last.z + across, 6);
+    expect(reverse.z).toBeCloseTo(first.z + across, 6);
   });
 });
 
