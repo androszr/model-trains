@@ -154,8 +154,8 @@ export interface MessageState {
   note: string | null;
   tool: Tool;
   hasTrack: boolean;
-  /** How many squares a click would build a station on. */
-  spots: number;
+  /** How many squares a station fits on; `null` while they are still being searched for. */
+  spots: number | null;
   /** A station already stands on the table. */
   hasStation: boolean;
   /** The checker has a complaint about the table. */

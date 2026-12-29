@@ -157,6 +157,8 @@ describe('rowMessage', () => {
     expect(rowMessage({ ...base, hasTrack: true })).toBe('');
     expect(rowMessage({ ...base, tool: 'station' })).toBe('Lay some track first.');
     expect(rowMessage({ ...base, tool: 'station', hasTrack: true })).toBe('Draw a longer straight here.');
+    // Still searching: not the same as no room.
+    expect(rowMessage({ ...base, tool: 'station', hasTrack: true, spots: null })).toBe('Click here to build a station.');
     expect(rowMessage({ ...base, tool: 'station', hasTrack: true, spots: 3 })).toBe('Click here to build a station.');
     expect(rowMessage({ ...base, tool: 'station', hasTrack: true, spots: 3, hasStation: true })).toBe('');
     expect(rowMessage({ ...base, tool: 'station', hasTrack: true, hasStation: true })).toBe('Draw a longer straight here.');

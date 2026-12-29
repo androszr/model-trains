@@ -6,6 +6,17 @@ const run = (state: FrameWatch, seconds: number, perSecond: number, visible = tr
   return state;
 };
 
+/** Frames at `perSecond` until the watch asks for frames with nothing drawn. */
+const untilAsked = (from: FrameWatch, perSecond: number) => {
+  let state = from;
+  let frames = 0;
+  while (!state.probe && frames < 30 * perSecond) {
+    state = watchFrames(state, 1 / perSecond, true);
+    frames += 1;
+  }
+  return { state, rung: state.rung, seconds: frames / perSecond };
+};
+
 describe('the rung from the address', () => {
   it('pins the rung the address names', () => {
     for (const rung of ['full', 'laptop', 'plain'] as Rung[]) {
@@ -32,9 +43,28 @@ describe('the rung from the address', () => {
 });
 
 describe('stepping down', () => {
-  it('steps one rung after five seconds under 40', () => {
-    expect(run(createFrameWatch('full'), 4.4, 30).rung).toBe('full');
-    expect(run(createFrameWatch('full'), 5.6, 30).rung).toBe('laptop');
+  it('asks after five seconds under 40, and steps one rung when the frames turn fast with nothing drawn', () => {
+    expect(run(createFrameWatch('full'), 4.4, 30).probe).toBeNull();
+    const asked = untilAsked(createFrameWatch('full'), 30);
+    expect([asked.rung, asked.seconds > 4.9, asked.seconds < 5.7]).toEqual(['full', true, true]);
+    expect(run(asked.state, 5 / 120, 120).rung).toBe('full');
+    expect(run(asked.state, 6 / 120, 120).rung).toBe('laptop');
+    expect(run(run(asked.state, 2 / 30, 30), 4 / 120, 120).rung).toBe('laptop');
+  });
+  it('keeps the rung of a browser that holds itself to 30, and asks again only when the pace falls by a tenth', () => {
+    let state = run(createFrameWatch('full'), 60, 30);
+    expect([state.rung, state.probe, Math.round(state.held)]).toEqual(['full', null, 30]);
+    state = run(state, 30, 28);
+    expect([state.rung, state.probe]).toEqual(['full', null]);
+    const again = untilAsked(state, 26);
+    expect(again.state.probe).not.toBeNull();
+    expect(run(again.state, 6 / 120, 120).rung).toBe('laptop');
+  });
+  it('asks nothing on a hidden tab, and drops a question when the tab is hidden or a frame is very long', () => {
+    expect(run(createFrameWatch('full'), 30, 30, false).probe).toBeNull();
+    const { state } = untilAsked(createFrameWatch('full'), 30);
+    expect(watchFrames(state, 1 / 30, false).probe).toBeNull();
+    expect(watchFrames(state, 0.6, true).probe).toBeNull();
   });
   it('steps one rung after two seconds under 25', () => {
     expect(run(createFrameWatch('full'), 1.5, 20).rung).toBe('full');

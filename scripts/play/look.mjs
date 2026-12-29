@@ -8,6 +8,7 @@
  */
 import assert from 'node:assert/strict';
 import { readFileSync, rmSync } from 'node:fs';
+import { CLOCK, step } from './held-clock.mjs';
 
 const SAME_WITHIN = 2;
 /** The most loads of each to try for a pair caught at the same moment: on a busy Mac five can all miss by part of a frame. */
@@ -121,14 +122,23 @@ async function byDefault(play) {
   const pixels = play.size.width * play.size.height;
   for (const time of TIMES) {
     for (const view of ['playing', 'table']) {
+      // The game's clock is held and let go by whole pictures, so every load shows the cars at the same moment.
       const shoot = async (address, name) => {
-        await open(play, address);
-        await setTime(play, time);
-        await lookFrom(play, view);
+        await play.reopen({ address });
+        await play.inject(CLOCK);
+        await play.refresh();
+        // Time to load and make ready, with the game's clock at its start.
+        await play.wait(2);
+        await step(play, 1);
+        if (time !== 'day') {
+          await play.button('#time-of-day');
+          await step(play, 2.5);
+        }
+        if (view === 'table') await play.key('0');
+        await step(play, 1.5);
         return play.shot(name, 'png');
       };
-      // The cars move with the page's clock, and a load can take a frame more or less: up to a few loads of
-      // each are taken until one pair was caught at the same moment.
+      // Up to a few loads of each are taken until one pair matches: a press can land a picture early or late.
       const full = [];
       const now = [];
       let found = { worst: 255, over: Infinity };

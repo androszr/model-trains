@@ -8,17 +8,20 @@ import {
   ACESFilmicToneMapping,
   type DirectionalLight,
   NoToneMapping,
+  type Object3D,
   type PerspectiveCamera,
   type Scene,
   type WebGLRenderer,
 } from 'three';
 import type { LightLook } from '../daylight';
 import { fitSun } from '../lights';
+import { disposeTree } from '../world';
 import { roomShadeAt, setExactExposure, setRoomShade } from './exactColour';
 import { lightGuides } from './guide';
-import { buildRoomLight, type RoomLight } from './roomLight';
+import { dropRoomLight, keptRoomLight, type RoomLight } from './roomLight';
 import { createFrameWatch, type LookChoice, rememberRung, type Rung, watchFrames } from './rungs';
 import { fitShadow } from './shadowFit';
+import { createLampBallast, keepShaders, skipDarkLamps } from './steady';
 import { restuff, useRung } from './stuff';
 
 const SHADOW_MAP: Record<Rung, number> = { plain: 2048, laptop: 1024, full: 4096 };
@@ -30,6 +33,8 @@ export interface Look {
   readonly rung: Rung;
   /** Which lights `applyDaylight` should set. */
   readonly lights: LightLook;
+  /** Whether the next `render` draws: false while materials are being made ready or nothing is to be drawn. */
+  readonly ready: boolean;
   /**
    * Counts the frame; returns true when the rung has just stepped down or the context has come back, so the lights
    * need setting again.
@@ -41,7 +46,10 @@ export interface Look {
   dispose(): void;
 }
 
-export function createLook(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, sun: DirectionalLight, choice: LookChoice): Look {
+// Renderers that have drawn the warm set: the graphics card finishes a shader only when it first draws with it.
+const drawn = new WeakSet<WebGLRenderer>();
+
+export function createLook(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, sun: DirectionalLight, choice: LookChoice, warm?: () => Object3D): Look {
   let rung = choice.rung;
   let watch = createFrameWatch(rung);
   let room: RoomLight | null = null;
@@ -49,6 +57,9 @@ export function createLook(renderer: WebGLRenderer, scene: Scene, camera: Perspe
   let compiling = false;
   let gone = false;
   const canvas = renderer.domElement;
+  // Before any material is made: the shaders are made with the dark lamps skipped.
+  skipDarkLamps();
+  const ballast = createLampBallast(scene);
 
   /** Puts the renderer, the light and the materials in the rung `next`, or the next one down it can draw. */
   const dress = (next: Rung): void => {
@@ -56,7 +67,7 @@ export function createLook(renderer: WebGLRenderer, scene: Scene, camera: Perspe
     useRung(rung);
     if (rung !== 'plain' && !room) {
       try {
-        room = buildRoomLight(renderer);
+        room = keptRoomLight(renderer);
       } catch {
         rung = 'plain';
         useRung(rung);
@@ -79,14 +90,31 @@ export function createLook(renderer: WebGLRenderer, scene: Scene, camera: Perspe
   // The size of the table last drawn: what `plain`'s shadow camera goes back to covering.
   let table: { width: number; depth: number } | null = null;
 
+  let later: Object3D | null = null;
+  /** Draws the warm set once, before the picture that covers it in the same frame: nothing of it is seen. */
+  const drawWarm = (): void => {
+    if (!later) return;
+    later.traverse((node) => (node.frustumCulled = false));
+    scene.add(later);
+    renderer.render(scene, camera);
+    scene.remove(later);
+    disposeTree(later);
+    later = null;
+    drawn.add(renderer);
+  };
+
   const compile = (): void => {
     compiling = true;
+    ballast.balance();
+    // What only appears later is made now too, lit as this scene is.
+    later ??= drawn.has(renderer) ? null : (warm?.() ?? null);
     const done = (): void => {
       compiling = false;
       compiled = true;
+      keepShaders(renderer);
     };
     // A compile that fails still has to let the picture through: drawing compiles what is left.
-    void renderer.compileAsync(scene, camera).then(done, done);
+    void Promise.all([renderer.compileAsync(scene, camera), later ? renderer.compileAsync(later, camera, scene) : null]).then(done, done);
   };
 
   const stepDown = (next: Rung): void => {
@@ -108,7 +136,7 @@ export function createLook(renderer: WebGLRenderer, scene: Scene, camera: Perspe
   let relight = false;
   const onRestored = (): void => {
     if (gone || rung === 'plain') return;
-    room?.dispose();
+    dropRoomLight(renderer);
     room = null;
     dress(rung);
     if ((rung as Rung) === 'plain') {
@@ -141,6 +169,9 @@ export function createLook(renderer: WebGLRenderer, scene: Scene, camera: Perspe
     get lights() {
       return rung === 'plain' ? 'plain' : 'real';
     },
+    get ready() {
+      return compiled && !watch.probe;
+    },
     watch(dt, visible) {
       if (relight) {
         relight = false;
@@ -158,6 +189,8 @@ export function createLook(renderer: WebGLRenderer, scene: Scene, camera: Perspe
         if (!compiling) compile();
         return;
       }
+      // Asking whether drawing is what is slow: nothing is drawn, and the last picture stays.
+      if (watch.probe) return;
       const exposure = (scene.userData.exposure as number | undefined) ?? 1;
       setExactExposure(rung === 'plain' ? 0 : exposure);
       setRoomShade(rung === 'plain' ? null : roomShadeAt(daylight));
@@ -166,14 +199,23 @@ export function createLook(renderer: WebGLRenderer, scene: Scene, camera: Perspe
         renderer.toneMappingExposure = exposure;
         fitShadow(sun, camera, board);
       }
+      ballast.balance();
+      drawWarm();
       renderer.render(scene, camera);
+      keepShaders(renderer);
     },
     dispose() {
       gone = true;
       canvas.removeEventListener('webglcontextlost', onLost);
       canvas.removeEventListener('webglcontextrestored', onRestored);
       scene.environment = null;
-      room?.dispose();
+      // Put away before its first picture: the warm set is still waiting.
+      if (later) {
+        keepShaders(renderer);
+        disposeTree(later);
+      }
+      later = null;
+      // The room's light stays with the renderer, for the next start of the game.
       room = null;
       // The same canvas and context serve the next app.
       renderer.toneMapping = NoToneMapping;

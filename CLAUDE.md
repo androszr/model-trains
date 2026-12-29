@@ -38,6 +38,9 @@ The implementer and the Review & merge reviewer use `--skip-passed` (`pnpm play
 all --skip-passed <scripts>`, reporting the skipped ones as skipped); the
 verifier never does.
 
+A play that passed on another Mac is named so in `## Work done`, with the
+command's last line.
+
 ## A play broken in the night
 
 For the session that builds a card, before its own work (not its helpers, not

@@ -460,6 +460,115 @@ reaches GitHub: `docs/deploy.md`.
 - Draw calls a picture, shadows included (`speed.mjs` now prints them), before → after: 40x24 whole table 3273 → 1485, riding 2307 → 1185, building 2923 → 1135; 28x16 whole table 2626 → 1290.
 - `node scripts/look/speed.mjs` on the shared build Mac is noisy: many runs of this code exited 1, on one mark or another (`laptop` against `plain` 1.11 to 1.52, limit 1.25; `full` unslowed 2.5 to 32 ms, limit 10), as runs of the code before did (1.17 to 1.35). Three runs in a row on the final code: 1.26 (failed), then 1.25 with `full` at 10.2 ms (failed), then exit 0 with every mark passed at a load of 5 to 8: `laptop` slowed 4 times on 40x24 riding 12.1 ms, whole table 12.7, building 9.3; 28x16 whole table 12.6; 1.17 times `plain`; `full` 3.1 ms; graphics chip 1.89 ms. The code before, run straight after it: 40x24 16.0 / 19.3 / 16.3 ms, 28x16 whole table 22.9, 1.31 times `plain`, exit 1. No real laptop has been tried.
 
+**Decisions** (2026-12-29, plan `goals/2026-12-24-little-towns/plans/48-smooth-play.md`, goal Little Towns):
+
+- The lag was short stops at certain moments, not a slow game. Found with `--explain` on the unchanged game (middle of three rounds, Mac busy, load 8.9 to 35.4). Time lost is each moment's longest wait beyond 16.7 ms, added up by its main cause:
+
+| Cause | Moments | Time lost (ms) | Repair |
+|---|---|---|---|
+| The game started again (DRIVE, new railway, a bigger table) made a new renderer: every shader and the room's light again | opening a new railway, DRIVE, building again | about 1720 | one renderer for each canvas (`rendererFor` in `app.ts`); `dispose(true)` frees it |
+| Every station square checked against the whole layout in one go | a station placed on a full 40x24 table | about 1180 | searched 4 ms at a time between pictures (`stationSpotSearch`) |
+| The number of lamps changed, so every lit shader was made again | opening Build, a station placed or taken away | about 1160 | lamps held to 16 point and 2 spot, dark ones making up the number and skipped on each dot (`render/look/steady.ts`) |
+| Shaders thrown away with their last wearer, or made at first use | strokes, trees, Undo, first STOP | about 840 | a made program is kept; what appears only later is drawn once, unseen, at the start (`render/warm.ts`) |
+| The first press made the sound's audio context | the first GO | about 180 | one context for the page, each start with an outlet of its own |
+
+- A held browser (30 pictures a second by itself) is no longer stepped down: before the 40-a-second rule steps down, `watchFrames` draws nothing for 6 frames and keeps the rung if the pace stays (`probe`, `held`). Nobody draws those 6 frames, so on a slow computer the question itself is one stop of about 0.1 s before a step down.
+- `frame_rate_sampled` gained `stutters` (frames over 50 ms) and `longest_ms`.
+- The check: `node scripts/look/speed.mjs` now runs the old marks and then the person's screen (1512x982, two dots a point; `scripts/look/screen.mjs`); `--only screen`, `--against <built game>` (old and new in turns), `--explain`, `--scenes`, `--rounds`, `--wait <minutes>`, `--no-build`, `--no-extras`. Exit 0 pass, 1 a fail, 75 nothing failed but the Mac was busy so the ms were not judged. `node scripts/look/same.mjs <built game>` compares the two pictures dot by dot (day, night, four views, two tables, one and two dots a point).
+- The picture: the old game's, within 2 of 255. After a start of the game whose last drawing was added light (the headlamp's beam, as when Build starts a new railway from the ready-made one), the old game drew the room about 4 of 255 lighter, its darkest corner 15: the room's light was made with the adding still on. The new game keeps the renderer, makes a plain and an added room light for it at its first start and picks the added one at such a start (`keptRoomLight`), so it looks as it did. Checked against main (`b750bf9`) after Build on the ready-made railway, by day and night, one and two dots a point: 0 dots apart.
+- **Known difference** (the person, 2026-12-29: "record the 2 dots as a known difference around the moving car"): the ready-made railway, the whole table by day, at most 2 dots by a moving car on the road's lower run between the two houses (window points x 550 to 800, y 575 to 610). `same.mjs` allows exactly that (`scripts/look/known.mjs`); the limit of 2 of 255 stays everywhere else.
+- `same.mjs` against main (2026-12-29, 15 loads) **exited 0**: all 28 views within 2 of 255, at one and two dots a point; the two dots by the moving car did not show in that run. The check hides the first-stroke hand in both games and steps both game clocks by the same number of pictures, so road cars are compared at the same moment (an earlier run failed on those two).
+- `same.mjs` run again after the room-light repair (2026-12-29, about 13:20): exit 0, all 28 views, 0 dots over 2.
+- **The figures that stand**: old (main, `b750bf9`) and new in turns, `node scripts/look/speed.mjs --only screen --against build/look/before --wait 0`, 2026-12-29 12:53 to 13:11, Apple M5 Max, 3 rounds, **exit 1**. They replace every earlier table. No mark in ms was judged. Rounds: 1 load 10.9 to 28.8, busy: xcodebuild, pytest, swift-test; 2 load 28.8 to 18.1, busy: swift-test, other plays, xcodebuild; 3 load 18.1 to 12.1, busy: other plays, xcodebuild. A row is the middle of the three rounds, so each carries the load of all three.
+
+Standing views at 1512x982, two dots a point; half / 95 of 100 / 99 of 100 pictures within, ms; then the chip's middle, ms.
+
+| Table | View | old | new | Load before and after |
+|---|---|---|---|---|
+| ready | driving | 3 / 5.7 / 6.6, chip 2.5 | 3.5 / 8.2 / 23.1, chip 1.9 | load 10.9 to 12.1, up to 28.8; busy: xcodebuild, pytest, swift-test, swift-build, other plays |
+| ready | following | 3.5 / 25.6 / 39.8, chip 2.8 | 3.8 / 22.4 / 39, chip 2 | load 10.9 to 12.1, up to 28.8; busy: xcodebuild, pytest, swift-test, swift-build, other plays |
+| ready | whole | 4.2 / 28.9 / 37.4, chip 2.6 | 3.6 / 34.7 / 62.5, chip 2.2 | load 10.9 to 12.1, up to 28.8; busy: xcodebuild, pytest, swift-test, swift-build, other plays |
+| ready | building | 1.9 / 12.3 / 22.2, chip 1.3 | 2.6 / 16.6 / 24.7, chip 2.1 | load 10.9 to 12.1, up to 28.8; busy: xcodebuild, pytest, swift-test, swift-build, other plays |
+| 40x24 | driving | 3.8 / 8.5 / 9.4, chip 2.5 | 4.1 / 24.5 / 32.1, chip 1.9 | load 10.9 to 12.1, up to 28.8; busy: xcodebuild, pytest, swift-test, swift-build, other plays |
+| 40x24 | following | 4 / 27.8 / 44.9, chip 2.8 | 3.9 / 25.5 / 36.2, chip 2 | load 10.9 to 12.1, up to 28.8; busy: xcodebuild, pytest, swift-test, swift-build, other plays |
+| 40x24 | whole | 4.4 / 39.4 / 67.2, chip 2.6 | 4.7 / 37.2 / 51.7, chip 2.2 | load 10.9 to 12.1, up to 28.8; busy: xcodebuild, pytest, swift-test, swift-build, other plays |
+| 40x24 | building | 4.1 / 28.2 / 41.1, chip 1.3 | 3.9 / 32.5 / 55.4, chip 2.1 | load 10.9 to 12.1, up to 28.8; busy: xcodebuild, pytest, swift-test, swift-build, other plays |
+
+Moments: longest wait for a picture, ms (shaders waited for).
+
+| Table | Moment | old | new | Load before and after |
+|---|---|---|---|---|
+| ready | GO | 112.2 (0) | 10.5 (0) | load 10.9 to 12.1, up to 28.8; busy: xcodebuild, pytest, swift-test, swift-build, other plays |
+| ready | STOP | 39.7 (0) | 31.7 (0) | load 10.9 to 12.1, up to 28.8; busy: xcodebuild, pytest, swift-test, swift-build, other plays |
+| ready | the delivery | 45.4 (0) | 39.1 (0) | load 10.9 to 12.1, up to 28.8; busy: xcodebuild, pytest, swift-test, swift-build, other plays |
+| ready | opening Build | 1274.5 (8) | 240.9 (0) \* | old: load 10.9 to 12.1, up to 28.8; busy: xcodebuild, pytest, swift-test, swift-build, other plays. new: load 16.0 to 16.4; busy: other plays, xcodebuild |
+| new | opening Build (new railway) | 199.1 (7) | 55.3 (0) \* | old: load 10.9 to 12.1, up to 28.8; busy: xcodebuild, pytest, swift-test, swift-build, other plays. new: load 12.4 to 16.0; busy: other plays, xcodebuild |
+| new | a held loop | 2699.3 (68) | 78.3 (0) | load 10.9 to 12.1, up to 28.8; busy: xcodebuild, pytest, swift-test, swift-build, other plays |
+| new | a second stroke | 2758.5 (20) | 67.7 (0) | load 10.9 to 12.1, up to 28.8; busy: xcodebuild, pytest, swift-test, swift-build, other plays |
+| new | a station placed | 1867.4 (10) | 84.8 (0) | load 10.9 to 12.1, up to 28.8; busy: xcodebuild, pytest, swift-test, swift-build, other plays |
+| new | a second station | 345.6 (10) | 67.5 (0) | load 10.9 to 12.1, up to 28.8; busy: xcodebuild, pytest, swift-test, swift-build, other plays |
+| new | a station taken away | 486.2 (2) | 68 (0) | load 10.9 to 12.1, up to 28.8; busy: xcodebuild, pytest, swift-test, swift-build, other plays |
+| new | ten trees | 515.4 (39) | 319.9 (0) | load 10.9 to 12.1, up to 28.8; busy: xcodebuild, pytest, swift-test, swift-build, other plays |
+| new | Undo | 1205.3 (1) | 77.2 (0) | load 10.9 to 12.1, up to 28.8; busy: xcodebuild, pytest, swift-test, swift-build, other plays |
+| new | DRIVE | 593.2 (8) | 1318.5 (0) \* | old: load 10.9 to 12.1, up to 28.8; busy: xcodebuild, pytest, swift-test, swift-build, other plays. new: load 12.4 to 16.0; busy: other plays, xcodebuild |
+| new | GO | 61.8 (0) | 56.4 (0) \* | old: load 10.9 to 12.1, up to 28.8; busy: xcodebuild, pytest, swift-test, swift-build, other plays. new: load 12.4 to 16.0; busy: other plays, xcodebuild |
+| new | STOP | 54.6 (3) | 36 (0) | load 10.9 to 12.1, up to 28.8; busy: xcodebuild, pytest, swift-test, swift-build, other plays |
+| new | the delivery | 61.6 (1) | 270.5 (0) | load 10.9 to 12.1, up to 28.8; busy: xcodebuild, pytest, swift-test, swift-build, other plays |
+| new | building again | 438.3 (14) | 277.9 (0) | load 10.9 to 12.1, up to 28.8; busy: xcodebuild, pytest, swift-test, swift-build, other plays |
+| 40x24 | opening Build | 107.9 (13) | 26.7 (0) | load 10.9 to 12.1, up to 28.8; busy: xcodebuild, pytest, swift-test, swift-build, other plays |
+| 40x24 | a stroke | 30.9 (27) | 38 (0) | load 10.9 to 12.1, up to 28.8; busy: xcodebuild, pytest, swift-test, swift-build, other plays |
+| 40x24 | a station placed | 2126 (13) | 133 (0) | load 10.9 to 12.1, up to 28.8; busy: xcodebuild, pytest, swift-test, swift-build, other plays |
+| 40x24 | trees | 88.4 (15) | 130.1 (0) | load 10.9 to 12.1, up to 28.8; busy: xcodebuild, pytest, swift-test, swift-build, other plays |
+| 40x24 | DRIVE | 1629.3 (8) | 214.7 (0) | load 10.9 to 12.1, up to 28.8; busy: xcodebuild, pytest, swift-test, swift-build, other plays |
+
+\* New side read again after the room-light repair below (2026-12-29, about 13:16, `--scenes readyMoments` and `newMoments`, 1 round each, `--wait 0 --no-extras`, both at `full`, no old side in turn). Before it, the run read ready opening Build 231.8 (5), new opening Build 101.2 (5), DRIVE 1400.5 (11), GO 60.3 (1).
+
+New is faster at most moments (opening Build 1274.5 to 240.9 ms, a held loop 2699.3 to 78.3, a station on 40x24 2126 to 133, DRIVE on 40x24 1629.3 to 214.7). It is **not** faster at these: DRIVE on the new railway 593.2 to 1318.5 (no shader waited for, at `full`; cause not shown), its delivery 61.6 to 270.5, trees on 40x24 88.4 to 130.1, a stroke there 30.9 to 38. The standing views are no clear gain or loss under this load.
+
+| Mark at the person's screen | old | new | Limit | Verdict | Load before and after |
+|---|---|---|---|---|---|
+| ready-made, steady, worst view: 95 of 100 within (ms) | 28.9 | 34.7 | 8.3 | not judged | load 10.9 to 12.1, up to 28.8; busy: xcodebuild, pytest, swift-test, swift-build, other plays |
+| 40x24, steady, worst view: half within (ms) | 4.4 | 4.7 | 8.3 | not judged | load 10.9 to 12.1, up to 28.8; busy: xcodebuild, pytest, swift-test, swift-build, other plays |
+| both, steady, worst view: 99 of 100 within (ms) | 67.2 | 62.5 | 16.7 | not judged | load 10.9 to 12.1, up to 28.8; busy: xcodebuild, pytest, swift-test, swift-build, other plays |
+| any moment: longest wait, middle of the rounds (ms) | 2758.5 | 319.9 | 33.3 | not judged | load 10.9 to 12.1, up to 28.8; busy: xcodebuild, pytest, swift-test, swift-build, other plays |
+| DRIVE on the small railway: longest wait (ms) | 593.2 | 1400.5 | 100 | not judged | load 10.9 to 12.1, up to 28.8; busy: xcodebuild, pytest, swift-test, swift-build, other plays |
+| shaders waited for in any moment | 68 | 11 | 0 | fail | load 10.9 to 12.1, up to 28.8; busy: xcodebuild, pytest, swift-test, swift-build, other plays |
+| graphics chip, full, worst view, middle (ms) | 2.8 | 2.2 | 8.3 | pass | load 10.9 to 12.1, up to 28.8; busy: xcodebuild, pytest, swift-test, swift-build, other plays |
+| scenes that did not end at full | 3 | 2 | 0 | fail | load 10.9 to 12.1, up to 28.8; busy: xcodebuild, pytest, swift-test, swift-build, other plays |
+
+**Judged and failed in that run:** shaders waited for in any moment (new 11, old 68, limit 0; repaired since, below) and scenes that did not end at `full` (new 2, old 3, limit 0: new `newMoments` to `plain` and `readyViews` to `laptop`; old `readyMoments` and `newMoments` to `laptop`, `largeViews` to `plain`). Also printed, not judged: at 1440x900 one dot a point, 95 of 100 within 2.3 to 35.5 ms (load 13.1 to 14.5; busy: other plays, xcodebuild); with Chrome's frame limit on, a picture each 16.8 ms, 7 of 152 late (load 13.4; busy: other plays, xcodebuild, swift-test).
+- The shaders waited for in that run. The 5 at opening Build (ready-made and new railway) were this change's own: the room light for a start with adding left on (`keptRoomLight`) was made at that start, by a new generator, with its own 5 shaders. Both room lights are now made at the first start (`buildRoomLights`), and both scenes read **0 shaders waited for in any moment** (mark: pass; 1 round each, load 12.4 to 16.4; busy: other plays, xcodebuild). The 11 at DRIVE and 1 at GO on the new railway came from a run whose scene stepped down to `plain`; at `full` both read 0. The first start now draws the room twice; what that adds was not measured.
+- **Read again at the end** (2026-12-29 15:16 to 15:26): old (main, `b750bf9`) and new in turns, `--scenes readyMoments,newMoments --rounds 3 --wait 0 --no-extras`, now with six railways stored for the ready-made scene and the new railway's opening Build judged. Exit 1. Rounds: load 32.9 to 25.5; 25.5 to 21.9; 21.9 to 17.6; busy: pytest, swift-build, xcodebuild. For these two scenes it replaces the table above. Longest wait, ms (shaders waited for), each row at load 17.6 to 32.9:
+
+| Table | Moment | old | new |
+|---|---|---|---|
+| ready | GO | 131.3 (0) | 13.1 (0) |
+| ready | STOP | 46.8 (0) | 25.3 (0) |
+| ready | the delivery | 723.5 (0) | 691.5 (0) |
+| ready | opening Build | 873.8 (8) | 336.6 (0) |
+| new | opening Build (new railway) | 264.6 (7) | 86 (0) |
+| new | a held loop | 3717.4 (68) | 11.8 (0) |
+| new | a second stroke | 186.6 (20) | 13.5 (0) |
+| new | a station placed | 221.6 (10) | 24.3 (0) |
+| new | a second station | 193.4 (10) | 23.1 (0) |
+| new | a station taken away | 96.3 (2) | 24.4 (0) |
+| new | ten trees | 95.3 (34) | 15.9 (0) |
+| new | Undo | 81.8 (1) | 11.5 (0) |
+| new | DRIVE | 653.1 (8) | 224.4 (0) |
+| new | GO | 9.8 (0) | 12.1 (0) |
+| new | STOP | 42.3 (3) | 19.2 (0) |
+| new | the delivery | 24.7 (1) | 34.1 (0) |
+| new | building again | 172.6 (14) | 334.3 (0) |
+
+  Judged: shaders waited for, new 0 (pass), old 68; scenes that did not end at `full`, new 1 (`readyMoments` to `laptop`), old 0: **failed**.
+- **Long stops that come and go, cause not found.** Earlier that day the new game read 1318 to 1400 ms at DRIVE and 270 to 345 ms at the delivery on a new railway (old 424 to 593 and 18 to 62). Later, about 15 runs of that scene on the same game code read DRIVE 149 to 224 ms (old 341 to 693) and the delivery 34 to 54 ms, at loads from 16 to 79. The same kind of stop showed once on the ready-made delivery in both games (691.5 and 723.5 ms), and three rounds read again did not show it in the new game. With the profiler on (`--explain`) it never showed. So it was not repaired and no repair was taken out.
+- Cures not tried, because no measured wait pointed at them or a smaller one came first: cutting the delivery's town redraw (about 40 to 50 ms), and shared materials on instanced and plain meshes (processor time, no late picture seen).
+- No real laptop, Safari or Firefox has been tried.
+- The plainer look on a new railway, **cause not yet shown**. In the check's new-railway scene the new game ended below `full` in 7 of 30 rounds, the old in 1 of 20, all while other heavy work ran (the load was not recorded for every round). In the slow rounds read closely, pictures came about 0.13 s apart at all three rungs alike (a cheaper picture did not come sooner), and the old game shows the same rhythm in places. The rule that picks the plainer look was not loosened: on 20000 made-up frame sequences the new rule was ever plainer than the old in 14 and ended below `full` less often (19307 against 19540).
+- The old marks of `speed.mjs` (plan 38's), read on a busy Mac before main was merged: 1 of 2 runs passed every one; the other missed `laptop` against `plain` by 0.01 (1.26, limit 1.25, **failed**; load at the end of that part 12.4 in the run that missed, 6.2 in the run that passed). The held-browser and slowed-20x rows passed both times (0 rungs; 2.39 and 2.49 s). Read once more on the finished code (load 19.0, `swift build` and `pytest` running): exit 1, `laptop` against `plain` 1.26 (limit 1.25, **failed**) and `laptop` 28x16 slowed 4 times, middle, 19.5 ms (limit 16.7, **failed**); the held-browser row passed (0 rungs) and so did slowed-20x (2.42 s).
+- **STILL OWED** (the Lead Agents arrange the run after the merge): (a) the quiet-Mac reading of all marks, the old ones and the person's screen; (b) the new-railway scene, 12 rounds, old beside new: `node scripts/look/speed.mjs --only screen --against build/look/before --scenes newMoments --rounds 12 --wait 0 --no-extras`. The quiet-Mac reading must also show the ready-made scene ending at `full`: the last read of it ended at `laptop`.
+
+
 **Decisions** (2026-11-15, plan `2026-11-15-braking-gradient-and-weight`):
 
 - Weight and gradient enter the throttle only through a per-frame
@@ -468,7 +577,7 @@ reaches GitHub: `docs/deploy.md`.
 
 **Decisions** (2026-11-15, plan `2026-11-15-time-of-day-dusk`):
 
-- Lamps and windows glow by emissive materials; each station lamp also carries one non-shadow `PointLight` (`LAMP_LIGHT`, two per station), present from build and driven by intensity only, so the shader never recompiles on toggle and no extra render pass exists. The fade
+- Lamps and windows glow by emissive materials; each station lamp also carries one non-shadow `PointLight` (`LAMP_LIGHT`, two per station), present from build and driven by intensity only, so day and night never recompile and no extra render pass exists. The number of lamps in the picture is held to whole steps (Decisions, plan 48), so adding or removing a station or opening Build does not recompile either. The fade
   lasts 1.5 s (`DUSK_SECONDS`), eased with `ease`. The sun moves on a sphere of
   constant radius so its shadow camera stays valid. Nothing is persisted.
 
@@ -758,6 +867,10 @@ Every control is a `.piece`: a flat card with square corners, a dark outline and
 - **Nobody plays the whole set for a card.** `pnpm play all` with no names refuses in every card's terminal (`scripts/play/whole-run.mjs`). **This wins over a plan that says otherwise:** a criterion or step that asks for every script is met by the touched ones and marked N/A, "at night", never FAIL and never open work.
 
 **A pass is kept with what it was played on.** Every play that passes, a single `pnpm play <script>` included, leaves a note in `~/.model-trains/play-passes/` (or `$MODEL_TRAINS_PLAY_PASSES`), shared by every card folder on the Mac (`scripts/play/passes.mjs`). `--skip-passed` skips a play only when all of it is identical: the built game's bytes (not the sources, so an old site played with `--no-build` is noted as what it is), the script, the play helpers and `pnpm-lock.yaml`, the window size, the look named with `--look` (none is the game as it opens), the day and what Chrome calls its version. A pass without `--date` counts until midnight. A play that failed on the same code is never skipped, so one that "failed beside others, passed alone" is played again. A play with a named profile leaves no pass. Notes go after 14 days. The implementer and the Review & merge reviewer use `--skip-passed`, never the verifier or the night. A card folder cut before this has neither the flag nor the rule until it takes in main.
+
+**A card's plays may go to another Mac.** `pnpm play` starts `scripts/elsewhere/play.mjs`, which asks Dark Army's helper (`~/.dark-army/test-machines/elsewhere`, without it nothing is different) only for `all` in a build's terminal, with one `--size`, names that are not the whole set, and no `--here`, `--no-build` or `--jobs`; with `--skip-passed` a noted play is not asked for. It builds first, then waits up to 33 minutes, so run it in the background. What passed there is not played here; what failed there or was not taken is played here, and only this Mac's answer counts for those; a missing, late or garbled answer plays everything here. A pass there leaves no note, so it counts for no merge: Review & merge, the night and speed figures (`scripts/look/`) stay here. In a build a pass there answers a criterion and is reported as "passed on the other Mac", never as plain "passed". The builder and the verifier copy the command's last line into their reports and the coordinator puts it in *Verified*. A criterion that reads a play's pictures, log or numbers uses `--here`, since nothing is brought back.
+
+**What may go.** `dark-army-tests.json` says what the plays need. A new play that reads files goes on its `here` list. A card that changes that file plays everything here until the change is on main.
 
 **The whole set plays at night.** `scripts/nightly/nightly.mjs`, started by a LaunchAgent at 03:30 (or when the Mac next wakes), unpacks main's commit into a folder of its own, plays every script (`fumble-long` first and no `fumble`, then what has waited longest), plays a failed one once more alone, and removes the folder; once a night, never beside another run, three hours at most, and not when main is still at the last green commit. The record and the logs are in `~/.model-trains/nightly-play/`; `pnpm nightly status` prints them, `pnpm nightly run --now` plays a night by hand. What a night did not reach is in its status, its notice and `unplayed.md`. The cost: a break in a script no card touched can sit on main until the next morning.
 

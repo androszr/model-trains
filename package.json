@@ -14,7 +14,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "play": "node scripts/play/run.mjs",
+    "play": "node scripts/elsewhere/play.mjs",
     "nightly": "node scripts/nightly/nightly.mjs"
   },
   "dependencies": {

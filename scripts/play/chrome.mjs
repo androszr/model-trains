@@ -90,7 +90,7 @@ function launch(profile, width, height) {
  * Starts Chrome on `profile` (an absolute folder) and loads `url` with the clock stopped at `startSeconds`.
  * `errors` collects uncaught exceptions and `console.error` lines.
  */
-export async function open({ width, height, url, profile, startSeconds = Date.now() / 1000 }) {
+export async function open({ width, height, url, profile, startSeconds = Date.now() / 1000, scale = 1 }) {
   const child = launch(profile, width, height);
   const exited = new Promise((resolve) => {
     child.once('exit', resolve);
@@ -211,7 +211,7 @@ export async function open({ width, height, url, profile, startSeconds = Date.no
     };
     await send('Page.enable');
     await send('Runtime.enable');
-    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false });
     await send('Page.addScriptToEvaluateOnNewDocument', { source: BEFORE_PAGE });
     await send('Emulation.setVirtualTimePolicy', { policy: 'pause', initialVirtualTime: startSeconds });
     stoppedAt = performance.now();

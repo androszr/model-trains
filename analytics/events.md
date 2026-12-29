@@ -104,7 +104,7 @@ from `src/edit/noteCodes.ts`; a code, once live, is never renamed. The contract 
 | `follow_train_toggled` | Follow train was turned on or off | `following`, `source` (`button` \| `key`) | Is following the train popular? | live |
 | `time_of_day_changed` | The Day / Night button was pressed | `time_of_day` (`day` \| `night`) | Is night mode used? | live |
 | `day_cycle_toggled` | The day cycle was started or stopped | `running` | Is the running day cycle used? | retired |
-| `frame_rate_sampled` | Every ~60 visible seconds of frames | `fps_avg`, `fps_p10` | Is the game smooth on real devices? | live |
+| `frame_rate_sampled` | Every ~60 visible seconds of frames | `fps_avg`, `fps_p10` (frames with at most 1 s between them), `stutters` (waits over 50 ms, stops over 1 s included), `longest_ms` (the longest wait, stops included; a hidden tab's gap is never counted, a computer asleep with the tab still shown may be) | Is the game smooth on real devices, and do players still meet short stops the average hides? | live |
 | `app_error_raised` | An uncaught error or unhandled rejection reached the page (at most once a minute per code) | `kind` (`error` \| `unhandled_rejection`), `message_code` (the error's constructor name only) | Does the game crash for real people? | live |
 | `new_railway_started` | "New railway" or "Build my railway" opened a new small table | `from` (`entry` \| `more`), `own_count`, `reused_bare` | Do players get from an empty table to a driving railway with only the row's tools? | live |
 | `railway_replaced` | With six railways, one was replaced after the final Yes | `piece_count` (of the one replaced) | How often is a railway given up to start another? | live |

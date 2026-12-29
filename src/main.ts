@@ -321,7 +321,7 @@ function main(): void {
 
   // The wish half done while the player is building: held in the page only, and only for this railway.
   let wishMemory: WishMemory = NO_MEMORY;
-  let dispose: (() => void) | undefined;
+  let dispose: ((forGood?: boolean) => void) | undefined;
   // DRIVE hands back the edited layout, problems and all; the page starts a fresh app on it, so
   // everything derived from the track (route, platforms, crossings, people) is built again.
   // Every change is kept as it is made (`onDrawing`), so a reload comes back to it.
@@ -726,7 +726,7 @@ function main(): void {
     screen.dispose();
     prizeScreen.dispose();
     ideaCard.dispose();
-    dispose?.();
+    dispose?.(true);
   });
 }
 

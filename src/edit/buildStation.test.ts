@@ -3,7 +3,7 @@ import { stationCells, stationsOf } from '../track/stations';
 import { makeLayout, must, oval } from '../track/testLayouts';
 import type { Layout, SceneryItem, TrackPiece } from '../track/types';
 import { validateLayout } from '../track/validate';
-import { buildStationTap, NEW_TABLE, newRailwayLayout, nextTownName, stationSpots, TOWN_NAMES } from './buildStation';
+import { buildStationTap, NEW_TABLE, newRailwayLayout, nextTownName, stationSpotSearch, stationSpots, TOWN_NAMES } from './buildStation';
 import { createHistory, pushEdit, undo } from './history';
 import { NO_ROOM_NOTE, STATION_HINT } from './station';
 
@@ -90,5 +90,18 @@ describe('newRailwayLayout', () => {
     expect(NEW_TABLE).toEqual({ cols: 16, rows: 10 });
     expect(layout.pieces).toEqual([]);
     expect(validateLayout(layout)).toEqual([]);
+  });
+});
+
+describe('the search for station squares', () => {
+  it('stops after each straight, and ends with the same squares', () => {
+    const layout = table(8);
+    const search = stationSpotSearch(layout);
+    let stops = 0;
+    let step = search.next();
+    for (; !step.done; step = search.next()) stops += 1;
+    expect(stops).toBe(8);
+    expect(step.value).toEqual(stationSpots(layout));
+    expect(step.value.length).toBeGreaterThan(0);
   });
 });

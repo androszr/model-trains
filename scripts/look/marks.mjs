@@ -78,3 +78,68 @@ export function judge(results) {
     row('largest file (bytes)', results.files.largest, MARKS.fileLargest),
   ];
 }
+
+/**
+ * The marks at the person's own screen: 1512x982 points with two dots a point, `?look=auto`, not slowed. They come from
+ * a screen's rhythm (120 pictures a second is one each 8.3 ms, 60 is each 16.7), not from what was measured, and none
+ * compares with `plain`. May be made stricter, never looser.
+ */
+export const SCREEN_MARKS = {
+  /** The ready-made railway, standing views, worst: 95 of 100 pictures within, in ms. */
+  readySlowest: 8.3,
+  /** The filled 40x24 table, worst view: half the pictures within. */
+  largeMiddle: 8.3,
+  /** Both, worst view: 99 of 100 within. */
+  rareWait: 16.7,
+  /** Any moment's longest wait for a picture, the middle of three rounds: never two missed in a row at 60. */
+  momentWait: 33.3,
+  /** DRIVE on the small railway, which starts the game again. */
+  smallDriveWait: 100,
+  /** Shaders used before they were finished, in any moment. */
+  shadersWaited: 0,
+  /** The graphics chip's middle time in `full`, worst view. */
+  chipFull: 8.3,
+  /** Scenes that did not end at `full`. */
+  scenesBelowFull: 0,
+};
+
+/**
+ * Every mark at the person's screen. `results` is `{ steady: { ready | large: { view: { middle, slowest, rare } } },
+ * moments: [{ table, name, mark: 'moment' | 'small drive' | 'printed', longest, waited }], chip: { view: ms },
+ * rungs: [rung], quiet }`; a number that could not be taken is `null` and never passes. A Mac that was not quiet
+ * leaves the waits in ms not judged; shaders, the chip and the rung are judged all the same.
+ */
+export function judgeScreen(results) {
+  const row = (mark, value, limit, judged = true) => ({
+    mark,
+    value,
+    limit,
+    verdict: !judged ? 'not judged' : value === null || value === undefined ? 'fail' : value <= limit ? 'pass' : 'fail',
+  });
+  const views = (table, key) => {
+    const taken = Object.values(results.steady[table] ?? {}).map((view) => view[key]);
+    return taken.length === 0 ? [null] : taken;
+  };
+  const of = (mark, key) => {
+    const taken = results.moments.filter((moment) => moment.mark === mark).map((moment) => moment[key]);
+    return worst(taken);
+  };
+  const chips = Object.values(results.chip);
+  const chip = worst(chips);
+  return [
+    row('ready-made, steady, worst view: 95 of 100 within (ms)', worst(views('ready', 'slowest')), SCREEN_MARKS.readySlowest, results.quiet),
+    row('40x24, steady, worst view: half within (ms)', worst(views('large', 'middle')), SCREEN_MARKS.largeMiddle, results.quiet),
+    row('both, steady, worst view: 99 of 100 within (ms)', worst([...views('ready', 'rare'), ...views('large', 'rare')]), SCREEN_MARKS.rareWait, results.quiet),
+    row('any moment: longest wait, middle of the rounds (ms)', of('moment', 'longest'), SCREEN_MARKS.momentWait, results.quiet),
+    row('DRIVE on the small railway: longest wait (ms)', of('small drive', 'longest'), SCREEN_MARKS.smallDriveWait, results.quiet),
+    row('shaders waited for in any moment', worst(results.moments.map((moment) => moment.waited)), SCREEN_MARKS.shadersWaited),
+    row('graphics chip, full, worst view, middle (ms)', chip, SCREEN_MARKS.chipFull, chip !== null),
+    row('scenes that did not end at full', results.rungs.length === 0 ? null : results.rungs.filter((rung) => rung !== 'full').length, SCREEN_MARKS.scenesBelowFull),
+  ];
+}
+
+/** 1 when a mark is missed, 75 when none is but some were not judged, else 0. */
+export function exitCode(rows) {
+  if (rows.some((row) => row.verdict === 'fail')) return 1;
+  return rows.some((row) => row.verdict === 'not judged') ? 75 : 0;
+}

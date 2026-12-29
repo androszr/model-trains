@@ -131,6 +131,52 @@ describe('createAnalytics', () => {
   });
 });
 
+describe('frame_rate_sampled', () => {
+  it('counts the minute’s stutters over 50 ms and its longest wait', () => {
+    const a = createAnalytics(BASE);
+    a.init();
+    a.frame(0.2);
+    a.frame(0.0617);
+    a.frame(0.05);
+    for (let seconds = 0; seconds < 61; seconds += 0.02) a.frame(0.02);
+    a.flush();
+    const sample = sentBodies().flatMap((body) => body.batch).find((event) => event.event === 'frame_rate_sampled');
+    expect(sample?.properties).toMatchObject({ stutters: 2, longest_ms: 200 });
+  });
+
+  it('counts a stop over a second with the tab shown, and leaves it out of the frame rate', () => {
+    const a = createAnalytics(BASE);
+    a.init();
+    a.frame(3);
+    for (let seconds = 0; seconds < 61; seconds += 0.02) a.frame(0.02);
+    a.flush();
+    const sample = sentBodies().flatMap((body) => body.batch).find((event) => event.event === 'frame_rate_sampled');
+    expect(sample?.properties).toMatchObject({ fps_avg: 50, fps_p10: 50, stutters: 1, longest_ms: 3000 });
+  });
+
+  it('counts no gap that spans a hidden tab', () => {
+    const page = { visibilityState: 'hidden', addEventListener: vi.fn() };
+    vi.stubGlobal('document', page);
+    const a = createAnalytics(BASE);
+    a.init();
+    const turn = page.addEventListener.mock.calls.find((call) => call[0] === 'visibilitychange')?.[1] as () => void;
+    // Opened in the background: the first frame's gap is the time away.
+    page.visibilityState = 'visible';
+    turn();
+    a.frame(20);
+    a.frame(0.02);
+    page.visibilityState = 'hidden';
+    turn();
+    page.visibilityState = 'visible';
+    turn();
+    a.frame(30);
+    for (let seconds = 0; seconds < 61; seconds += 0.02) a.frame(0.02);
+    a.flush();
+    const sample = sentBodies().flatMap((body) => body.batch).find((event) => event.event === 'frame_rate_sampled');
+    expect(sample?.properties).toMatchObject({ stutters: 0, longest_ms: 20 });
+  });
+});
+
 describe('sanitizeProps', () => {
   it('keeps short strings, finite numbers, booleans, null and short string lists', () => {
     expect(sanitizeProps({ a: 'x', b: 2, c: true, d: null, e: ['p', 'q'] })).toEqual({ a: 'x', b: 2, c: true, d: null, e: ['p', 'q'] });

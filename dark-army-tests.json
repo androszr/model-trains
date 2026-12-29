@@ -1,0 +1,9 @@
+{"version": 1, "runs": {"plays": {
+  "needs": {"node": 24, "chrome": true},
+  "packages": "pnpm",
+  "command": ["node", "scripts/play/run.mjs", "all", "--size", "{variant}", "--jobs", "{jobs}", "{names}"],
+  "variants": ["1280x720", "1440x900"],
+  "folders": ["MODEL_TRAINS_PLAY_PLACES", "MODEL_TRAINS_PLAY_PASSES", "MODEL_TRAINS_NIGHTLY"],
+  "results": "ok-failed",
+  "trial": ["smoke", "driving-bar", "ideas", "rides"],
+  "here": ["look", "camera", "fumble-long"]}}}

@@ -1,4 +1,4 @@
-import { Color, DirectionalLight, Group, Matrix4, PCFShadowMap, type Object3D, PerspectiveCamera, Scene, Timer, Vector3, WebGLRenderer } from 'three';
+import { Color, DirectionalLight, Group, Matrix4, PCFShadowMap, type Object3D, PerspectiveCamera, Scene, Timer, Vector2, Vector3, WebGLRenderer } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { sampleFrame, track } from './analytics';
 import { playSnapshot, type PlaySnapshot } from './play/readout';
@@ -82,7 +82,7 @@ import { attachBuildControls, createDrawHint, type BuildElements } from './edit/
 import { driveState, isBigTable, keyAllowed, rowMessage, shortMessage, STATION_LINE, tapActs } from './edit/buildRow';
 import { hereSpot } from './edit/hereSpot';
 import { changeLine, changeReason } from './drive/wishChange';
-import { buildStationTap, stationSpots } from './edit/buildStation';
+import { buildStationTap, stationSpotSearch } from './edit/buildStation';
 import { rubOut } from './edit/rubOut';
 import { areaRect, bulldozeArea, clampedCellAt, describeArea, previewArea, type AreaPreview } from './edit/bulldoze';
 import { handCells } from './edit/handLine';
@@ -135,7 +135,8 @@ import {
 import { createSoundCues, SILENT_CUES, stepSoundCues } from './sound/cues';
 import { attachSoundControls } from './sound/controls';
 import { createWhistleHold, stepWhistleHold, type WhistleHoldEvent, whistleNeedsStart } from './sound/hold';
-import { createSoundPlayer } from './sound/player';
+import { type AudioContextLike, createSoundPlayer } from './sound/player';
+import { keepTones } from './sound/tones';
 import { echoStarted, tunnelEcho } from './sound/echo';
 import { type CarSoundCues, createCarSounds, stepCarSounds } from './sound/cars';
 import { type SoundPlacement, soundPlacement } from './sound/spatial';
@@ -172,6 +173,8 @@ import {
 import { createLights, fitSun, SUN_NAME } from './render/lights';
 import { resumeRung, rungFromAddress } from './render/look/rungs';
 import { createLook } from './render/look/stage';
+import { dropRoomLight } from './render/look/roomLight';
+import { buildWarmSet } from './render/warm';
 import { freeStuff, useRung } from './render/look/stuff';
 import { setTrainLamps } from './render/lamps';
 import { chimneyTop, findLocomotive, LOCOMOTIVE_LENGTH, LOCOMOTIVE_WHEEL_RADIUS, placeLocomotive, placeMainRods, placeRods, placeValveGear } from './render/locomotive';
@@ -268,6 +271,77 @@ const DRAG_PIXELS = 6;
 /** Pixels between the gold on the track and its tag. */
 const STOP_TAG_GAP = 22;
 
+// One renderer for each canvas, for as long as the page: the game is started again for Drive, a new railway or a
+// bigger table, and the shaders, the room's light and the stuffs stay made.
+const renderers = new WeakMap<HTMLCanvasElement, WebGLRenderer>();
+
+function rendererFor(canvas: HTMLCanvasElement): WebGLRenderer {
+  let renderer = renderers.get(canvas);
+  if (!renderer) {
+    renderer = new WebGLRenderer({ canvas, antialias: true });
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = PCFShadowMap;
+    renderers.set(canvas, renderer);
+  }
+  return renderer;
+}
+
+// One audio context for the page, made before the first press: making one takes a long moment (85 ms measured), which
+// would otherwise fall on the first press of every start of the game. The browser keeps it silent until a gesture.
+let audio: AudioContext | null = null;
+
+function makeAudio(): AudioContext | null {
+  try {
+    audio ??= new AudioContext();
+  } catch {
+    // No Web Audio: the player finds that out for itself.
+  }
+  return audio;
+}
+
+/**
+ * The page's context as one start of the game's own: it plays into an outlet that closing disconnects, after
+ * stopping every tone that start had running.
+ */
+function soundContext(): AudioContextLike {
+  const context = makeAudio() ?? new AudioContext();
+  const outlet = context.createGain();
+  outlet.connect(context.destination);
+  const tones = keepTones();
+  return {
+    get currentTime() {
+      return context.currentTime;
+    },
+    get sampleRate() {
+      return context.sampleRate;
+    },
+    get state() {
+      return context.state;
+    },
+    destination: outlet,
+    createOscillator: () => {
+      return tones.keep(context.createOscillator());
+    },
+    createGain: () => context.createGain(),
+    createBiquadFilter: () => context.createBiquadFilter(),
+    createBuffer: (channels: number, length: number, rate: number) => context.createBuffer(channels, length, rate),
+    createBufferSource: () => context.createBufferSource(),
+    // Left out where the browser has none: the player looks for it, and goes without.
+    ...('createStereoPanner' in context ? { createStereoPanner: () => context.createStereoPanner() } : {}),
+    createDelay: (seconds: number) => context.createDelay(seconds),
+    resume: () => context.resume(),
+    suspend: () => context.suspend(),
+    close: () => {
+      tones.stopAll();
+      outlet.disconnect();
+      return Promise.resolve();
+    },
+  } as unknown as AudioContextLike;
+}
+
+/** How long the search for station squares may take between two pictures, in ms. */
+const SPOT_SEARCH_MS = 4;
+
 /**
  * Draws `layout` on `canvas` and keeps it interactive. Mobile and desktop
  * share this one canvas and scene tree; they differ only in input (drag to
@@ -295,7 +369,8 @@ const STOP_TAG_GAP = 22;
  * panned and quietened by where it sits relative to the camera, and each car
  * hums, and now and then toots at a closed crossing, from where it sits. The
  * engine's sounds pick up a short echo while it is inside the tunnel.
- * Throws when the browser cannot create a WebGL context. Returns `dispose`.
+ * Throws when the browser cannot create a WebGL context. Returns `dispose`, which
+ * keeps the renderer for the next start on this canvas unless called with `true`.
  */
 export function startApp(
   canvas: HTMLCanvasElement,
@@ -421,10 +496,9 @@ export function startApp(
     /** Handed a reader of the current state once, in a `play` build only; the reader only copies. */
     inspect?: (read: () => PlaySnapshot) => void;
   } = { throttle: null },
-): () => void {
-  const renderer = new WebGLRenderer({ canvas, antialias: true });
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = PCFShadowMap;
+): (forGood?: boolean) => void {
+  const renderer = rendererFor(canvas);
+  makeAudio();
 
   const scene = new Scene();
   scene.background = new Color(PALETTE.sky);
@@ -521,7 +595,7 @@ export function startApp(
 
   const camera = new PerspectiveCamera(FOV_DEGREES, 1, 0.05, 200);
   const sunLight = lights.find((light) => light.name === SUN_NAME) as DirectionalLight;
-  const look = createLook(renderer, scene, camera, sunLight, lookChoice);
+  const look = createLook(renderer, scene, camera, sunLight, lookChoice, buildWarmSet);
   const controls = new OrbitControls(camera, canvas);
   applyCameraInput(controls);
   controls.target.set(0, 0, 0);
@@ -574,11 +648,22 @@ export function startApp(
     camera.updateProjectionMatrix();
   };
 
+  let sizing: ReturnType<typeof computeViewport> | null = null;
+  const takeSize = (): void => {
+    if (!sizing) return;
+    const { width, height, pixelRatio } = sizing;
+    sizing = null;
+    const now = renderer.getSize(new Vector2());
+    if (now.x === width && now.y === height && renderer.getPixelRatio() === pixelRatio) return;
+    renderer.setPixelRatio(pixelRatio);
+    renderer.setSize(width, height, false);
+  };
+
   const resize = (): void => {
     // The canvas is shorter than the window while building: the row stands under it.
     const view = computeViewport(canvas.clientWidth, canvas.clientHeight, window.devicePixelRatio);
-    renderer.setPixelRatio(view.pixelRatio);
-    renderer.setSize(view.width, view.height, false);
+    // Taken just before the next picture: a canvas given a new size goes blank until it is drawn.
+    sizing = view;
 
     const fit = fitDistance(size.width, size.depth, FOV_DEGREES, view.aspect) * FRAME_PADDING;
     // The board's own framing, or far enough to pull back and see most of the room.
@@ -1041,7 +1126,7 @@ export function startApp(
 
   // Synthesized in the browser, silent until the first gesture. The mute flag
   // lives in memory only and starts unmuted.
-  const player = createSoundPlayer(() => new AudioContext());
+  const player = createSoundPlayer(soundContext);
   let muted = false;
   // The echo level of the last frame, so `tunnel_echo_heard` fires on entering the tunnel only.
   let lastEchoLevel = 0;
@@ -2132,6 +2217,7 @@ export function startApp(
   let spots: Group | null = null;
   let spotCells: Cell[] = [];
   let spotsFor: Layout | null = null;
+  let spotSearch: ReturnType<typeof stationSpotSearch> | null = null;
   const dropHighlights = (): void => {
     if (looseEnds) {
       world.remove(looseEnds);
@@ -2189,7 +2275,7 @@ export function startApp(
     const signs = items.filter((item) => item.text === MAIN_LINE_NOTE).length;
     if (signs > 0) track('side_line_sign_shown', { stations: signs }, { oncePerMs: Number.POSITIVE_INFINITY, onceKey: 'app' });
     bubblesShown = items.map((item) => item.id);
-    const here = editing && !stationDrag && rowLine === STATION_LINE && stationsOf(draft).length === 0 ? hereSpot(spotCells, draft.board) : null;
+    const here = editing && !stationDrag && !spotSearch && rowLine === STATION_LINE && stationsOf(draft).length === 0 ? hereSpot(spotCells, draft.board) : null;
     if (!here) return bubbles.show(items);
     const centre = cellCenter(here.col, here.row);
     const at = screenPoint({ x: centre.x + world.position.x, y: 0, z: centre.z + world.position.z }, camera, rect);
@@ -2212,7 +2298,7 @@ export function startApp(
     return thing && !builtThings(draft, stationsOf(draft).length).includes(thing) ? HOW_LINES[thing] : undefined;
   };
   const renderRow = (): void => {
-    rowLine = editing ? (buildWelcome() ?? rowMessage({ note, tool, hasTrack: draft.pieces.length > 0, spots: spotCells.length, hasStation: stationsOf(draft).length > 0, hasIssues: lastCheck.issues.length > 0, ask: howToBuild() })) : '';
+    rowLine = editing ? (buildWelcome() ?? rowMessage({ note, tool, hasTrack: draft.pieces.length > 0, spots: spotSearch ? null : spotCells.length, hasStation: stationsOf(draft).length > 0, hasIssues: lastCheck.issues.length > 0, ask: howToBuild() })) : '';
     buildUi?.render({
       editing,
       tool,
@@ -2252,6 +2338,32 @@ export function startApp(
       resize: resizing ? { trim: pendingTrim, board: draft.board, size: trimmedBoard(draft.board, pendingTrim), removal: describeRemoval(pendingResize.removed) } : null,
     });
   };
+  // The squares are searched for a few milliseconds at a time, between pictures; until the search ends the last ones stay lit.
+  const showSpots = (): void => {
+    spots = buildStationSpots(spotCells, hillLift(draft));
+    world.add(spots);
+  };
+  const searchSpots = (): boolean => {
+    if (!spotSearch) return false;
+    const until = performance.now() + SPOT_SEARCH_MS;
+    do {
+      const step = spotSearch.next();
+      if (step.done) {
+        spotCells = step.value;
+        spotSearch = null;
+        return true;
+      }
+    } while (performance.now() < until);
+    return false;
+  };
+  const stepSpots = (): void => {
+    if (!searchSpots() || !spots) return;
+    world.remove(spots);
+    disposeTree(spots);
+    showSpots();
+    // The row's line counts the squares too.
+    renderEdit(describeProblems(lastCheck));
+  };
   const refreshProblems = (): LayoutCheck => {
     selectedStationId = keepSelection(draft, selectedStationId);
     if (selectedStationId === null || tool !== 'station' || !editing) stationMoving = false;
@@ -2280,10 +2392,10 @@ export function startApp(
     if (editing && tool === 'station' && !stationDrag) {
       if (spotsFor !== draft) {
         spotsFor = draft;
-        spotCells = stationSpots(draft);
+        spotSearch = stationSpotSearch(draft);
+        searchSpots();
       }
-      spots = buildStationSpots(spotCells, hillLift(draft));
-      world.add(spots);
+      showSpots();
     }
     renderEdit(describeProblems(check));
     scheduleEditHover();
@@ -3573,6 +3685,8 @@ export function startApp(
       );
     }
     markTheStop();
+    stepSpots();
+    if (look.ready) takeSize();
     look.render(size, daylight.blend);
     // After the picture: a bigger table starts a fresh app.
     stepThePrizes(dt);
@@ -3701,7 +3815,7 @@ export function startApp(
     });
   }
 
-  return () => {
+  return (forGood = false) => {
     renderer.setAnimationLoop(null);
     window.removeEventListener('resize', resize);
     window.removeEventListener('resize', onBuildResize);
@@ -3783,10 +3897,15 @@ export function startApp(
     timer.dispose();
     controls.dispose();
     // Done editing starts a fresh app on this same canvas and its one WebGL context, so
-    // everything this scene put on the graphics card is freed here, or each edit would keep it.
+    // everything this scene put on the graphics card is freed here, or each edit would keep it. The renderer, its
+    // shaders, the room's light and the stuffs stay for that next app; `forGood` frees them too.
     disposeTree(scene);
     look.dispose();
-    freeStuff();
-    renderer.dispose();
+    if (forGood) {
+      freeStuff();
+      dropRoomLight(renderer);
+      renderer.dispose();
+      renderers.delete(canvas);
+    }
   };
 }

@@ -22,8 +22,10 @@ const PROP_KEY = /^[a-z][a-z0-9_]*$/;
 const CODE_NAME = /^[A-Za-z_$][A-Za-z0-9_$]{0,63}$/;
 /** Visible seconds of frames behind one `frame_rate_sampled`. */
 const FRAME_SAMPLE_SECONDS = 60;
-/** A frame gap longer than this is a hidden tab or a stall, not a frame. */
+/** A frame gap longer than this is a stop, not a frame: it counts as a stutter and stays out of the frame rate. */
 const FRAME_GAP_LIMIT = 1;
+/** A wait for a frame longer than this, in seconds, is a stutter a player sees. */
+const STUTTER_SECONDS = 0.05;
 
 export type PropValue = string | number | boolean | null | string[];
 export type CleanProps = Record<string, PropValue>;
@@ -142,6 +144,11 @@ export function createAnalytics(config: AnalyticsConfig): Analytics {
   let visibleSince: number | null = null;
   let frameTimes: number[] = [];
   let frameSeconds = 0;
+  // Stops over FRAME_GAP_LIMIT in this sample, and the longest of them.
+  let stops = 0;
+  let longestStop = 0;
+  // Set when the tab hides: the next frame's gap spans the time away, so it is no frame and no stop.
+  let wasHidden = false;
 
   const enabled = (): boolean => {
     try {
@@ -223,6 +230,7 @@ export function createAnalytics(config: AnalyticsConfig): Analytics {
   };
 
   const onHidden = (): void => {
+    wasHidden = true;
     if (visibleSince !== null) {
       track('session_hidden', { seconds_visible: Math.round((now() - visibleSince) / 1000) });
       visibleSince = null;
@@ -236,6 +244,7 @@ export function createAnalytics(config: AnalyticsConfig): Analytics {
       started = true;
       idNow();
       visibleSince = typeof document === 'undefined' || document.visibilityState !== 'hidden' ? now() : null;
+      wasHidden = visibleSince === null;
       setInterval(() => flush(), FLUSH_MS);
       window.addEventListener('pagehide', onHidden);
       document.addEventListener('visibilitychange', () => {
@@ -253,18 +262,37 @@ export function createAnalytics(config: AnalyticsConfig): Analytics {
     }
   };
 
+  const resetSample = (): void => {
+    frameTimes = [];
+    frameSeconds = 0;
+    stops = 0;
+    longestStop = 0;
+  };
+
   const frame = (dt: number): void => {
     try {
-      if (!started || !(dt > 0) || dt > FRAME_GAP_LIMIT) return;
+      if (!started || !(dt > 0)) return;
+      if (wasHidden) {
+        wasHidden = false;
+        return;
+      }
+      if (dt > FRAME_GAP_LIMIT) {
+        stops += 1;
+        longestStop = Math.max(longestStop, dt);
+        return;
+      }
       frameTimes.push(dt);
       frameSeconds += dt;
       if (frameSeconds < FRAME_SAMPLE_SECONDS) return;
-      track('frame_rate_sampled', { fps_avg: Math.round(frameTimes.length / frameSeconds), fps_p10: lowFps(frameTimes) });
-      frameTimes = [];
-      frameSeconds = 0;
+      track('frame_rate_sampled', {
+        fps_avg: Math.round(frameTimes.length / frameSeconds),
+        fps_p10: lowFps(frameTimes),
+        stutters: stops + frameTimes.filter((time) => time > STUTTER_SECONDS).length,
+        longest_ms: Math.round(frameTimes.reduce((longest, time) => Math.max(longest, time), longestStop) * 1000),
+      });
+      resetSample();
     } catch {
-      frameTimes = [];
-      frameSeconds = 0;
+      resetSample();
     }
   };
 

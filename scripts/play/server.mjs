@@ -10,11 +10,11 @@ export const PLAY_DIR = join(ROOT, 'build', 'play');
 const OUT_DIR = 'build/play/site';
 
 /** The play copy: the only build that carries the read-out, and one that sends no analytics. */
-export async function buildSite() {
+export async function buildSite({ outDir = OUT_DIR, minify } = {}) {
   process.env.VITE_POSTHOG_KEY = '';
   // So the same commit builds the same bytes in every folder, with or without a `.env.local`.
   process.env.VITE_POSTHOG_HOST = '';
-  await build({ root: ROOT, mode: 'play', logLevel: 'warn', build: { outDir: OUT_DIR, emptyOutDir: true } });
+  await build({ root: ROOT, mode: 'play', logLevel: 'warn', build: { outDir, emptyOutDir: true, ...(minify === undefined ? {} : { minify }) } });
 }
 
 function freePort() {
@@ -56,11 +56,12 @@ export async function prepareProfile({ profile, clear }) {
   return { dir, port, remove: () => {} };
 }
 
-export async function serve(port) {
+/** Serves the play copy, or another built folder (`outDir`, from the root). */
+export async function serve(port, outDir = OUT_DIR) {
   const ours = process.listeners('SIGTERM');
   let server;
   try {
-    server = await preview({ root: ROOT, mode: 'play', logLevel: 'silent', build: { outDir: OUT_DIR }, preview: { host: '127.0.0.1', port, strictPort: true, open: false } });
+    server = await preview({ root: ROOT, mode: 'play', logLevel: 'silent', build: { outDir }, preview: { host: '127.0.0.1', port, strictPort: true, open: false } });
   } catch (error) {
     throw new Error(`could not serve the game on port ${port} (is another run of this profile still open?): ${error.message}`, { cause: error });
   }

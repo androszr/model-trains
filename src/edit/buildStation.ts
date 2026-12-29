@@ -86,11 +86,27 @@ export function buildStationTap(
   return build(layout, cell, options.reserved ?? []);
 }
 
-/** The squares where a click would build a station. */
-export function stationSpots(layout: Layout): Cell[] {
+/**
+ * The squares where a click would build a station, worked out a piece at a time: each straight is tried on the whole
+ * layout, which takes a long moment on a big table, so the app stops between pieces to draw. The last step returns
+ * them.
+ */
+export function* stationSpotSearch(layout: Layout): Generator<undefined, Cell[]> {
   const before = complaintsOf(layout);
-  return layout.pieces
-    .filter((p) => p.kind === 'straight')
-    .filter((p) => !stationAt(layout, p) && build(layout, p, [], before).layout !== layout)
-    .map((p) => ({ col: p.col, row: p.row }));
+  const found: Cell[] = [];
+  for (const p of layout.pieces) {
+    if (p.kind !== 'straight') continue;
+    if (!stationAt(layout, p) && build(layout, p, [], before).layout !== layout) found.push({ col: p.col, row: p.row });
+    yield;
+  }
+  return found;
+}
+
+/** The squares where a click would build a station, all at once. */
+export function stationSpots(layout: Layout): Cell[] {
+  const search = stationSpotSearch(layout);
+  for (;;) {
+    const step = search.next();
+    if (step.done) return step.value;
+  }
 }

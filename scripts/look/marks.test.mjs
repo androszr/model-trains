@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { at, isBusy, judge, MARKS } from './marks.mjs';
+import { at, exitCode, isBusy, judge, judgeScreen, MARKS } from './marks.mjs';
 
 const view = (laptop, plain, slowest = laptop) => ({ laptop: { median: laptop, slowest }, plain: { median: plain, slowest: plain } });
 const good = () => ({
@@ -60,5 +60,62 @@ describe('the speed marks', () => {
   it('takes the middle and the slowest twentieth', () => {
     const values = Array.from({ length: 100 }, (_, i) => 100 - i);
     expect([at(values, 0.5), at(values, 0.95), at([], 0.5)]).toEqual([51, 96, null]);
+  });
+});
+
+const screen = () => ({
+  steady: { ready: { driving: { middle: 4, slowest: 8.3, rare: 16.7 } }, large: { whole: { middle: 8.3, slowest: 12, rare: 16 } } },
+  moments: [
+    { table: 'new', name: 'station', mark: 'moment', longest: 33.3, waited: 0 },
+    { table: 'new', name: 'DRIVE', mark: 'small drive', longest: 100, waited: 0 },
+    { table: 'large', name: 'DRIVE', mark: 'printed', longest: 900, waited: 0 },
+  ],
+  chip: { driving: 8.3, whole: 5 },
+  rungs: ['full', 'full'],
+  quiet: true,
+});
+
+describe('the marks at the person’s screen', () => {
+  it('passes each mark at its limit, and leaves the large DRIVE printed only', () => {
+    expect(judgeScreen(screen()).map((row) => row.verdict)).toEqual(Array(8).fill('pass'));
+    expect(exitCode(judgeScreen(screen()))).toBe(0);
+  });
+
+  it('fails each mark just over its limit', () => {
+    const over = [
+      (r) => (r.steady.ready.driving.slowest = 8.4),
+      (r) => (r.steady.large.whole.middle = 8.4),
+      (r) => (r.steady.large.whole.rare = 16.8),
+      (r) => (r.moments[0].longest = 33.4),
+      (r) => (r.moments[1].longest = 101),
+      (r) => (r.moments[2].waited = 1),
+      (r) => (r.chip.whole = 8.4),
+      (r) => r.rungs.push('laptop'),
+    ];
+    over.forEach((spoil, index) => {
+      const results = screen();
+      spoil(results);
+      const failed = judgeScreen(results).flatMap((row, i) => (row.verdict === 'fail' ? [i] : []));
+      expect(failed).toEqual([index]);
+    });
+  });
+
+  it('never passes a missing number', () => {
+    const results = { steady: { ready: {}, large: {} }, moments: [], chip: {}, rungs: [], quiet: true };
+    expect(judgeScreen(results).filter((row) => row.verdict === 'pass')).toEqual([]);
+    const gap = screen();
+    gap.moments[0].longest = null;
+    expect(judgeScreen(gap)[3].verdict).toBe('fail');
+  });
+
+  it('judges no wait in ms on a loud Mac, but still shaders, rung and chip', () => {
+    const results = { ...screen(), quiet: false };
+    expect(judgeScreen(results).map((row) => row.verdict)).toEqual([...Array(5).fill('not judged'), 'pass', 'pass', 'pass']);
+    expect(exitCode(judgeScreen(results))).toBe(75);
+    results.moments[0].waited = 2;
+    results.chip.whole = 9;
+    results.rungs = ['plain'];
+    expect(judgeScreen(results).slice(5).map((row) => row.verdict)).toEqual(['fail', 'fail', 'fail']);
+    expect(exitCode(judgeScreen(results))).toBe(1);
   });
 });
