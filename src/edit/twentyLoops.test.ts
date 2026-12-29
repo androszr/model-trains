@@ -15,6 +15,7 @@ import { handCells } from './handLine';
 import { previewKindStroke } from './kindPreview';
 import { loopCount } from './loopCheck';
 import { paintStroke } from './paint';
+import { NODE_24_DRAWINGS } from './twentyLoops.fixed';
 
 const SEED = 20261224;
 
@@ -113,9 +114,9 @@ function wobble(moves: readonly Heading[], random: () => number): Heading[] {
   return out;
 }
 
-/** The squares a jittery pointer draws along `path`, read as the page reads them. */
-function pointer(path: readonly Cell[], board: Layout['board'], random: () => number): readonly Cell[] {
-  const jitter = (): number => (random() - 0.5) * 0.5;
+/** The squares a pointer shaking by `shake` squares draws along `path`, read as the page reads them. */
+function pointer(path: readonly Cell[], board: Layout['board'], random: () => number, shake = 0.5): readonly Cell[] {
+  const jitter = (): number => (random() - 0.5) * shake;
   const points = [cellCenter((path[0] as Cell).col, (path[0] as Cell).row)];
   for (let i = 1; i < path.length; i += 1) {
     const from = cellCenter((path[i - 1] as Cell).col, (path[i - 1] as Cell).row);
@@ -148,25 +149,30 @@ const RECTANGLES: [number, number, number][] = [[8, 5, 0], [12, 6, 0], [6, 7, 0]
 const PAST: [number, number, number][] = [[8, 5, 0], [9, 6, 0], [10, 4, 1]];
 const TWICE: [number, number, number][] = [[10, 6, 0], [12, 5, 0], [9, 7, 0]];
 
+const SINGLES = [
+  ...RINGS.map((s, i) => ({ name: `ring ${i + 1}`, s, past: 0 })),
+  ...OVALS.map((s, i) => ({ name: `oval ${i + 1}`, s, past: 0 })),
+  ...RECTANGLES.map((s, i) => ({ name: `rectangle ${i + 1}`, s, past: 0 })),
+  ...PAST.map((s, i) => ({ name: `past its start ${i + 1}`, s, past: i + 1 })),
+];
+
+/** One loop drawn in one stroke: wobbled, then let go up to two squares short or run up to three past its start. */
+function drawSingle(s: [number, number, number], past: number, random: () => number, shake?: number): { layout: Layout; start: Cell; moves: Heading[] } {
+  const { sides, col, row } = shape(...s);
+  const moves = movesOf(sides);
+  const start = { col, row };
+  const short = past > 0 ? 0 : Math.floor(random() * 3);
+  const way = past > 0 ? [...moves, ...moves.slice(0, past)] : moves.slice(0, moves.length - short);
+  const cells = pointer(cellsOf(start, wobble(way, random)), table().board, random, shake);
+  return { layout: drawn(table(), cells), start, moves };
+}
+
 describe('twenty shaky loops', () => {
   console.log(`twenty loops SEED ${SEED}`);
   const random = generator(SEED);
-  const singles = [
-    ...RINGS.map((s, i) => ({ name: `ring ${i + 1}`, s, past: 0 })),
-    ...OVALS.map((s, i) => ({ name: `oval ${i + 1}`, s, past: 0 })),
-    ...RECTANGLES.map((s, i) => ({ name: `rectangle ${i + 1}`, s, past: 0 })),
-    ...PAST.map((s, i) => ({ name: `past its start ${i + 1}`, s, past: i + 1 })),
-  ];
-
-  it.each(singles)('$name closes', ({ s, past }) => {
-    const { sides, col, row } = shape(...s);
-    const moves = movesOf(sides);
-    const start = { col, row };
-    // Let go up to two squares short, or run up to three past.
-    const short = past > 0 ? 0 : Math.floor(random() * 3);
-    const way = past > 0 ? [...moves, ...moves.slice(0, past)] : moves.slice(0, moves.length - short);
-    const cells = pointer(cellsOf(start, wobble(way, random)), table().board, random);
-    expectClosed(drawn(table(), cells), start, moves);
+  it.each(SINGLES)('$name closes', ({ s, past }) => {
+    const { layout, start, moves } = drawSingle(s, past, random);
+    expectClosed(layout, start, moves);
   });
 
   it.each(TWICE.map((s, i) => ({ name: `two strokes ${i + 1}`, s, i })))('$name closes', ({ s, i }) => {
@@ -236,5 +242,58 @@ describe('twenty shaky loops', () => {
     const layout = drawn(table(), pointer(path, table().board, random));
     expect(layout.pieces.length).toBeGreaterThan(5);
     expect(runs(layout)).toBe(true);
+  });
+});
+
+describe('two drawings Node 24 drew', () => {
+  it.each(NODE_24_DRAWINGS)('$name closes', ({ start, moves, points }) => {
+    const cells = handCells(points.map(([x, z]) => ({ x, z })), table().board, () => false).cells;
+    expectClosed(drawn(table(), cells), start, moves);
+  });
+});
+
+/**
+ * Every single-stroke shape drawn from `LOOP_SEEDS` seeds in a row, none left out: a misreading too rare for the
+ * twenty above shows here. Measured on these 1700 loops: 19 misread (the shake itself blurring a one-square corner
+ * step), 142 when a one-square hook at the end of a side was smoothed away; about 1.5 s here. The ceiling stays well
+ * under twice the measured count: a much looser one would let that fault back unseen.
+ */
+const LOOP_SEEDS = 100;
+const MOST_MISREAD = 30;
+/** Drawn a few seeds to a test: on a busy Mac all of them in one test ran past its time limit. */
+const SEEDS_A_TEST = 5;
+const BLOCKS = Array.from({ length: LOOP_SEEDS / SEEDS_A_TEST }, (_, i) => i * SEEDS_A_TEST);
+
+describe('many shaky loops', () => {
+  const misread = (first: number, shake: number): number => {
+    let count = 0;
+    for (let n = first; n < first + SEEDS_A_TEST; n += 1) {
+      const random = generator(SEED + n);
+      for (const { s, past } of SINGLES) {
+        const { layout, start, moves } = drawSingle(s, past, random, shake);
+        try {
+          expectClosed(layout, start, moves);
+        } catch {
+          count += 1;
+        }
+      }
+    }
+    return count;
+  };
+
+  it.each(BLOCKS)('reads every loop right when the pointer does not shake, from seed %i on', (first) => {
+    expect(misread(first, 0)).toBe(0);
+  });
+
+  describe('when the pointer shakes', () => {
+    const counts = new Map<number, number>();
+    it.each(BLOCKS)('draws the loops from seed %i on', (first) => {
+      counts.set(first, misread(first, 0.5));
+    });
+
+    it('misreads few of them', () => {
+      expect(counts.size, 'run the whole file: this adds up the tests before it').toBe(BLOCKS.length);
+      expect([...counts.values()].reduce((sum, n) => sum + n, 0)).toBeLessThanOrEqual(MOST_MISREAD);
+    });
   });
 });

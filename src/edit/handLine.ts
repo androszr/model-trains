@@ -20,6 +20,11 @@ export const MAX_DRIFT = 3;
 export const SAME_LINE = 0.7;
 /** How far to each side of a point the path is averaged to tell a step from a shake. */
 const STEP_REACH = 1.25;
+/** How near an end, along the leg, a step of `SAME_LINE` across is a hook: a drift of `MAX_SLOPE` moves under a quarter of that there. */
+const HOOK_ALONG = 0.5;
+/** A hook is a step, not a bend: past the end the path runs level this far along, staying within `HOOK_TILT` across. */
+const HOOK_LEVEL = 0.4;
+const HOOK_TILT = 0.55;
 /** The stretch of a line that counts once when its median is taken, however many points a hand left on it. */
 const STRETCH = 0.25;
 /** How far apart the lines of a loop's first and last leg may be for the last to take the first's. */
@@ -123,14 +128,43 @@ function stepsAt(path: readonly At[], from: number, k: number, to: number, along
   return before !== null && after !== null && Math.abs(after - before) >= SAME_LINE;
 }
 
+/** Whether the path past `end`, away from the leg, runs on along `along`; a stroke that stops there counts too. */
+function levelPast(path: readonly At[], end: number, away: 1 | -1, along: 0 | 1): boolean {
+  const e = path[end] as At;
+  const across = other(along);
+  for (let i = end + away; i >= 0 && i < path.length; i += away) {
+    const p = path[i] as At;
+    if (Math.abs(p[across] - e[across]) > HOOK_TILT) return false;
+    if (Math.abs(p[along] - e[along]) >= HOOK_LEVEL) break;
+  }
+  return true;
+}
+
+/**
+ * Whether the path, walked from `end` towards `stop`, is `SAME_LINE` across from `end` while still near it along
+ * `along`, and does not go on turning past `end`: a rounded corner is as steep there but keeps bending.
+ */
+function hookAt(path: readonly At[], end: number, stop: number, dir: 1 | -1, along: 0 | 1): boolean {
+  const e = path[end] as At;
+  const across = other(along);
+  for (let i = end + dir; (stop - i) * dir >= 0; i += dir) {
+    const p = path[i] as At;
+    if (Math.abs(p[along] - e[along]) > HOOK_ALONG) return false;
+    if (Math.abs(p[across] - e[across]) >= SAME_LINE) return levelPast(path, end, dir === 1 ? -1 : 1, along);
+  }
+  return false;
+}
+
 /**
  * Whether the corner at `b` is only a shake or a drift: `a` to `c` is one line that goes on the same way, with no
- * step in it and no hook at an end.
+ * step in it and no hook at an end. A hook is a step so near an end that the fitted line takes it for slope and the
+ * averages do not see it.
  */
 function noCorner(path: readonly At[], a: number, b: number, c: number): boolean {
   const line = fit(path.slice(a, c + 1));
   if (!line || line.off >= SAME_LINE) return false;
   const along = line.along;
+  if (hookAt(path, a, c, 1, along) || hookAt(path, c, a, -1, along)) return false;
   const [first, middle, last] = [a, b, c].map((i) => (path[i] as At)[along]) as [number, number, number];
   // A line turned back on itself keeps its turn, or dragging back would not shorten it.
   if (middle < Math.min(first, last) - BEND || middle > Math.max(first, last) + BEND) return false;

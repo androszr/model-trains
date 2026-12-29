@@ -38,6 +38,34 @@ function sweep(corners: readonly Point2[], shake = 0, random: () => number = () 
   return points;
 }
 
+/** An unshaken loop with true quarter-circle corners of radius `r`, drawn from the middle of its top side. */
+function roundedLoop(r: number, w: number, h: number, left: number, top: number, per = 4): Point2[] {
+  const points: Point2[] = [];
+  const line = (x0: number, z0: number, x1: number, z1: number): void => {
+    const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0) * per));
+    for (let k = 0; k < n; k += 1) points.push(at(x0 + ((x1 - x0) * k) / n, z0 + ((z1 - z0) * k) / n));
+  };
+  const arc = (x: number, z: number, from: number): void => {
+    const n = Math.ceil(((r * Math.PI) / 2) * per);
+    for (let k = 0; k < n; k += 1) {
+      const angle = from + ((Math.PI / 2) * k) / n;
+      points.push(at(x + r * Math.cos(angle), z + r * Math.sin(angle)));
+    }
+  };
+  const [right, bottom, middle] = [left + w, top + h, left + w / 2];
+  line(middle, top, right - r, top);
+  arc(right - r, top + r, -Math.PI / 2);
+  line(right, top + r, right, bottom - r);
+  arc(right - r, bottom - r, 0);
+  line(right - r, bottom, left + r, bottom);
+  arc(left + r, bottom - r, Math.PI / 2);
+  line(left, bottom - r, left, top + r);
+  arc(left + r, top + r, Math.PI);
+  line(left + r, top, middle, top);
+  points.push(at(middle, top));
+  return points;
+}
+
 /** The reading the game had before: one square at a time. */
 function plain(points: readonly Point2[]): readonly Cell[] {
   let cells: readonly Cell[] = [];
@@ -106,6 +134,41 @@ describe('handCells', () => {
   it('keeps both rows of a step at the very middle of a line', () => {
     const points = sweep([centre(2, 5), centre(10, 5), centre(10, 6), centre(18, 6)]);
     expect(read(points)).toEqual(plain(points));
+  });
+
+  // The drift before the hook tilts the fitted line towards it, and it is too near the end for the averages to see.
+  it.each(['start', 'end'])('keeps a one-square hook at the %s of a drifting line', (end) => {
+    const hooked = [at(2.5, 5.1), at(6.5, 5.5), at(6.5, 6.3)];
+    const points = sweep(end === 'end' ? hooked : [...hooked].reverse());
+    expect(rows(read(points)).sort()).toEqual([5, 6]);
+    expect(read(points)).toEqual(plain(points));
+  });
+
+  // A leg often ends on the arc, where the path is as steep as at a step; it goes on turning, so it is no hook.
+  it.each([
+    [1.5, 7, 7, 2.01, 1.01],
+    [1.5, 7, 9.4, 2.6, 1.6],
+    [2, 7, 8.2, 2.6, 1.6],
+    [2, 10, 7, 2.01, 1.01],
+  ])('reads a smooth loop with corners of radius %s (%s by %s) with no kink', (r, w, h, left, top) => {
+    expect(shapeOf(read(roundedLoop(r, w, h, left, top)))).toEqual({ curves: 4, loose: 0 });
+  });
+
+  // Begun on an arc, a leg ends where only the path past it tells the bend from a step.
+  it('reads a smooth loop begun partway round a corner with no kink', () => {
+    const loop = roundedLoop(2, 7, 7, 2.01, 1.01, 8).slice(0, -1);
+    const points = [...loop.slice(102), ...loop.slice(0, 103)];
+    expect(shapeOf(read(points))).toEqual({ curves: 4, loose: 0 });
+  });
+
+  // Straight, just under `MAX_SLOPE`; and bowed, so the reading finds a corner in it and has to take it out again.
+  it.each([
+    ['straight', [at(3.5, 4.4), at(11.5, 6.7)]],
+    ['bowed', [at(3.5, 4.4), at(9, 4.6), at(15.5, 6.4)]],
+  ])('still reads a %s drift as one row', (_name, corners) => {
+    const points = sweep(corners);
+    expect(rows(plain(points)).length).toBeGreaterThan(1);
+    expect(rows(read(points))).toHaveLength(1);
   });
 
   it('leaves a one-square jog that comes back for the kind rules', () => {
