@@ -17,7 +17,8 @@ from `src/edit/noteCodes.ts`; a code, once live, is never renamed. The contract 
 
 | Event | When it fires | Properties | Question it answers | Status |
 |---|---|---|---|---|
-| `app_opened` | The page started the scene for the first time (`main.ts`) | `has_saved_layout`, `layout_kind` (`saved` \| `none` \| `ignored`) | How many visits, and how many come back to a layout they built? | live |
+| `app_opened` | The page started the scene for the first time (`main.ts`) | `has_saved_layout`, `layout_kind` (`saved` \| `none` \| `ignored`), `screen_form` (`wide` \| `two_rows` \| `upright` \| `side`), `touch` (the pointer is a finger) | How many visits, and how many come back to a layout they built? Is the game opened on small screens, and can they play there? | live |
+| `drive_more_opened` | More was opened while driving, on a phone (`main.ts`) | `screen_form` (`upright` \| `side`) | Are Railways, Table, Day and Sound rightly behind More? | live |
 | `app_start_failed` | The page could not start: no canvas, an invalid first layout, or WebGL unavailable | `reason` (`no_canvas` \| `invalid_layout` \| `webgl_unavailable`), `issue_codes?` | How many visitors never see the game, and why? | live |
 | `layout_loaded` | The open railway was read at start-up | `kind` (`saved` \| `none` \| `ignored`), `reason` (`unreadable` \| `newer` \| `invalid` = opened in building mode \| null) | How often can a kept railway not be opened as it is? | live |
 | `layout_saved` | A change to a railway was saved in the browser (at most once a minute; before 2026-12-24: Done editing saved it) | `piece_count`, `sound` | Do players keep their railways, and how big do they get? | live |

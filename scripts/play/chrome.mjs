@@ -312,6 +312,42 @@ export async function open({ width, height, url, profile, startSeconds = Date.no
     await click(...at);
   }
 
+  /** Where the fingers that are down lie: the browser's own touch input, one point for each. */
+  const touch = (type, points = []) => send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+  /** Moves every finger from its first point to its last, all at once, then lifts them. */
+  async function fingers(paths) {
+    await touch('touchStart', paths.map((path) => path[0]));
+    await advance(2 * FRAME_MS);
+    for (let i = 1; i < paths[0].length; i++) {
+      for (let k = 1; k <= DRAG_STEPS; k++) {
+        await touch('touchMove', paths.map((path) => path[i - 1].map((from, axis) => from + ((path[i][axis] - from) * k) / DRAG_STEPS)));
+        await advance(FRAME_MS);
+      }
+    }
+    await touch('touchEnd');
+    await advance(SETTLE_MS);
+  }
+  const finger = {
+    tap: (x, y) => fingers([[[x, y]]]),
+    drag: (points) => fingers([points]),
+    /** A finger kept still on one spot for `seconds`. */
+    hold: async (x, y, seconds) => {
+      await touch('touchStart', [[x, y]]);
+      await advance(seconds * 1000);
+      await touch('touchEnd');
+      await advance(SETTLE_MS);
+    },
+    /** Two fingers, each from its first point to its last. */
+    pinch: (one, two) => fingers([one, two]),
+  };
+
+  /** The window becomes another screen: its size, a phone's or not, and fingers or a mouse, all together. */
+  async function screen({ width: w = width, height: h = height, touch: fingersToo = false } = {}) {
+    await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: scale, mobile: fingersToo });
+    await send('Emulation.setTouchEmulationEnabled', fingersToo ? { enabled: true, maxTouchPoints: 5 } : { enabled: false });
+    for (let frame = 0; frame < 4; frame++) await advance(FRAME_MS);
+  }
+
   async function shot(path) {
     // A name ending in .png is kept exactly, pixel for pixel, for a script that reads colours.
     const format = path.endsWith('.png') ? { format: 'png' } : { format: 'jpeg', quality: 82 };
@@ -358,6 +394,8 @@ export async function open({ width, height, url, profile, startSeconds = Date.no
     click,
     doubleClick,
     resize,
+    screen,
+    finger,
     scheme,
     drag,
     release,

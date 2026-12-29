@@ -135,6 +135,14 @@ async function runSize(script, name, size, flags, profile, url) {
     rightClick: (x, y) => after(() => chrome.click(x, y, 'right')),
     doubleClick: (x, y) => after(() => chrome.doubleClick(x, y)),
     resize: (width, height) => chrome.resize(width, height),
+    /** Another screen (`{ width, height, touch }`); with nothing, the play's own size and a mouse again. */
+    screen: (other) => chrome.screen(other),
+    finger: {
+      tap: (x, y) => after(() => chrome.finger.tap(x, y)),
+      drag: (points) => after(() => chrome.finger.drag(points)),
+      hold: (x, y, seconds) => after(() => chrome.finger.hold(x, y, seconds)),
+      pinch: (one, two) => after(() => chrome.finger.pinch(one, two)),
+    },
     scheme: (value) => chrome.scheme(value),
     drag: (points, options) => after(() => chrome.drag(points, options)),
     release: (point) => chrome.release(point),

@@ -3,7 +3,7 @@
  * storage: a loop and two stations on an empty table, every set of the strip with Undo, Redo and DRIVE held
  * to the same boxes, a picked station, a red square and the longest notes; a delivery that makes a house
  * appear and stars go up, both still there after closing and opening the game; a bigger table seen to grow
- * with its banner up, GO working at once; every set on a phone-wide window; and a question answered No. The read-out is only used to aim and
+ * with its banner up, GO working at once; every set on a phone's window, upright and on its side; and a question answered No. The read-out is only used to aim and
  * to check; the star count and the six railways are written ahead as set-up.
  */
 import assert from 'node:assert/strict';
@@ -237,8 +237,8 @@ export default async function buildingStrip(play) {
   await strip(play, 'whole');
   assert.deepEqual(await strips('set-table'), big, 'Undo, Redo or DRIVE moved in the table set');
 
-  // On a phone held upright every piece of every set can still be reached, and the longest notes are whole.
-  for (const [w, h] of [[390, 844], [360, 640]]) {
+  // On a phone, upright or on its side, every piece of every set can still be reached, and the longest notes are whole.
+  for (const [w, h] of [[390, 844], [360, 640], [640, 360]]) {
     await play.resize(w, h);
     await play.wait(0.5);
     let stood = null;

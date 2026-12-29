@@ -33,6 +33,99 @@
   --font: Cabin, system-ui, sans-serif;
 }
 
+/*
+ * Every size that changes with the screen, in one list. A computer's values first, then a narrower window's,
+ * then a phone's: `upright` for a narrow or a low screen, `side` after it for a low one (a phone on its
+ * side). A new screen takes its sizes from here, never from a limit of its own. `--form` names the one that
+ * holds, for `src/screenForm.ts`.
+ */
+:root {
+  --form: wide;
+  --tile-w: 62px;
+  --tile-h: 58px;
+  --tile-icon: 28px;
+  --piece-gap: 10px;
+  --go-w: 146px;
+  --go-h: 76px;
+  --go-type: 40px;
+  --go-icon: 30px;
+  --go-ring: 9px;
+  --go-ring-low: 5px;
+  --build-w: 86px;
+  --build-h: 76px;
+  --ticket-type: 22px;
+  --ticket-long: 18px;
+  --ticket-stub: 50px;
+  --ticket-min: 50px;
+  --stars-h: 40px;
+  --stars-track: block;
+  --edge: 12px;
+  --edge-top: 15px;
+  --edge-foot: 14px;
+  --build-row: 88px;
+  --build-side: 0px;
+  --drive-w: 150px;
+  --drive-h: 60px;
+  --drive-type: 30px;
+  --message-type: 20px;
+  --message-long: 18px;
+}
+
+@media (max-width: 1179px) {
+  :root {
+    --form: two_rows;
+    --build-row: 164px;
+  }
+}
+
+@media (max-width: 704px), (max-height: 480px) {
+  :root {
+    --form: upright;
+    --tile-w: 56px;
+    --tile-h: 52px;
+    --tile-icon: 24px;
+    --piece-gap: 8px;
+    --go-w: 112px;
+    --go-h: 60px;
+    --go-type: 30px;
+    --go-icon: 24px;
+    --go-ring: 6px;
+    --go-ring-low: 3px;
+    --build-w: 72px;
+    --build-h: 60px;
+    --ticket-type: 18px;
+    --ticket-long: 14px;
+    --ticket-stub: 40px;
+    --ticket-min: 44px;
+    --stars-h: 44px;
+    --stars-track: none;
+    --edge: 8px;
+    --edge-top: 8px;
+    --edge-foot: 10px;
+    --build-row: 204px;
+    --drive-w: 92px;
+    --drive-h: 52px;
+    --drive-type: 22px;
+    --message-type: 18px;
+    --message-long: 14px;
+  }
+}
+
+@media (max-height: 480px) {
+  :root {
+    --form: side;
+    /* Lower pieces: a low screen has no height to spare. */
+    --tile-h: 48px;
+    --go-h: 56px;
+    --build-w: 56px;
+    --build-h: 56px;
+    --ticket-stub: 36px;
+    --build-row: 0px;
+    --build-side: 276px;
+    --drive-type: 30px;
+  }
+}
+
 /* Both shipped with the game under the SIL Open Font License; the texts are beside them, and copies in public/fonts/
    ship with the built game. */
 @font-face {
@@ -59,6 +152,8 @@ body {
   margin: 0;
   height: 100%;
   overflow: hidden;
+  /* A downward pull on a piece must not reload the page. */
+  overscroll-behavior: none;
 }
 
 #scene {
@@ -208,7 +303,7 @@ button[aria-pressed="true"] .cap {
   justify-content: space-between;
   gap: 0.5rem;
   box-sizing: border-box;
-  padding: calc(15px + env(safe-area-inset-top)) 12px calc(14px + env(safe-area-inset-bottom));
+  padding: calc(var(--edge-top) + env(safe-area-inset-top)) var(--edge) calc(var(--edge-foot) + env(safe-area-inset-bottom));
   pointer-events: none;
   /* Last-resort safety net: scroll rather than clip, at every window size. The overlay itself
      ignores the pointer (the canvas keeps its drags); a wheel or drag over a panel scrolls it. */
@@ -281,17 +376,17 @@ button.piece:focus-visible {
 button.tile {
   flex-direction: column;
   gap: 2px;
-  width: 62px;
-  height: 58px;
-  min-width: 62px;
-  min-height: 58px;
+  width: var(--tile-w);
+  height: var(--tile-h);
+  min-width: var(--tile-w);
+  min-height: var(--tile-h);
   padding: 0;
   font: 700 14px/1 var(--font);
 }
 
 button.tile .icon {
-  width: 28px;
-  height: 28px;
+  width: var(--tile-icon);
+  height: var(--tile-icon);
 }
 
 .sr-only {
@@ -308,10 +403,11 @@ button.tile .icon {
 /* Building, driving and the view in one row along the bottom. Only the pieces take the pointer, so a drag
    between them still moves the view. */
 #throttle {
+  order: 1;
   display: flex;
   justify-content: space-between;
   align-items: flex-end;
-  gap: 10px;
+  gap: var(--piece-gap);
   pointer-events: none;
   touch-action: none;
   user-select: none;
@@ -326,7 +422,7 @@ button.tile .icon {
 .speed-pair {
   display: flex;
   align-items: flex-end;
-  gap: 10px;
+  gap: var(--piece-gap);
 }
 
 .speed-pair {
@@ -342,14 +438,14 @@ button.tile .icon {
   --under: var(--go-shade);
   --deep: 6px;
   gap: 12px;
-  width: 146px;
-  height: 76px;
-  min-width: 146px;
-  min-height: 76px;
+  width: var(--go-w);
+  height: var(--go-h);
+  min-width: var(--go-w);
+  min-height: var(--go-h);
   padding: 0;
   /* Longhands: beside a `font:` shorthand the minifier moves the ligatures line ahead of it, which resets it. */
   font-family: Pixelify, system-ui, sans-serif;
-  font-size: 40px;
+  font-size: var(--go-type);
   font-weight: 400;
   line-height: 1;
   font-variant-ligatures: none;
@@ -358,8 +454,8 @@ button.tile .icon {
 }
 
 .drive-bar #go-stop .icon {
-  width: 30px;
-  height: 30px;
+  width: var(--go-icon);
+  height: var(--go-icon);
 }
 
 .drive-bar #go-stop[data-face="stop"] {
@@ -376,13 +472,13 @@ button.tile .icon {
 }
 
 .drive-bar #go-stop[data-face="stop"][data-now="true"] {
-  box-shadow: var(--edges), 0 6px 0 var(--ink), inset 0 -6px 0 var(--under), 0 0 0 9px var(--gold);
+  box-shadow: var(--edges), 0 6px 0 var(--ink), inset 0 -6px 0 var(--under), 0 0 0 var(--go-ring) var(--gold);
   animation: stop-now 1s steps(1) infinite;
 }
 
 @keyframes stop-now {
   50% {
-    box-shadow: var(--edges), 0 6px 0 var(--ink), inset 0 -6px 0 var(--under), 0 0 0 5px var(--gold);
+    box-shadow: var(--edges), 0 6px 0 var(--ink), inset 0 -6px 0 var(--under), 0 0 0 var(--go-ring-low) var(--gold);
   }
 }
 
@@ -405,8 +501,8 @@ button.tile .icon {
 /* Nothing to carry, or something is asked to be built: Build is the brightest thing, and GO loses its green. */
 .drive-bar #build-mine[data-next] {
   --under: var(--gold-shade);
-  width: 86px;
-  height: 76px;
+  width: var(--build-w);
+  height: var(--build-h);
   background: var(--gold);
 }
 
@@ -446,6 +542,11 @@ button.tile .icon {
 
 /* The keys are in each button's tooltip; readers get them from aria-keyshortcuts. */
 #throttle .cap {
+  display: none;
+}
+
+/* A phone's way to the four rarer pieces; elsewhere they are all on the row. */
+#drive-more {
   display: none;
 }
 
@@ -490,21 +591,21 @@ button.tile .icon {
 #wish-card {
   display: flex;
   align-items: stretch;
-  min-height: 50px;
+  min-height: var(--ticket-min);
   max-width: 410px;
-  font: 700 22px/1.1 var(--font);
+  font: 700 var(--ticket-type)/1.1 var(--font);
   pointer-events: none;
 }
 
 #wish-card[data-size="18"] {
-  font-size: 18px;
+  font-size: var(--ticket-long);
 }
 
 #wish-card .stub {
   flex: none;
   display: grid;
   place-items: center;
-  width: 50px;
+  width: var(--ticket-stub);
   background: var(--gold);
   border-right: 3px dashed var(--ink);
 }
@@ -597,14 +698,6 @@ div.wish-choice.piece {
   box-shadow: var(--edges);
 }
 
-/* Too narrow for the small ticket beside the big one and the stars: it goes underneath. */
-@media (max-width: 44rem) {
-  #wish-choices {
-    top: calc(100% + 10px);
-    left: 0;
-  }
-}
-
 .wish-say {
   position: absolute;
   width: 1px;
@@ -616,8 +709,8 @@ div.wish-choice.piece {
 
 /* The stars and the way to the next prize, at the top right. */
 #prize-bar {
-  height: 40px;
-  min-height: 40px;
+  height: var(--stars-h);
+  min-height: var(--stars-h);
   margin-left: auto;
   gap: 8px;
   padding: 0 10px 2px;
@@ -631,7 +724,7 @@ div.wish-choice.piece {
 }
 
 .prize-track {
-  display: block;
+  display: var(--stars-track);
   width: 84px;
   height: 12px;
   overflow: hidden;
@@ -671,22 +764,14 @@ div.wish-choice.piece {
 
 /* ---- The Ideas book ---------------------------------------------------- */
 
-/* Its card opens above the Ideas tile, or above the other side when the train is there. */
+/* Its card opens above the Ideas tile, or above the other side when the train is there. It stands in the
+   overlay's column, so it is placed by the row that is really there and never lies over it. */
 #ideas {
-  position: absolute;
-  left: 15px;
-  right: 15px;
-  bottom: 98px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  margin: auto 3px 0;
   pointer-events: none;
-}
-
-@media (max-width: 1179px) {
-  #ideas {
-    bottom: 170px;
-  }
 }
 
 #ideas-card {
@@ -825,22 +910,6 @@ div.wish-choice.piece {
   }
   #overlay:has(#idea-note:not([hidden])) #prize-bar {
     visibility: hidden;
-  }
-}
-
-/* A phone on its side has no room above the row: the card takes the top corner. */
-@media (max-height: 30rem) {
-  #ideas {
-    top: 0;
-    bottom: auto;
-  }
-}
-
-/* A phone held upright: the message takes the width. */
-@media (max-width: 40rem) {
-  #idea-note {
-    max-width: calc(100% - 1.5rem);
-    font-size: 18px;
   }
 }
 
@@ -1421,12 +1490,9 @@ body:has(#prize-message:not([hidden])) #wish-card {
 
 /* ---- The building screen ---------------------------------------------- */
 
-:root {
-  --build-row: 88px;
-}
-
 /* The picture ends where the strip begins: nothing lies over the table. */
 body.building #scene {
+  width: calc(100% - var(--build-side));
   height: calc(100% - var(--build-row));
 }
 
@@ -1449,6 +1515,7 @@ body.building #edit {
   gap: 10px;
   padding: 0 18px 4px;
   overflow: hidden;
+  touch-action: none;
   background: var(--timber) repeating-linear-gradient(0deg, var(--timber) 0 25px, var(--timber-dark) 25px 28px);
   border-top: 4px solid var(--ink);
   color: var(--ink);
@@ -1469,12 +1536,12 @@ body.building #edit {
   display: flex;
   align-items: center;
   padding: 0 10px 2px;
-  font: 700 20px/1.15 var(--font);
+  font: 700 var(--message-type)/1.15 var(--font);
   text-align: left;
 }
 
 #build-message[data-size="18"] {
-  font-size: 18px;
+  font-size: var(--message-long);
 }
 
 #build-bar[hidden],
@@ -1517,8 +1584,8 @@ body.building #edit {
 /* Undo and Redo keep their columns whatever set of pieces stands round them. */
 #build-tools {
   display: grid;
-  grid-template-columns: repeat(4, 62px) 4px 62px 62px 4px 62px 62px;
-  grid-auto-rows: 58px;
+  grid-template-columns: repeat(4, var(--tile-w)) 4px var(--tile-w) var(--tile-w) 4px var(--tile-w) var(--tile-w);
+  grid-auto-rows: var(--tile-h);
   column-gap: 8px;
 }
 
@@ -1564,11 +1631,11 @@ body.building #edit {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  width: 150px;
-  height: 60px;
+  width: var(--drive-w);
+  height: var(--drive-h);
   padding: 0;
   background: var(--gold);
-  font: 600 30px/1 Pixelify, var(--font);
+  font: 600 var(--drive-type)/1 Pixelify, var(--font);
 }
 
 #build-bar #build-drive .icon {
@@ -1593,9 +1660,6 @@ body.building #edit {
 
 /* A narrower window: the message and DRIVE above, the tools below, and the table gives them the room. */
 @media (max-width: 1179px) {
-  :root {
-    --build-row: 164px;
-  }
   #build-bar {
     flex-wrap: wrap;
     align-content: center;
@@ -1618,54 +1682,12 @@ body.building #edit {
   }
 }
 
-/* A phone held upright: the tools take two rows of four, so that no piece runs off the window. */
-@media (max-width: 620px) {
-  :root {
-    --build-row: 236px;
-  }
-  #build-bar {
-    padding-inline: 8px;
-  }
-  #build-say {
-    flex-basis: 0;
-    min-width: 0;
-    max-width: none;
-  }
-  #build-message,
-  #build-message[data-size="18"],
-  #build-bar #save-note {
-    font-size: 15px;
-  }
-  #build-bar #save-note {
-    left: 8px;
-    width: calc(100% - 136px);
-  }
-  #build-bar #build-drive {
-    width: 110px;
-    font-size: 26px;
-  }
-  #build-bar #build-drive .icon,
-  .build-gap {
-    display: none;
-  }
-  #build-tools {
-    grid-template-columns: repeat(4, 62px);
-    row-gap: 14px;
-  }
-  #build-tools [data-row="undo"] {
-    grid-area: 2 / 3;
-  }
-  #build-tools [data-row="redo"] {
-    grid-area: 2 / 4;
-  }
-}
-
 /* The drawn hand: a picture only, the pointer goes through it. */
 #draw-hint {
   position: fixed;
-  left: 50%;
+  left: calc((100% - var(--build-side)) / 2);
   top: calc((100% - var(--build-row)) / 2);
-  width: min(26rem, 50vw);
+  width: min(26rem, 50vw, 100% - var(--build-side) - 16px);
   transform: translate(-50%, -50%);
   overflow: visible;
   pointer-events: none;
@@ -1765,13 +1787,6 @@ body.building #edit {
   gap: 1rem;
   width: 100%;
   max-width: 76rem;
-}
-
-/* A phone held upright: two across, so the pictures can be told apart; the screen scrolls. */
-@media (max-width: 40rem) {
-  #railways-list {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 .railway-tile {
@@ -1889,8 +1904,10 @@ body.building #edit {
 
 /* ---- Phones and short screens ----------------------------------------- */
 
-/* Compact: a phone or a short window. */
-@media (max-width: 40rem), (max-height: 30rem) {
+/* The sizes are the list at the top; here is only what stands somewhere else on a phone. */
+
+/* Upright: a narrow or a low screen. */
+@media (max-width: 704px), (max-height: 480px) {
   /* The Track / Road switch takes its own row above the tools. */
   #edit .edit-gap {
     flex: 0 0 100%;
@@ -1900,9 +1917,7 @@ body.building #edit {
     display: none;
   }
   #overlay {
-    gap: 0.35rem;
-    padding-left: 0.5rem;
-    padding-right: 0.5rem;
+    gap: 6px;
   }
   .panel {
     padding: 0.25rem 0.4rem 0.3rem;
@@ -1914,7 +1929,373 @@ body.building #edit {
   button {
     padding: 0 0.45rem;
     gap: 0.2rem;
-    font-size: 0.8rem;
+    font-size: 14px;
+  }
+
+  /* The driving row: Slower, Faster, GO and Back first, then Build, Ideas, Whistle, Train and More. */
+  #drive-more {
+    display: inline-flex;
+  }
+  #throttle {
+    flex-wrap: wrap;
+    justify-content: center;
+    column-gap: var(--piece-gap);
+    row-gap: 6px;
+  }
+  /* The break between the two rows. */
+  #throttle::after {
+    content: '';
+    order: 5;
+    flex: 0 0 100%;
+  }
+  .row-group {
+    display: contents;
+  }
+  .speed-pair {
+    order: 1;
+  }
+  #go-stop {
+    order: 2;
+  }
+  #throttle [data-action='reverse'] {
+    order: 3;
+  }
+  #build-mine,
+  #my-railways {
+    order: 6;
+  }
+  #ideas-toggle,
+  #reset-view {
+    order: 7;
+  }
+  #throttle [data-sound='whistle'],
+  #time-of-day {
+    order: 8;
+  }
+  #follow-train,
+  #mute {
+    order: 9;
+  }
+  #drive-more {
+    order: 10;
+  }
+  /* More swaps four pieces for the four others, in their places. */
+  #throttle:not([data-more]) :is(#my-railways, #reset-view, #time-of-day, #mute),
+  #throttle[data-more] :is(#build-mine, #ideas-toggle, [data-sound='whistle'], #follow-train) {
+    display: none;
+  }
+  #throttle[data-more]:has(#build-mine[data-next]) #my-railways {
+    width: var(--build-w);
+    height: var(--build-h);
+  }
+  #throttle #go-stop {
+    flex: 1 1 var(--go-w);
+    width: auto;
+    max-width: 160px;
+    gap: 6px;
+  }
+  .throttle-gauge {
+    bottom: calc(100% + 5px);
+    width: calc(2 * var(--tile-w) + var(--piece-gap));
+  }
+  .gauge-speed {
+    height: 8px;
+  }
+
+  /* The ticket and the stars on one line; the notes stand under it. */
+  #top-strip {
+    gap: 12px;
+    padding: 0;
+  }
+  /* As wide as its words, up to the room the stars leave. */
+  #wish-card {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: max-content;
+  }
+  #wish-card .stub .icon {
+    width: 28px;
+    height: 28px;
+  }
+  .ticket-words {
+    max-width: calc(410px - var(--ticket-stub));
+    padding: 2px 8px 4px;
+  }
+  /* The other wish goes under the ticket, with its room kept free. */
+  #wish-choices {
+    top: calc(100% + 10px);
+    left: 0;
+  }
+  #wish-card:has(#wish-choices[data-count='1']) {
+    margin-bottom: 54px;
+  }
+  .wish-choice.piece {
+    height: 44px;
+    min-height: 44px;
+  }
+  #save-note {
+    position: static;
+    order: 1;
+    flex: 0 0 auto;
+    margin: 0 auto;
+    max-width: 100%;
+    transform: none;
+    font-size: 14px;
+  }
+  #idea-note {
+    position: static;
+    order: -1;
+    align-self: center;
+    max-width: 100%;
+    margin: 0;
+    padding: 6px 12px 8px;
+    transform: none;
+    font-size: 18px;
+  }
+  /* No room for both: the sticker's words come once the cheer has gone. */
+  body:has(#cheer:not([hidden])) #idea-note {
+    visibility: hidden;
+  }
+  #overlay:has(#idea-note:not([hidden])) #prize-bar {
+    visibility: visible;
+  }
+  /* The Ideas card keeps clear of the speed bar. */
+  #ideas {
+    margin: auto 0 12px;
+  }
+  .idea-buttons button.piece {
+    min-height: 44px;
+  }
+  /* The cheer and a new prize stand under the stars, not beside them. */
+  #cheer,
+  #prize-message {
+    left: calc(var(--edge) + env(safe-area-inset-left));
+    top: calc(var(--edge-top) + var(--stars-h) + 16px + env(safe-area-inset-top));
+    width: min(380px, 100% - 2 * var(--edge));
+  }
+
+  /* Building: the message and DRIVE, then two rows of five. */
+  #build-bar {
+    flex-wrap: wrap;
+    align-content: flex-start;
+    row-gap: 12px;
+    padding: 8px 8px 0;
+  }
+  #build-say {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: none;
+  }
+  #build-message {
+    padding: 0 8px 2px;
+  }
+  #station-card-name {
+    padding: 0 4px 2px;
+  }
+  #build-bar #build-drive {
+    order: 1;
+  }
+  #build-bar #build-drive .icon,
+  .build-gap {
+    display: none;
+  }
+  #build-tools {
+    order: 2;
+    flex: 0 0 100%;
+    justify-content: center;
+    margin: 0;
+    grid-template-columns: repeat(5, var(--tile-w));
+    column-gap: var(--piece-gap);
+    row-gap: 12px;
+  }
+  #build-tools [data-row='undo'] {
+    grid-area: 2 / 4;
+  }
+  #build-tools [data-row='redo'] {
+    grid-area: 2 / 5;
+  }
+  /* The saving note takes the message's place. */
+  #build-bar:has(#save-note:not([hidden])) #build-say {
+    display: none;
+  }
+  #build-bar #save-note {
+    position: static;
+    flex: 1 1 0;
+    min-width: 0;
+    width: auto;
+    max-width: none;
+    min-height: 58px;
+    margin: 0;
+    transform: none;
+    font-size: 14px;
+  }
+
+  /* My prizes and My railways: less round the edges, the way out always in view. */
+  #prize-screen {
+    padding: 6px;
+  }
+  .prize-box {
+    gap: 8px;
+    padding: 8px;
+    border-width: 3px;
+  }
+  #prize-shelf-title {
+    font-size: 30px;
+  }
+  .prize-row .prize-swatch {
+    width: 56px;
+    min-width: 56px;
+    height: 56px;
+  }
+  #prize-close {
+    position: sticky;
+    bottom: 0;
+  }
+  #railways-screen {
+    gap: 8px;
+    padding: 8px;
+  }
+  #railways-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+  #railways-back {
+    position: sticky;
+    bottom: 0;
+    flex: none;
+  }
+}
+
+/* On its side: one row, and building has its strip down the right edge. */
+@media (max-height: 480px) {
+  #throttle::after {
+    display: none;
+  }
+  #build-mine,
+  #my-railways {
+    order: 1;
+  }
+  #ideas-toggle,
+  #reset-view {
+    order: 2;
+  }
+  .speed-pair {
+    order: 3;
+  }
+  #go-stop {
+    order: 4;
+  }
+  #throttle [data-action='reverse'] {
+    order: 5;
+  }
+  #throttle [data-sound='whistle'],
+  #time-of-day {
+    order: 6;
+  }
+  #follow-train,
+  #mute {
+    order: 7;
+  }
+  #drive-more {
+    order: 8;
+  }
+  #throttle #go-stop {
+    flex: 0 0 var(--go-w);
+    width: var(--go-w);
+  }
+  /* The other wish stands beside the ticket, its picture alone. */
+  #wish-choices {
+    top: 0;
+    left: calc(100% + 12px);
+  }
+  #wish-card:has(#wish-choices[data-count='1']) {
+    margin: 0 60px 0 0;
+  }
+  .wish-choice.piece {
+    min-width: 48px;
+    padding: 0;
+  }
+  #prize-bar {
+    padding: 0 6px 2px;
+    gap: 6px;
+  }
+  .wish-choice .wish-load {
+    display: none;
+  }
+  .wish-choice .wish-pic {
+    width: 48px;
+    border-right: 0;
+  }
+  .wish-choice.piece[data-words='false'] .wish-pic {
+    width: 48px;
+  }
+  #ideas-card {
+    width: min(300px, 100%);
+    row-gap: 0;
+    padding: 0 8px 4px;
+  }
+  .gauge-speed {
+    height: 6px;
+  }
+  #cheer,
+  #prize-message {
+    top: calc(var(--edge-top) + env(safe-area-inset-top));
+  }
+
+  #build-bar {
+    top: 0;
+    left: auto;
+    width: var(--build-side);
+    height: auto;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    align-items: stretch;
+    row-gap: 8px;
+    padding: 8px 12px 10px;
+    border-top: 0;
+    border-left: 4px solid var(--ink);
+  }
+  #build-say,
+  #build-bar #save-note {
+    flex: 0 0 72px;
+    height: 72px;
+  }
+  #build-tools {
+    order: 1;
+    flex: 0 1 auto;
+    min-height: 0;
+    grid-template-columns: repeat(4, var(--tile-w));
+    grid-auto-rows: minmax(44px, var(--tile-h));
+    row-gap: 8px;
+  }
+  #build-tools button.tile {
+    height: 100%;
+    min-height: 44px;
+  }
+  #build-tools [data-row='undo'] {
+    grid-area: 2 / 3;
+  }
+  #build-tools [data-row='redo'] {
+    grid-area: 2 / 4;
+  }
+  #build-bar #build-drive {
+    order: 2;
+    width: auto;
+    margin-top: auto;
+  }
+  #build-bar #build-drive .icon {
+    display: inline-block;
+  }
+  .railway-map {
+    height: 5rem;
+  }
+  #railways-screen .railway-card,
+  #railways-screen .railway-new {
+    min-height: 8rem;
+  }
+  #railways-list {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 
@@ -1923,6 +2304,14 @@ body.building #edit {
 @media (pointer: coarse) {
   .cap {
     display: none;
+  }
+  /* A finger's room above and below the lower pieces, which cannot be seen. */
+  #prize-bar::after,
+  .wish-choice.piece::after,
+  .idea-buttons button.piece::after {
+    content: '';
+    position: absolute;
+    inset: -4px 0;
   }
   button {
     min-width: 3rem;

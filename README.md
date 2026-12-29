@@ -75,7 +75,7 @@ Drag to move the view, right-drag to turn it, scroll to zoom.
 | Ctrl or Cmd with Z | Undo while building; add Shift to redo |
 | Escape | While building: drop a drag, or answer No |
 
-The game is made for a computer. On a phone or tablet one finger slides the table and two fingers zoom and turn it. The driving and building buttons fit a phone-wide screen, though they take up much of it.
+The game is made for a computer, and fits a phone held upright or on its side: the buttons are sized for a finger, the four rarer ones wait behind **More**, one finger draws or slides and two fingers zoom and turn.
 
 ## How it is built
 

@@ -25,6 +25,7 @@ import { LEAVE_QUESTION, newTile, type RailwayCard, railwayCards, type ScreenMod
 import { attachRailwayScreen } from './drive/railwayScreen';
 import { readRailways, type SaveOutcome, updateRailways } from './drive/railwayStore';
 import { createCheerFollow } from './drive/cheerFollow';
+import { attachDriveMore } from './drive/driveMore';
 import { attachIdeaCard } from './drive/ideaCard';
 import { earnedCount } from './drive/ideas';
 import { addPixelIcons } from './drive/pixelIcons';
@@ -46,6 +47,7 @@ import { goodsRun, sampleLayout } from './layouts/sample';
 import { installReadout } from './play/readout';
 import { ICON_COLOURS, PALETTE } from './render/palette';
 import { ENGINE_COLOURS, WAGON_COLOURS } from './render/trainPaint';
+import { screenForm } from './screenForm';
 import { formatIssues } from './track/issues';
 import { decodeSavedLayout } from './track/savedLayout';
 import type { Layout } from './track/types';
@@ -58,6 +60,9 @@ function showMessage(element: HTMLElement | null, text: string): void {
   element.textContent = text;
   element.hidden = false;
 }
+
+/** The form the stylesheet gives the screen now. */
+const formNow = () => screenForm(getComputedStyle(document.documentElement).getPropertyValue('--form'));
 
 function main(): void {
   initAnalytics();
@@ -516,7 +521,7 @@ function main(): void {
     start(draft ? emptyLayout(draft) : onTable, undefined, draft, building, restore);
   };
   putOnTable(railway && wanted ? wanted : null, railway);
-  if (dispose) track('app_opened', { has_saved_layout: loadedKind === 'saved', layout_kind: loadedKind });
+  if (dispose) track('app_opened', { has_saved_layout: loadedKind === 'saved', layout_kind: loadedKind, screen_form: formNow(), touch: window.matchMedia('(pointer: coarse)').matches });
   if (fallback) {
     // Only when the ready-made railway did start: without WebGL nothing is wrong with the kept one.
     if (dispose) {
@@ -711,6 +716,7 @@ function main(): void {
       if (dispose) press(event.detail > 0 ? null : button);
     });
   };
+  const driveMore = attachDriveMore(throttlePanel, document.querySelector<HTMLButtonElement>('#drive-more'), () => track('drive_more_opened', { screen_form: formNow() }));
   onPress('#build-mine', buildMine);
   onPress('#build-more-new', () => newRailway('more'));
   onPress('#my-railways', (opener) => {
@@ -726,6 +732,7 @@ function main(): void {
     screen.dispose();
     prizeScreen.dispose();
     ideaCard.dispose();
+    driveMore.dispose();
     dispose?.(true);
   });
 }

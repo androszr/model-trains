@@ -81,7 +81,7 @@ describe('the page contract', () => {
     for (const id of ['build-mine', 'my-railways', 'ideas-toggle', 'go-stop', 'follow-train', 'reset-view', 'time-of-day', 'mute', 'throttle-gauge']) expect(inside(id, 'throttle'), id).toBe(true);
     const bar = html.slice(...elementSpan('throttle'));
     const labels = [...bar.matchAll(/<span class="label">([^<]*)<\/span>/g)].map((m) => m[1]);
-    expect(labels).toEqual(['Build', 'Railways', 'Ideas', 'Slower', 'Faster', 'GO', 'Back', 'Whistle', 'Train', 'Table', 'Day', 'Sound']);
+    expect(labels).toEqual(['Build', 'Railways', 'Ideas', 'Slower', 'Faster', 'GO', 'Back', 'Whistle', 'Train', 'Table', 'Day', 'Sound', 'More']);
     expect(css).not.toMatch(/\.drive-bar[^{}]*\.label[^{}]*\{[^}]*(clip|display:\s*none)/);
     expect(css).not.toMatch(/\.tile[^{}]*\.label[^{}]*\{[^}]*(clip|display:\s*none)/);
     // Every button of the row is a piece of card.
@@ -230,7 +230,7 @@ describe('the page contract', () => {
     expect(css).toMatch(/#cheer\s*\{[^}]*pointer-events:\s*none/);
     expect(fixed.sort()).toEqual(['#build-bar', '#draw-hint', '#message', '#overlay', '#prize-message', '#prize-screen', '#railways-ask', '#railways-screen', '#station-tag', '#stop-tag', '.station-bubbles']);
     // On a phone held upright My railways stands two across: four would leave pictures too small to tell apart.
-    expect(css).toMatch(/@media \(max-width: 40rem\) \{\s*#railways-list\s*\{[^}]*repeat\(2,/);
+    expect(css).toMatch(/@media \(max-width: 704px\), \(max-height: 480px\) \{(?:[^{}]|\{[^{}]*\})*#railways-list\s*\{[^}]*repeat\(2,/);
     expect(css).toMatch(/#draw-hint\s*\{[^}]*pointer-events:\s*none/);
     expect(css).toMatch(/#station-tag\s*\{[^}]*pointer-events:\s*none/);
     expect(css).toMatch(/#stop-tag\s*\{[^}]*pointer-events:\s*none/);
@@ -242,7 +242,7 @@ describe('the page contract', () => {
 
   it('keeps every word visible on a phone and scrolls rather than clips', () => {
     expect(css).not.toMatch(/clip:\s*rect/);
-    expect(css).toMatch(/@media \(max-width: 40rem\), \(max-height: 30rem\)/);
+    expect(css).toMatch(/@media \(max-width: 704px\), \(max-height: 480px\)/);
     expect(css).toMatch(/#overlay\s*\{[^}]*overflow-y:\s*auto/);
   });
 
@@ -261,7 +261,7 @@ describe('the stylesheet', () => {
     expect(css).toContain('prefers-reduced-motion');
     expect(css).toContain('forced-colors');
     expect(css).toMatch(/@media \(pointer: coarse\)\s*\{[\s\S]*?\.cap\s*\{\s*display: none/);
-    expect(css).toContain('max-width: 40rem');
+    expect(css).toContain('max-width: 704px');
   });
   it('leaves the focus ring on lit buttons in forced colours', () => {
     const block = css.slice(css.indexOf('@media (forced-colors: active)'));
@@ -334,6 +334,37 @@ describe.each(Object.keys(schemes))('contrast in the %s look', (name) => {
     const tint = mix(rgb(t[state] as string), rgb(t['--panel-bg'] as string), 0.25);
     expect(contrast(rgb(t['--panel-ink'] as string), tint)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(rgb(t['--btn-ink'] as string), tint)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe('the sizes and the small screens', () => {
+  const base = css.replace(/@media[^{]*\{(?:[^{}]|\{[^{}]*\})*\}/g, '');
+  const rules = (selector: string): string[] => [...base.matchAll(/([^{}]+)\{([^}]*)\}/g)].filter((m) => (m[1] as string).replace(/\/\*[\s\S]*?\*\//g, '').trim() === selector).map((m) => m[2] as string);
+
+  it('has More on the row once, shown by no base rule', () => {
+    expect(count(/id="drive-more"/g)).toBe(1);
+    expect(inside('drive-more', 'throttle')).toBe(true);
+    expect(rules('#drive-more')).toHaveLength(1);
+    expect(rules('#drive-more')[0]).toMatch(/display:\s*none/);
+  });
+
+  it('keeps the sizes in a :root of their own, apart from the colours', () => {
+    const roots = [...base.matchAll(/:root\s*\{([^}]*)\}/g)].map((m) => m[1] as string);
+    expect(roots).toHaveLength(2);
+    expect(roots[0]).not.toContain('--tile-w');
+    for (const name of ['--form', '--tile-w', '--go-w', '--ticket-type', '--stars-h', '--build-row', '--build-side', '--drive-w']) expect(roots[1]).toContain(`${name}:`);
+  });
+
+  it('places #ideas by no number of its own', () => {
+    for (const [, selector = '', body = ''] of css.matchAll(/([^{}]+)\{([^}]*)\}/g)) {
+      if (!/#ideas(?![-\w])\s*(,|$)/.test(selector.trim())) continue;
+      expect(body).not.toMatch(/(^|[;\s])(top|bottom):/);
+    }
+  });
+
+  it('has two phone limits, and no other', () => {
+    const limits = new Set([...css.matchAll(/@media ([^{]*(?:width|height)[^{]*)\{/g)].map((m) => (m[1] as string).trim()));
+    expect([...limits].sort()).toEqual(['(max-height: 480px)', '(max-width: 1179px)', '(max-width: 704px), (max-height: 480px)', '(min-width: 1180px)']);
   });
 });
 
